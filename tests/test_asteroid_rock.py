@@ -38,7 +38,12 @@ def test_a_planet_is_its_own_body():
     spec = load_planet("moon")
     planet = spec.evaluator()
     assert isinstance(planet, Planet)
-    assert planet.height_bounds == PLANET_HEIGHT_BOUNDS
+    # moved up with its ground (no sea: PlanetSpec.ground_offset)
+    offset = spec.ground_offset
+    assert planet.height_bounds == (
+        PLANET_HEIGHT_BOUNDS[0] + offset,
+        PLANET_HEIGHT_BOUNDS[1] + offset,
+    )
     assert planet_for(spec.resolved()).spec == spec.resolved()
 
 

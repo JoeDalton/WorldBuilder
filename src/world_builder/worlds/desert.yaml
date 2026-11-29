@@ -60,7 +60,10 @@ planet:
     detail_height: 25.0
     feature_scale: null
   climate:
-    temperature_mean: 31.0
+    # 31 C at the old sea level, raised with the ground by the lapse rate
+    # (0.0065 x PlanetSpec.ground_offset's 5500 m): a planet without a sea
+    # has its lowest ground at sea level
+    temperature_mean: 66.75
     temperature_spread: 6.0
     temperature_latitude: 20.0
     lapse_rate: 0.0065
@@ -90,7 +93,9 @@ atmosphere:
   ozone_width: 15000.0
   sunset_radius: 6371000.0
 clouds:
-  altitude: 2200.0
+  # 2200 m over the lowlands, raised with the ground: a planet without a
+  # sea has its lowest ground at sea level (PlanetSpec.ground_offset, 5500 m)
+  altitude: 7700.0
   cloud_type: cumulus
   cirrus: true
   weather:

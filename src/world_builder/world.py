@@ -522,7 +522,7 @@ class World:
         indices = []
         for look in bodies:
             # What the body holds reaches its highest ground, or its air's top.
-            top = PLANET_HEIGHT_BOUNDS[1]
+            top = PLANET_HEIGHT_BOUNDS[1] + getattr(look.spec, "ground_offset", 0.0)
             if look.atmosphere is not None:
                 top = max(top, look.atmosphere.height)
             body_index = self.shadows.add(

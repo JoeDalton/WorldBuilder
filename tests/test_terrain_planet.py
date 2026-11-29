@@ -122,11 +122,31 @@ def _random_dirs(n, seed=0):
     "preset", ["earthlike", "earth", "desert", "forest", "moon", "ice", "tiny"]
 )
 def test_heights_stay_within_the_bounds(preset, radius):
-    """The LOD pass assumes ungenerated ground lies within these."""
+    """The LOD pass assumes ungenerated ground lies within these (the
+    planet's: moved up with a planet without a sea's ground offset)."""
     planet = Planet(replace(load_planet(preset), seed=3, radius=radius))
     elevation, _, _ = planet.sample_dirs(_random_dirs(60000), 400.0)
-    lo, hi = PLANET_HEIGHT_BOUNDS
+    lo, hi = planet.height_bounds
     assert lo < elevation.min() and elevation.max() < hi
+    offset = planet.spec.ground_offset
+    assert (lo, hi) == (
+        PLANET_HEIGHT_BOUNDS[0] + offset,
+        PLANET_HEIGHT_BOUNDS[1] + offset,
+    )
+
+
+@pytest.mark.parametrize("preset", ["desert", "moon", "ice"])
+def test_a_planet_without_a_sea_has_no_ground_under_it(preset):
+    """Issue #67: the sky, the air and the shadows take the sea-level
+    sphere as the ground; a basin under it showed a black band below the
+    horizon. Without a sea the ground is raised by the continental curve's
+    lowest point (5,500 m on the shipped planets): none is under sea level.
+    With a sea, no offset."""
+    planet = Planet(replace(load_planet(preset), seed=3))
+    assert planet.spec.ground_offset == 5500.0
+    elevation, _, _ = planet.sample_dirs(_random_dirs(60000), 400.0, apply_stamps=True)
+    assert elevation.min() >= 0.0
+    assert load_planet("earthlike").ground_offset == 0.0
 
 
 def test_plains_are_flat_and_ranges_rough(planet):

@@ -297,6 +297,17 @@ class PlanetSpec:
     density_paints: tuple = ()
     sea_bias: float | None = None
 
+    @property
+    def ground_offset(self) -> float:
+        """Metres added to all the ground of a planet without a sea, so its
+        lowest ground (the continental curve's lowest point) is at sea level
+        or above: the sky, the air and the shadows take the sea-level sphere
+        as the ground, and a basin under it showed a black band below the
+        horizon (issue #67). 0 with a sea."""
+        if self.has_ocean:
+            return 0.0
+        return max(0.0, -min(h for _, h in self.elevation.continent_curve))
+
     def resolved(self) -> PlanetSpec:
         """:returns: this spec with its derived sea bias filled in"""
         if self.sea_bias is not None:
@@ -390,12 +401,16 @@ class Planet:
       ``sample_dirs(dirs, min_wavelength, apply_stamps)``.
     """
 
-    #: (lowest, highest) ground, metres above sea level
-    height_bounds = PLANET_HEIGHT_BOUNDS
-
     def __init__(self, spec: PlanetSpec):
         """:param spec: the planet; resolved here if its sea bias is unset"""
         self.spec = spec.resolved()
+        #: Metres added to all the ground (:attr:`PlanetSpec.ground_offset`)
+        self.ground_offset = self.spec.ground_offset
+        #: (lowest, highest) ground, metres above sea level
+        self.height_bounds = (
+            PLANET_HEIGHT_BOUNDS[0] + self.ground_offset,
+            PLANET_HEIGHT_BOUNDS[1] + self.ground_offset,
+        )
         self.elevation, self.climate = scaled_params(self.spec)
         self.grid = grid_for(self.spec.radius)
         #: Level-0 steps between low-band lattice nodes: a power of two, so
@@ -620,7 +635,7 @@ class Planet:
         elevation = self._desert(
             base + mountains + hills, q, erg, tables, low, min_wavelength
         )
-        elevation = elevation + detail
+        elevation = elevation + detail + self.ground_offset
 
         # Local climate patches: a few km, so low flight crosses biome edges.
         jitter_t = fbm(p, 5e3, 1, seed + _SEED_JITTER)

@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- **Planets without a sea have no ground under sea level**: all their ground is raised by the continental curve's lowest point (`PlanetSpec.ground_offset`, 5,500 m on the ice, desert and moon presets; 0 with a sea), and their height bounds with it. The ice and desert worlds' clouds go from 2,200 to 7,700 m, the desert's mean temperature from 31 to 66.75 C (the lapse rate over the offset); the ice planet is colder at its new heights. Positions placed by altitude on those planets are 5,500 m lower relative to the ground #67
+
 ### Fixed
+- The sky not drawn below the horizon (a black band) in basins under sea level on planets without a sea: the sky and the air take the sea-level sphere as the ground. Fixed by the ground offset above #67
 - A distant planet's clouds on its night side showed black through the day sky (the ice planet from the home planet's ground): the clouds skip their own planet's air in front (atmosphere.md, "Clouds at the horizon") and skipped every other too. The march and the far deck now take every atmosphere but their own (`otherAtmospheresAlong`), as that planet's terrain does
 - More tests changed the shared camera's lens without giving it back: `test_cloud_cover.py`'s scene left a lens of its own on the app's camera (and its pose), `test_depth.py` its 70 degrees; both restored. The whole suite now passes run serially in one process
 - A glowing rectangle around a distant planet with an atmosphere, seen from inside another (the home planet from the ice planet's air): the sky-view table baked every atmosphere, and the far one's air, half a degree across, spread over the table's texels. The table now holds the camera's atmosphere alone and `skyViewAlong` marches the others per pixel

@@ -90,7 +90,9 @@ atmosphere:
   ozone_width: 15000.0
   sunset_radius: 6371000.0
 clouds:
-  altitude: 2200.0
+  # 2200 m over the lowlands, raised with the ground: a planet without a
+  # sea has its lowest ground at sea level (PlanetSpec.ground_offset, 5500 m)
+  altitude: 7700.0
   cloud_type: cumulus
   cirrus: true
   weather:
