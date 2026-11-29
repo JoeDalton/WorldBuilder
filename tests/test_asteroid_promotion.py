@@ -234,7 +234,10 @@ def test_a_near_rock_becomes_terrain(field):
     # solid as terrain, not as an instance (with the collision library)
     if made.collision is not None:
         assert terrain.collision is not None
-        assert not made.collision._registered[slot]
+        assert not made.collision.holds(rock)
+    # no trees (a rock has no vegetation): their models' load was 9 of the
+    # 15 ms a rock's terrain took to make, mid-flight
+    assert terrain.trees is None
     # its spec is the rock's
     assert terrain.spec.radius == pytest.approx(rock["radius"])
     assert terrain.spec.index == rock["proto"]
@@ -250,7 +253,7 @@ def test_leaving_gives_the_rock_back_to_its_instance(field):
     _fly(made, rock["centre"] + direction * (rock["radius"] + 1.5 * show), frames=2)
     assert not made.terrain_rocks.promoted[slot]  # hidden past the show distance
     if made.collision is not None:
-        assert made.collision._registered[slot]  # solid as an instance again
+        assert made.collision.holds(rock)  # solid as an instance again
     pool = len(made.terrain_rocks._pool)
     _fly(made, [0.0, 0.0, 2.0e5], frames=2)
     assert made.terrain_rocks.terrains == []
@@ -301,3 +304,63 @@ def test_the_terrain_continues_the_instance():
     gap = np.abs(terrain_radius - instance_radius)
     assert np.mean(gap) < radius * mesh.error + 1.5
     assert prototype_shape(SHAPES, 1, 0) is prototype_shape(SHAPES, 1, 0)
+
+
+def test_a_rocks_terrain_is_made_without_the_planets_assets():
+    """A rock drawn as terrain is made mid-flight: no tree models (a rock has
+    no vegetation) and the terrains' shared noise texture (made again for
+    each, they took 15 ms; now about 1)."""
+    from world_builder.terrain.materials import make_noise_texture
+
+    assert make_noise_texture() is make_noise_texture()
+
+
+def test_a_rocks_terrain_collision_loads_before_it_is_solid(field):
+    """The terrain's collision is made as it starts loading, not solid (its
+    chunks registered as they are drawn, a few a frame; made when shown,
+    every drawn chunk was registered at once: 1.5-3 ms that frame); solid
+    once shown, not solid again when hidden, gone when released."""
+    made, _ = field
+    if made.collision is None:
+        pytest.skip("no collision library")
+    from panda3d.core import BitMask32
+
+    _fly(made, np.zeros(3))  # the population round the origin again
+    _, rock = _near_rock(made)
+    rock = rock.copy()
+    show = show_distance(rock["radius"], 64, 2.0)
+    direction = np.array([0.0, -1.0, 0.2]) / np.linalg.norm([0.0, -1.0, 0.2])
+    tr = made.terrain_rocks
+
+    def mask(terrain):
+        return terrain.collision.node.node().get_into_collide_mask()
+
+    # When shown, its collision is already there, chunks registered while it
+    # loaded (here the inline workers load it at once, on its first frame)
+    seen = []
+    show_ = tr._show
+
+    def watched(q):
+        c = q.terrain.collision
+        seen.append((c is not None, 0 if c is None else len(c.registered)))
+        show_(q)
+
+    tr._show = watched
+    near = rock["centre"] + direction * (rock["radius"] + 0.5 * show)
+    try:
+        _fly(made, near)
+    finally:
+        del tr._show
+    rock_id = int(rock["id"])  # (its slot changes if the camera was away)
+    p = next(q for q in tr._rocks.values() if q.rock_id == rock_id)
+    assert seen and all(made_ and count > 0 for made_, count in seen)
+    # shown: solid
+    assert p.shown and mask(p.terrain) != BitMask32.all_off()
+    assert not made.collision.holds(rock)
+    # hidden again: kept, not solid
+    _fly(made, rock["centre"] + direction * (rock["radius"] + 1.5 * show), frames=2)
+    assert not p.shown and p.terrain.collision is not None
+    assert mask(p.terrain) == BitMask32.all_off()
+    # released: gone
+    _fly(made, [0.0, 0.0, 2.0e5], frames=2)
+    assert p.terrain.collision is None

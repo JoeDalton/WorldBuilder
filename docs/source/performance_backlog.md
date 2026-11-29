@@ -127,6 +127,24 @@ Leads measured and closed (2026-11-27):
   13.5 s the first time) and 9.1 ms for the local one (1024²), against a
   3.45 ms frame: worse than the twins' marches even once per bake.
 
+- **Python's garbage collector pauses** (measured 2026-11-29, flying the
+  `ring` at 50 m a frame, Python 3.14). The incremental collector
+  (thresholds 2000/10/0) runs a "generation 1" step about once per 100
+  frames: most take 0.3 ms, but about one in a few hundred frames takes
+  5-6.5 ms, a stall landing in whatever runs then (it showed as a 6-7 ms
+  "selection pass" in a rock's terrain). No generation-2 collection ran.
+  About 100,000 objects are tracked, almost all static: the imported
+  modules' functions, method descriptors, dicts, classes (Panda3D, numpy,
+  scipy...); a full collection takes 12.9 ms. Tried: `gc.collect(1)` every
+  frame with the automatic collector off: steps of about 4 us, but the big
+  one still comes (6.2 ms); `gc.freeze()` after loading: worst 1.2 ms;
+  `gc.freeze()` right after the imports, before the world is built (91,866
+  objects, all living until the process ends, so no garbage of the world's
+  is held back): worst 1.8 ms. Not adopted (the user's call: the
+  collector left alone). If wanted later: the import-time freeze in a
+  program's main (the library should not call it), or fewer container
+  objects allocated per frame (rarer steps, not smaller ones).
+
 ## Savings with a cost (the user's call)
 
 | Change | Gain (measured) | Look |

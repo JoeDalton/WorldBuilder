@@ -307,9 +307,7 @@ def test_the_traverser_sees_the_rocks(showbase, field):
     from panda3d.core import CollisionSegment, CollisionSphere
 
     made, state = field
-    pop = made.population
-    slots = np.flatnonzero(made.collision._registered)
-    rock = pop.rocks[slots[0]]
+    rock = made.collision.registered[0]
     state["update"](rock["centre"] + np.array([0.0, -4.0 * rock["radius"], 0.0]))
     render = showbase.render
     centre = _render_point(made, state, rock["centre"])
@@ -365,9 +363,7 @@ def test_the_traverser_sees_the_rocks(showbase, field):
 
 def test_the_surface_velocity_is_the_rocks_turn(field):
     made, state = field
-    pop = made.population
-    slots = np.flatnonzero(made.collision._registered)
-    rock = pop.rocks[slots[1]]
+    rock = made.collision.registered[1]
     state["update"](rock["centre"] + np.array([0.0, -4.0 * rock["radius"], 0.0]))
     t = state["clock"]["t"]
     surface = made.collision.surface
@@ -390,12 +386,43 @@ def test_the_surface_velocity_is_the_rocks_turn(field):
 
 
 def test_far_rocks_are_not_solid(field):
+    """The collision's windows: every rock reaching within max_distance of
+    the camera is solid (the drawn ones, the same scatter); none farther
+    than the windows' cells reach (max_distance, the class's largest
+    radius and a cell, and a cell's diagonal either side) is."""
     made, state = field
     pop = made.population
     state["update"](np.zeros(3))
-    registered = made.collision._registered
-    d = np.linalg.norm(pop.rocks["centre"], axis=1) - pop.rocks["radius"]
-    live = pop.live
-    assert np.all(registered[live & (d > 1500.0 + 1.0)] == False)  # noqa: E712
-    assert np.all(registered[live & (d < 1500.0 - 1.0)])
-    assert len(made.collision.native) == int(np.count_nonzero(registered))
+    collision = made.collision
+    registered = collision.registered
+    live = pop.rocks[pop.live]
+    d = np.linalg.norm(live["centre"], axis=1) - live["radius"]
+    near = live[d < 1500.0 - 1.0]
+    assert len(near) > 0
+    assert all(collision.holds(rock) for rock in near)
+    classes = made.scatter.classes
+    # (and a cell more: a window may wait a frame, a cell behind)
+    slack = np.array([c.hi + (1.0 + 2.0 * np.sqrt(3.0)) * c.cell for c in classes])
+    d_reg = np.linalg.norm(registered["centre"], axis=1) - registered["radius"]
+    assert np.all(d_reg <= 1500.0 + slack[registered["cls"]])
+    assert len(collision.native) == len(registered)
+
+
+def test_the_collision_scans_no_rock_out_of_its_windows(field):
+    """Its rocks are its windows' cells' alone: away from the field (above
+    it, past max_distance and the largest rock), none, and no pass over the
+    population's rocks (it does not read them at all)."""
+    made, state = field
+    collision = made.collision
+    lo, hi = made.spec.shape.bounds()
+    above = np.array(
+        [
+            0.0,
+            0.0,
+            hi[2] + 1500.0 + 2.0 * max(c.hi for c in made.scatter.classes) + 10e3,
+        ]
+    )
+    state["update"](above)
+    assert len(collision.registered) == 0 and len(collision.native) == 0
+    state["update"](np.zeros(3))
+    assert len(collision.registered) > 0

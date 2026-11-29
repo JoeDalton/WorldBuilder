@@ -4,11 +4,18 @@ Asteroid field collision through Panda's own collision traverser.
 :meth:`AsteroidField.enable_collision` gives the field one into-only
 ``CollisionNode`` holding a native ``CollisionAsteroids`` solid
 (``terrain/native/asteroid_collision.cpp``) that answers for the rocks within
-``max_distance`` of the camera. A game's ``CollisionTraverser`` over render
-then sees the rocks like any other into-solid: spheres (ships, ordnance,
-sensors) and segments (lasers) get ordinary ``CollisionEntry`` objects, one per
-collider per frame, with the surface point and the normal of the very
-triangle of the finest mesh, each rock turned to the time it was drawn at.
+``max_distance`` of the camera. Those rocks are the collision's own: per size
+class a window of the cells within ``max_distance`` (and the class's largest
+radius) of the camera, moved by its difference as the population's windows
+are, their rocks from the same scatter (the drawn ones, exactly). A frame
+costs the cells entering and leaving, not a pass over every rock held (about
+10 ms a frame over a ring's 290,000), and nothing outside the field.
+
+A game's ``CollisionTraverser`` over render then sees the rocks like any
+other into-solid: spheres (ships, ordnance, sensors) and segments (lasers)
+get ordinary ``CollisionEntry`` objects, one per collider per frame, with
+the surface point and the normal of the very triangle of the finest mesh,
+each rock turned to the time it was drawn at.
 
 The node hangs beside the field's root, in the field's axes, at a snapped
 origin near the camera, so its float32 coordinates stay small at any distance
@@ -36,6 +43,14 @@ from panda3d.core import (
 )
 
 from world_builder.asteroids.motion import angular_velocity, orientation, rotate
+from world_builder.asteroids.population import (
+    MOVE_LAG_CELLS,
+    MOVES_PER_FRAME,
+    _Ball,
+    _difference,
+    _toward,
+)
+from world_builder.asteroids.scatter import ROCK_DTYPE
 from world_builder.asteroids.shape import ice_patches, ice_weight
 from world_builder.terrain.native import NativeAsteroids
 
@@ -46,6 +61,9 @@ if TYPE_CHECKING:
 ORIGIN_SNAP = 4096.0
 #: A hit point is snow past this much of ice (the patches' edges ramp).
 ICE_MATERIAL = 0.5
+#: New cells the windows take a frame at most, over the classes: a camera put
+#: down inside a field fills them over a few frames, not in one.
+CELLS_PER_FRAME = 30_000
 
 
 class AsteroidSurface:
@@ -123,7 +141,16 @@ class AsteroidCollision:
         self.surface = AsteroidSurface(self)
         self.node.set_python_tag(owner_tag, self.surface)
         self.max_distance = float(max_distance)
-        self._registered = np.zeros(0, dtype=bool)
+        # The rocks in the windows, by id (the native solid's keys): their
+        # records, cells, whether held and whether solid (held, not drawn
+        # as terrain); ids are reused
+        self._rocks = np.zeros(0, dtype=ROCK_DTYPE)
+        self._cells = np.zeros((0, 3), dtype=np.int64)
+        self._held = np.zeros(0, dtype=bool)
+        self._solid = np.zeros(0, dtype=bool)
+        self._free: list[int] = []
+        self._windows: list[_Ball | None] = [None] * len(classes)
+        self._excluded: tuple = ()  # the population slots drawn as terrain
         self._origin = None
         self._time = 0.0
 
@@ -153,24 +180,19 @@ class AsteroidCollision:
         :param exclude: per slot, rocks solid otherwise (drawn as terrain)
         """
         field = self._field()
-        pop = field.population
-        if len(self._registered) < pop.capacity:
-            grown = np.zeros(pop.capacity, dtype=bool)
-            grown[: len(self._registered)] = self._registered
-            self._registered = grown
-        live = pop.live
-        rel = pop.rocks["centre"] - camera
-        reach = self.max_distance + pop.rocks["radius"]
-        wanted = live & (np.sum(rel * rel, axis=1) < reach * reach)
-        if exclude is not None:
-            wanted[: len(exclude)] &= ~exclude[: len(wanted)]
-        gone = np.flatnonzero(self._registered & ~wanted)
-        new = np.flatnonzero(wanted & ~self._registered)
-        if len(gone):
-            self.native.remove(gone)
-        if len(new):
-            self.native.add(new, _rows(pop.rocks[new]))
-        self._registered = wanted
+        changed = self._move_windows(field, camera)
+        promoted = () if exclude is None else tuple(np.flatnonzero(exclude).tolist())
+        if changed or promoted != self._excluded:
+            self._excluded = promoted
+            wanted = self._held.copy()
+            wanted[self._ids_of(field.population.rocks[list(promoted)])] = False
+            gone = np.flatnonzero(self._solid & ~wanted)
+            new = np.flatnonzero(wanted & ~self._solid)
+            if len(gone):
+                self.native.remove(gone)
+            if len(new):
+                self.native.add(new, _rows(self._rocks[new]))
+            self._solid = wanted
         self._time = float(time)
         self.native.set_time(self._time)
         origin = np.round(camera / ORIGIN_SNAP) * ORIGIN_SNAP
@@ -186,6 +208,110 @@ class AsteroidCollision:
             LQuaternionf(*quat),
         )
 
+    def _move_windows(self, field: AsteroidField, camera: np.ndarray) -> bool:
+        """Each class's window to the cells within reach of the camera:
+        the rocks of the cells leaving it dropped, of those entering it
+        scattered (at most :data:`CELLS_PER_FRAME` new cells a frame beyond
+        a move's own, as the population grows its windows).
+
+        :returns: whether any window changed"""
+        scatter = field.scatter
+        classes = scatter.classes
+        b_lo, b_hi = scatter.spec.shape.bounds()
+        changed = False
+        left = CELLS_PER_FRAME
+        moves = 0
+        for cls, c in enumerate(classes):
+            quota = max(1, left // (len(classes) - cls))
+            first = np.floor(b_lo / c.cell).astype(np.int64)
+            last = np.floor(b_hi / c.cell).astype(np.int64)
+            home = np.floor(camera / c.cell).astype(np.int64)
+            old = self._windows[cls]
+            # A cell more: a window waiting a frame (below) is a cell behind
+            reach = self.max_distance + c.hi + c.cell
+            window = _toward(old, reach, home, c.cell, first, last, quota)
+            if window == old:
+                continue  # (counting its cells cost 0.8 ms a frame for nothing)
+            if old is not None and window.radius == old.radius:
+                # Only following the camera: one class a frame, the smallest
+                # first, as the population's (their cells nest: a big class
+                # crossing a cell moved every smaller one, up to 5 ms)
+                lag = int(np.max(np.abs(window.home - old.home)))
+                if moves >= MOVES_PER_FRAME and lag < MOVE_LAG_CELLS:
+                    continue
+                moves += 1
+            new = _difference(window, old)  # its length the count
+            left -= min(len(new), quota)
+            changed = True
+            self._windows[cls] = window
+            held = np.flatnonzero(self._held & (self._rocks["cls"] == cls))
+            if len(held):
+                self._drop(held[~window.contains(self._cells[held])])
+            if len(new):
+                rocks = scatter.rocks_in_cells(cls, new)
+                ids = self._allocate(len(rocks))
+                self._rocks[ids] = rocks
+                self._cells[ids] = np.floor(rocks["centre"] / c.cell).astype(np.int64)
+                self._held[ids] = True
+        return changed
+
+    def _allocate(self, count: int) -> np.ndarray:
+        """:returns: *count* free ids, the arrays grown if need be"""
+        if len(self._free) < count:
+            old = len(self._held)
+            size = max(2 * old, old + count - len(self._free), 1024)
+            self._rocks = np.concatenate(
+                (self._rocks, np.zeros(size - old, dtype=ROCK_DTYPE))
+            )
+            self._cells = np.concatenate(
+                (self._cells, np.zeros((size - old, 3), dtype=np.int64))
+            )
+            self._held = np.concatenate((self._held, np.zeros(size - old, bool)))
+            self._solid = np.concatenate((self._solid, np.zeros(size - old, bool)))
+            self._free.extend(range(size - 1, old - 1, -1))
+        ids = (
+            np.array(self._free[-count:][::-1], dtype=np.int64)
+            if count
+            else (np.zeros(0, dtype=np.int64))
+        )
+        del self._free[len(self._free) - count :]
+        return ids
+
+    def _drop(self, ids: np.ndarray) -> None:
+        """Forget the rocks *ids* (unregistered if solid)."""
+        if len(ids) == 0:
+            return
+        solid = ids[self._solid[ids]]
+        if len(solid):
+            self.native.remove(solid)
+        self._held[ids] = False
+        self._solid[ids] = False
+        self._free.extend(ids.tolist())
+
+    def _ids_of(self, rocks: np.ndarray) -> np.ndarray:
+        """:returns: the ids of the held rocks that are *rocks* (records of
+        the same scatter: matched by class and centre, exactly)"""
+        found = []
+        held = np.flatnonzero(self._held)
+        for rock in np.atleast_1d(rocks):
+            same = held[
+                (self._rocks["cls"][held] == rock["cls"])
+                & np.all(self._rocks["centre"][held] == rock["centre"], axis=1)
+            ]
+            found.extend(same.tolist())
+        return np.array(found, dtype=np.int64)
+
+    @property
+    def registered(self) -> np.ndarray:
+        """The rocks registered with the solid (records)."""
+        return self._rocks[self._solid]
+
+    def holds(self, rock) -> bool:
+        """:returns: whether *rock* (a record of the field's scatter, a
+        population's) is solid here (within reach, not drawn as terrain)"""
+        ids = self._ids_of(rock)
+        return bool(len(ids)) and bool(np.any(self._solid[ids]))
+
     def _field_point(
         self, point: ArrayLike, relative_to: NodePath | None
     ) -> np.ndarray:
@@ -196,11 +322,10 @@ class AsteroidCollision:
     def _rock_at(self, point: np.ndarray) -> int | None:
         """:returns: the slot of the registered rock nearest *point* that
         could hold it, or None"""
-        pop = self._field().population
-        slots = np.flatnonzero(self._registered[: pop.capacity])
+        slots = np.flatnonzero(self._solid)
         if len(slots) == 0:
             return None
-        rocks = pop.rocks[slots]
+        rocks = self._rocks[slots]
         d = np.linalg.norm(rocks["centre"] - point, axis=1) / rocks["radius"]
         best = int(np.argmin(d))
         return int(slots[best]) if d[best] <= 1.05 else None
@@ -213,7 +338,7 @@ class AsteroidCollision:
         if slot is None:
             return None
         field = self._field()
-        rock = field.population.rocks[slot]
+        rock = self._rocks[slot]
         # The point's direction in the rock's body frame, at the frame's time
         q = orientation(
             rock["q0"], rock["axis"], rock["precession"], rock["spin"], self._time
@@ -233,7 +358,7 @@ class AsteroidCollision:
         slot = self._rock_at(p)
         if slot is None:
             return np.zeros(3)
-        rock = self._field().population.rocks[slot]
+        rock = self._rocks[slot]
         omega = angular_velocity(
             rock["q0"], rock["axis"], rock["precession"], rock["spin"], self._time
         )

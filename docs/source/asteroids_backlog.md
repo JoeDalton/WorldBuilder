@@ -65,12 +65,38 @@ Ways to make them better:
   1.10 uploads the whole texture (64 bytes a slot, 20-30 MB for a ring's
   rocks) each time some changed: every third frame while flying through a
   ring. One texture per size class, or a ring of row blocks, would bound
-  it.
+  it. Measured 2026-11-29 flying the `ring` at 50 m a frame: the frames
+  whose windows move wait 1.9 ms more on the GPU (5.7 against 3.8 ms), the
+  CPU's upload itself 0.24 ms.
 - **Spikes in fast flight.** At 16 km/s through a ring, frames reach 20-40
   ms when the big windows move (their new cells scattered, the rocks of the
-  old freed by a scan of the class) and the table uploads. Spreading a
-  move's new cells over frames (the class limit standing in), and a native
-  free pass, would flatten them.
+  old freed by a scan of the class) and the table uploads. Measured
+  2026-11-29 (the `ring`, 50 m a frame, 1600 x 900): `Population.update` 11
+  ms on the slowest 5 % of frames against 1 ms; the frame's p95 28 ms, p99
+  31. **Done since** (the same day): a cell index per class (its slots
+  sorted by cell key: a leaving cell's rocks found by a binary search, not
+  `_Ball.contains` over the class's 50,000-64,000 rocks, 1.1-1.3 ms a
+  class), the windows' new cells counted by listing them once (and not at
+  all for an unchanged window: 1 ms every frame), and the windows that only
+  follow the camera moved one class a frame, the smallest first (the cells
+  nest, 400 m to 12.8 km: a big class crossing a cell moved every smaller
+  one on that frame); the collision's windows likewise (they crossed on the
+  same frames, up to 5 ms; now 1.9 at most). `Population.update` 2 ms on
+  the slowest 5 % (3.5 at most), the frame's p95 17.6 ms, p99 21. **Left**:
+  the entering cells' scatter (about 0.75 ms a slow frame, 1.4 at most) and
+  the table uploads (above). The rocks drawn as terrain's spikes (9-10 ms)
+  were taken off the same day (asteroids.md, "Rocks as terrain").
+- **The visible pass reads every slot.** `wb_asteroid_visible` (native,
+  `population.Visible`) tests every slot held each frame: 2.6-3.1 ms of the
+  CPU's frame with the `ring` in view from the ice planet (290,000 slots,
+  147,000 in range, 17,600 drawn; profiled 2026-11-29, after the collision's
+  own windows took its 10 ms away it is the field's largest per-frame
+  cost). Leads: walk the classes' windows by cells against the view's
+  frustum (a cell outside it, or under min_pixels for its class's largest
+  rock, skips all its rocks); keep the slots grouped by class and cell so a
+  class wholly under min_pixels at a distance is skipped in one test; or
+  skip the frames where neither the camera nor the view moved (the last
+  result kept). The held budget bounds it today.
 - **Rocks held in every direction.** The windows hold rocks all round the
   camera (to turn freely): half a million in a ring for 15,000 drawn. The
   held budget bounds the CPU's share; a window narrower behind the camera

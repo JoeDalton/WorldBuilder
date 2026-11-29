@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import ArrayLike
+from panda3d.core import BitMask32
 
 from world_builder.asteroids.motion import orientation, quat_multiply
 from world_builder.asteroids.rock import RockSpec
@@ -50,7 +51,13 @@ RELEASE_FACTOR = 1.3
 #: A chunk's band limit in tile sizes is 4 / QUADS (cubesphere.QUADS = 64).
 _TILE_BANDS = 16.0
 #: What a rock's terrain keeps: a rock is a few hundred chunks at most.
-ROCK_TERRAIN_SETTINGS = TerrainSettings(node_cache_size=400, store_size=600)
+#: Its chunks are uploaded 2 and 1 ms a frame at most: it loads hidden,
+#: from PRELOAD times its show distance, and is shown once loaded (the
+#: instance stays meanwhile); at a planet's 4 ms a frame, terrains loading
+#: together took 2-3 ms of every frame for a dozen frames.
+ROCK_TERRAIN_SETTINGS = TerrainSettings(
+    node_cache_size=400, store_size=600, uploads_per_frame=2, upload_ms_per_frame=1.0
+)
 
 
 def show_distance(
@@ -110,11 +117,11 @@ class TerrainRocks:
         self, into_mask, name: str, owner_tag: str, max_distance: float
     ) -> None:
         """The shown terrains are solid as the field is (the same node name,
-        mask and owner tag)."""
+        mask and owner tag); those loading have their collision too, not
+        solid yet (:meth:`_solid`)."""
         self._collision = (into_mask, name, owner_tag, max_distance)
         for p in self._rocks.values():
-            if p.shown:
-                self._solid(p.terrain)
+            self._solid(p.terrain, p.shown)
 
     def disable_collision(self) -> None:
         self._collision = None
@@ -256,6 +263,8 @@ class TerrainRocks:
             self._pool.append(terrain)
         terrain.root.hide()  # until it is the finer
         self._rocks[slot] = _Promoted(slot, rock_id, terrain)
+        if self._collision is not None:
+            self._solid(terrain, False)  # its chunks registered as they load
 
     def _show(self, p: _Promoted) -> None:
         """The terrain takes over from the instance: drawn and solid."""
@@ -263,20 +272,32 @@ class TerrainRocks:
         p.terrain.root.show()
         self.promoted[p.slot] = True
         if self._collision is not None:
-            self._solid(p.terrain)
+            self._solid(p.terrain, True)
 
     def _hide(self, p: _Promoted) -> None:
-        """Back to the instance (the terrain stays loaded, hidden)."""
+        """Back to the instance (the terrain stays loaded, hidden, its
+        collision kept but not solid)."""
         p.shown = False
         p.terrain.root.hide()
-        p.terrain.disable_collision()
+        if self._collision is not None and p.terrain.collision is not None:
+            self._solid(p.terrain, False)
         if p.slot < len(self.promoted):
             self.promoted[p.slot] = False
 
     def _release(self, slot: int) -> None:
-        self._hide(self._rocks.pop(slot))
+        p = self._rocks.pop(slot)
+        self._hide(p)
+        p.terrain.disable_collision()
 
-    def _solid(self, terrain: Terrain) -> None:
+    def _solid(self, terrain: Terrain, solid: bool) -> None:
+        """The terrain's collision, solid or not. Made as the terrain starts
+        loading, not solid: its chunks are registered as they are drawn,
+        a few a frame; made when shown, every drawn chunk was registered at
+        once (1.5-3 ms that frame). Not solid, its node collides with
+        nothing (it hangs beside the hidden terrain, not under it)."""
         into_mask, name, owner_tag, max_distance = self._collision
         if terrain.collision is None:
             terrain.enable_collision(into_mask, name, owner_tag, max_distance)
+        terrain.collision.node.node().set_into_collide_mask(
+            into_mask if solid else BitMask32.all_off()
+        )

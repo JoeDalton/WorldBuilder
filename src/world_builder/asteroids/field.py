@@ -94,6 +94,17 @@ BUDGET_STEP = 1.1
 #: Past the held budget, the smallest size the windows keep grows by this
 #: factor per frame (slowly: the class limits move, their rocks fading).
 HELD_STEP = 1.03
+#: A size class is let go (no rock held, the haze standing in) while the
+#: camera crosses more than this share of its range a frame: its window
+#: would be scattered and freed over again every few frames, for rocks that
+#: cross the screen in as few (flying at 145 km/s at the ice planet's ring,
+#: every held rock was replaced each frame: 47 of 78 ms, none drawn). The
+#: smallest classes first; held again under SLOW_TURNOVER (hysteresis).
+FAST_TURNOVER = 0.02
+SLOW_TURNOVER = 0.01
+#: Frames in a row a class must be crossed too fast (or slowly again) to
+#: be let go (or held again): a jump (a game's cut, a respawn) is one frame.
+TURNOVER_FRAMES = 8
 
 #: Quads per face side of each level of detail, by max_lod: the coarsest (2:
 #: 48 triangles) for rocks a few pixels wide.
@@ -215,6 +226,13 @@ class AsteroidField:
         self.tonemap = bool(tonemap)
         self.exposure = float(exposure)
         self.stats: dict[str, float] = {}
+        # The camera's last distance a frame, and per class whether it is
+        # let go for it (FAST_TURNOVER) and the frames in a row it should
+        # change
+        self._last_camera: np.ndarray | None = None
+        self._pace = 0.0
+        self._released = np.zeros(len(self.scatter.classes), dtype=bool)
+        self._turning = np.zeros(len(self.scatter.classes), dtype=np.int64)
         self._set_inputs(
             sun_direction, sun_color, ambient, exposure, tonemap, materials
         )
@@ -404,8 +422,9 @@ class AsteroidField:
         # go, nothing of the population is walked until the camera comes back.
         beyond = self._beyond_reach(camera, ranges)
         skip = beyond and self._out_of_reach
+        held = self._held_ranges(camera, ranges)
         if not skip:
-            added, removed = self.population.update(camera, ranges)
+            added, removed = self.population.update(camera, held)
             if self.population.capacity > len(self._ready):
                 self._make_table(self.population.capacity)
             self._ready[removed] = False
@@ -496,6 +515,8 @@ class AsteroidField:
             "min_pixels": self._min_pixels,
             "held_pixels": max(self._min_pixels, self._held_pixels),
             "terrain_rocks": int(np.count_nonzero(promoted)),
+            "released": int(np.count_nonzero(self._released)),
+            "pace": self._pace,
             "visible_ms": visible_ms,
             "update_ms": (time.perf_counter() - start) * 1e3,
         }
@@ -610,6 +631,26 @@ class AsteroidField:
                     path.unstash()
                 path.set_instance_count(n)
             self._draws[i] = (path, offset, n)
+
+    def _held_ranges(self, camera: np.ndarray, ranges: np.ndarray) -> np.ndarray:
+        """:returns: *ranges* with the classes the camera crosses too fast
+        let go (0: FAST_TURNOVER), after the camera's pace this frame"""
+        moved = 0.0
+        if self._last_camera is not None:
+            moved = float(np.linalg.norm(camera - self._last_camera))
+        self._last_camera = camera.copy()
+        self._pace = moved
+        turnover = moved / np.maximum(ranges, 1e-9)
+        # Whether each class should change (let go, or held again), for how
+        # many frames in a row: it changes after TURNOVER_FRAMES
+        change = np.where(
+            self._released, turnover < SLOW_TURNOVER, turnover > FAST_TURNOVER
+        )
+        self._turning = np.where(change, self._turning + 1, 0)
+        flip = self._turning >= TURNOVER_FRAMES
+        self._released = self._released ^ flip
+        self._turning[flip] = 0
+        return np.where(self._released, 0.0, ranges)
 
     def _held_budget(self) -> None:
         """Past the budget of rocks held, the windows keep only bigger ones

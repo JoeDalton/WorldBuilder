@@ -265,6 +265,20 @@ sits at `position` with `orientation` (world from field) in the world.
   back when well under. Past `held_budget` rocks held (in every direction:
   the CPU's), the windows keep only bigger rocks, 3 % a frame: the class
   limits come nearer. The haze takes the rocks either drops.
+- **Fast flight.** A size class is let go (no rock held, the haze standing
+  in) while the camera crosses more than 2 % of its range a frame
+  (`FAST_TURNOVER`), 8 frames in a row (`TURNOVER_FRAMES`: a jump, a game's
+  cut, is one frame), and held again after 8 frames under 1 %
+  (`SLOW_TURNOVER`); the smallest classes go first. Its window would
+  otherwise be scattered and freed anew every few frames for rocks that
+  cross the screen in as few. A class let go frees its rocks from its cell
+  index at once, without its window (`Population.update` with a range of
+  0), and grows back from nothing when held again. Flying at min speed from
+  4,300 km over the ice planet (about 145 km/s, the demo's speed growing
+  with the height), the windows replaced every held rock each frame: 12.9
+  FPS, 47 of the 78 ms the population's, no rock drawn. With it: 47.9 FPS
+  (21 ms), two classes let go; the first 8 frames, before they are, are the
+  flight's worst (up to 57 ms). `stats["released"]` counts them.
 - **Spin** is computed in the vertex shader at the game's time (`clock=`,
   never Panda's): q(t) as in `motion.py`, from the table's orientation at
   the epoch. The epoch moves every 1,024 s, rewriting the table, so float32
@@ -339,6 +353,20 @@ terrain's).
 - **Which rocks.** Those within `max_distance` of the camera, registered and
   dropped as the camera moves. Farther rocks are drawn but not solid: a ship
   flying far from the player passes through them, as with the terrain.
+  They are the collision's own, not the population's: per size class a
+  window of the cells within `max_distance` and the class's largest radius
+  of the camera (the population's windows, `_Ball`, clipped to the field),
+  moved by its difference, the entering cells' rocks from the same scatter
+  (the drawn ones exactly: a rock drawn as terrain is matched by its class
+  and centre). It was a pass over every rock the population holds, every
+  frame: about 10 ms at 290,000 (the `ring` preset), 17 ms flying in the
+  ring, even with the camera thousands of kilometres from any rock. Now
+  0.15 ms there (no cells: the windows are clipped away), 0.4 ms median
+  flying in the ring at 50 m a frame (1.9 ms at most: the windows that only
+  follow the camera move one class a frame, as the population's, each a
+  cell wider so one waiting still covers `max_distance`), about 4,500 rocks
+  held there (a megabyte or two).
+  `AsteroidCollision.registered` and `holds(rock)` tell which are solid.
 - **On what.** Each prototype's finest mesh: spheres (ships, ordnance,
   sensors) and segments (lasers) are tested in each rock's own frame, turned
   to the time it was drawn at, against those very triangles (the radial ray
@@ -389,6 +417,21 @@ of detail and collision, instead of its instanced mesh
   preload distance.
 - **Pool.** The terrains are reused (`set_spec`), all on the field's worker
   pool and texture arrays, each keeping at most a few hundred chunks.
+- **Spread over frames** (flying a ring, 2026-11-29). A new terrain is made
+  in about 1.3 ms (no tree models for a rock, the terrains' noise texture
+  shared; it took 15). Its chunks upload 2 and 1 ms a frame at most
+  (`ROCK_TERRAIN_SETTINGS`; at a planet's 4 ms, terrains loading together
+  took 2-3 ms a frame for a dozen frames): it loads hidden and is shown
+  once loaded, so a slower load only keeps the instance a little longer.
+  Its collision is made as it starts loading, not solid (its node's into
+  mask off: it hangs beside the hidden terrain), its chunks registered a few
+  a frame as they are drawn; shown, the mask is set (made then, every drawn
+  chunk was registered that frame: 1.5-3 ms); hidden, cleared; released,
+  removed. Their update is now 2 ms p95, 2.7 p99 (was 2.2 / 3.9, 9-17 at
+  most); the frame's p99 there 19.9 ms, max 22.5. The 6-7 ms "selection
+  passes" left were Python's garbage collector (Python 3.14's incremental
+  collection: one of its generation-1 steps, 5-6 ms, landing in whatever
+  ran); `gc.freeze()` after loading takes it to about 1 ms.
 - **Motion.** Every frame each terrain sits at its rock's centre and turns
   as the rock does at the field's time (the terrain's orientation).
 - **Look.** Lit as the instances are (as an object, no day and night by

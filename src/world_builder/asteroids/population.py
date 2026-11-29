@@ -12,12 +12,15 @@ drawn this frame at which level of detail. Pure numpy (the Panda side is
 - **Windows move by their difference.** A window is its centre cell and its
   radius: each row of cells (along x) is one interval, worked out from them.
   When the camera crosses a cell, only the cells entering the window are
-  scattered, and the rocks of the cells leaving it are freed. A window grows
+  scattered, and the rocks of the cells leaving it are freed (found in the
+  class's cell index: its slots sorted by cell key). A window grows
   toward its range at most about :data:`CELLS_PER_FRAME` new cells a frame
-  (over all classes; moving with the camera is always done), so a first
-  frame in a ring 20,000 km wide, or a budget's step, is spread over
-  frames. :attr:`Population.settled` tells when every window has reached
-  its range.
+  (over all classes), so a first frame in a ring 20,000 km wide, or a
+  budget's step, is spread over frames; windows that only follow the camera
+  move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
+  cells nest: a big class crossing a cell would move every smaller one on
+  that frame), a window :data:`MOVE_LAG_CELLS` cells behind at once.
+  :attr:`Population.settled` tells when every window has reached its range.
 - **Slots.** Each rock of those cells holds a slot (a row of the instance
   table) until its cell leaves the window. Slots are reused; the table only
   grows.
@@ -47,6 +50,16 @@ SETTLED = 0.9
 #: New cells scattered per frame to grow the windows, shared by the classes:
 #: about 7 ms of native scatter.
 CELLS_PER_FRAME = 30_000
+#: Windows that only follow the camera (no growth, no jump) moved a frame,
+#: the smallest classes first: the cells nest (each class's twice the last),
+#: so a big class crossing a cell moved every smaller one on that frame too,
+#: their new cells' scatter and freeing added up (5-11 ms flying a ring). A
+#: window waiting is a cell behind at most at its range's edge, where rocks
+#: are a few pixels wide and fade into the haze.
+MOVES_PER_FRAME = 1
+#: A window this many of its cells behind the camera moves whatever the
+#: frame's moves.
+MOVE_LAG_CELLS = 2
 #: Rocks fade out over the last this share of the field's ``far``, into its
 #: haze (asteroid.vert, haze.frag).
 FAR_FADE = 0.2
@@ -104,6 +117,12 @@ class Population:
         classes = len(scatter.classes)
         #: per class: the cells held; None = none yet
         self._windows: list[_Ball | None] = [None] * classes
+        #: per class: its live slots sorted by their cell's key (_cell_keys),
+        #: and the keys: a leaving cell's rocks found by a binary search,
+        #: not a pass over the class's slots (1.1-1.3 ms a class that moved,
+        #: added up over the classes moving on one frame)
+        self._keys = [np.zeros(0, dtype=np.int64) for _ in range(classes)]
+        self._keyed = [np.zeros(0, dtype=np.int64) for _ in range(classes)]
         #: whether every window has reached its range
         self.settled = False
 
@@ -162,14 +181,19 @@ class Population:
         camera: np.ndarray,
         ranges: np.ndarray,
         cells_per_frame: int = CELLS_PER_FRAME,
+        moves_per_frame: int = MOVES_PER_FRAME,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Move each class's window toward the cells within its range of the
         camera.
 
         :param camera: (3,) the camera, field frame
-        :param ranges: (classes,) from :meth:`ranges`
+        :param ranges: (classes,) from :meth:`ranges`; 0 releases a class
+            (all its rocks freed, no window: the haze stands in)
         :param cells_per_frame: new cells to grow the windows, at most,
             shared by the classes (moving with the camera is always done)
+        :param moves_per_frame: windows that only follow the camera moved,
+            at most, the smallest classes first (the others wait, at most
+            :data:`MOVE_LAG_CELLS` cells behind)
         :returns: the slots filled and the slots freed
         """
         camera = np.asarray(camera, dtype=np.float64)
@@ -177,19 +201,42 @@ class Population:
         added, removed = [], []
         settled = True
         left = cells_per_frame  # what a class leaves goes to the next
+        moves = 0  # windows that followed the camera this frame
         classes = len(self.scatter.classes)
         for cls, c in enumerate(self.scatter.classes):
             quota = max(1, left // (classes - cls))
             first = np.floor(b_lo / c.cell).astype(np.int64)
             last = np.floor(b_hi / c.cell).astype(np.int64)
             old = self._windows[cls]
-            home = np.floor(camera / c.cell).astype(np.int64)
             target = float(ranges[cls])
+            if target <= 0.0:
+                # Released (a range of 0: the field's fast flight): every
+                # rock of the class freed from its index at once, no window
+                # (its cells listed as leaving were up to millions)
+                if old is not None:
+                    free = self._keyed[cls]
+                    if len(free):
+                        self.live[free] = False
+                        self.lod[free] = -1
+                        self._free.extend(free.tolist())
+                        removed.append(free)
+                    self._keys[cls] = np.zeros(0, dtype=np.int64)
+                    self._keyed[cls] = np.zeros(0, dtype=np.int64)
+                    self._windows[cls] = None
+                continue
+            home = np.floor(camera / c.cell).astype(np.int64)
             window = _toward(old, target, home, c.cell, first, last, quota)
-            left -= min(_count(window, old), quota)
             settled &= window.radius >= SETTLED * target
             if window == old:
-                continue
+                continue  # (its cells counted first cost 1 ms every frame)
+            if old is not None and window.radius == old.radius:
+                # Only following the camera: one class a frame, unless behind
+                lag = int(np.max(np.abs(window.home - old.home)))
+                if moves >= moves_per_frame and lag < MOVE_LAG_CELLS:
+                    continue
+                moves += 1
+            new = _difference(window, old)  # its length the count
+            left -= min(len(new), quota)
             self._windows[cls] = window
             # Only a window that lost cells frees rocks
             grew = (
@@ -197,19 +244,15 @@ class Population:
                 and np.array_equal(old.home, window.home)
                 and window.radius >= old.radius
             )
-            held = (
-                np.zeros(0, dtype=np.int64)
-                if grew
-                else np.flatnonzero(self.live & (self.slot_cls == cls))
-            )
-            if len(held):
-                free = held[~window.contains(self.cells[held])]
+            if old is not None and not grew:
+                # The cells leaving: those of the old window not in the new
+                gone = _difference(old, window)
+                free = self._take(cls, _cell_keys(gone, first, last))
                 if len(free):
                     self.live[free] = False
                     self.lod[free] = -1
                     self._free.extend(free.tolist())
                     removed.append(free)
-            new = _difference(window, old)
             if len(new):
                 rocks = self.scatter.rocks_in_cells(cls, new)
                 slots = self._allocate(len(rocks))
@@ -217,9 +260,11 @@ class Population:
                 for name in ("centre", "radius", "cls", "proto"):
                     self.compact[name][slots] = rocks[name]
                 self.slot_cls[slots] = cls
-                self.cells[slots] = np.floor(rocks["centre"] / c.cell).astype(np.int64)
+                cells = np.floor(rocks["centre"] / c.cell).astype(np.int64)
+                self.cells[slots] = cells
                 self.live[slots] = True
                 self.lod[slots] = -1
+                self._put(cls, _cell_keys(cells, first, last), slots)
                 added.append(slots)
         self.settled = settled
         empty = np.zeros(0, dtype=np.int64)
@@ -229,6 +274,37 @@ class Population:
         )
 
     # ── the GPU's table ───────────────────────────────────────────────────
+
+    def _put(self, cls: int, keys: np.ndarray, slots: np.ndarray) -> None:
+        """Index *slots* of class *cls* under their cells' *keys*."""
+        if len(keys) == 0:
+            return
+        order = np.argsort(keys, kind="stable")
+        keys, slots = keys[order], slots[order]
+        at = np.searchsorted(self._keys[cls], keys)
+        self._keys[cls] = np.insert(self._keys[cls], at, keys)
+        self._keyed[cls] = np.insert(self._keyed[cls], at, slots)
+
+    def _take(self, cls: int, keys: np.ndarray) -> np.ndarray:
+        """:returns: the slots of class *cls* in the cells of *keys*,
+        dropped from the index"""
+        index = self._keys[cls]
+        if len(keys) == 0 or len(index) == 0:
+            return np.zeros(0, dtype=np.int64)
+        keys = np.sort(keys)
+        lo = np.searchsorted(index, keys, side="left")
+        hi = np.searchsorted(index, keys, side="right")
+        length = hi - lo
+        keep = length > 0
+        lo, length = lo[keep], length[keep]
+        if len(lo) == 0:
+            return np.zeros(0, dtype=np.int64)
+        start = np.repeat(np.cumsum(length) - length, length)
+        at = np.repeat(lo, length) + (np.arange(int(length.sum())) - start)
+        slots = self._keyed[cls][at]
+        self._keys[cls] = np.delete(index, at)
+        self._keyed[cls] = np.delete(self._keyed[cls], at)
+        return slots
 
     def table_rows(self, slots: np.ndarray, epoch: float) -> np.ndarray:
         """The instance table's rows for *slots*: per slot, 4 RGBA texels
@@ -493,6 +569,15 @@ class _Ball:
     def grid(self) -> np.ndarray:
         """:returns: (n, 3) its cells"""
         return _difference(self, None)
+
+
+def _cell_keys(cells: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """:returns: (n,) one int64 per cell of *cells* (n, 3), in the field's
+    cells *first* to *last* (the class's): its index in that box, row-major"""
+    cells = np.asarray(cells, dtype=np.int64).reshape(-1, 3)
+    size = last - first + 1
+    rel = cells - first
+    return (rel[:, 0] * size[1] + rel[:, 1]) * size[2] + rel[:, 2]
 
 
 def _pieces(new: _Ball, old: _Ball | None) -> tuple[np.ndarray, ...]:
