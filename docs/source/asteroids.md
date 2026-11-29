@@ -265,6 +265,20 @@ sits at `position` with `orientation` (world from field) in the world.
   back when well under. Past `held_budget` rocks held (in every direction:
   the CPU's), the windows keep only bigger rocks, 3 % a frame: the class
   limits come nearer. The haze takes the rocks either drops.
+- **Fast flight.** A size class is let go (no rock held, the haze standing
+  in) while the camera crosses more than 2 % of its range a frame
+  (`FAST_TURNOVER`), 8 frames in a row (`TURNOVER_FRAMES`: a jump, a game's
+  cut, is one frame), and held again after 8 frames under 1 %
+  (`SLOW_TURNOVER`); the smallest classes go first. Its window would
+  otherwise be scattered and freed anew every few frames for rocks that
+  cross the screen in as few. A class let go frees its rocks from its cell
+  index at once, without its window (`Population.update` with a range of
+  0), and grows back from nothing when held again. Flying at min speed from
+  4,300 km over the ice planet (about 145 km/s, the demo's speed growing
+  with the height), the windows replaced every held rock each frame: 12.9
+  FPS, 47 of the 78 ms the population's, no rock drawn. With it: 47.9 FPS
+  (21 ms), two classes let go; the first 8 frames, before they are, are the
+  flight's worst (up to 57 ms). `stats["released"]` counts them.
 - **Spin** is computed in the vertex shader at the game's time (`clock=`,
   never Panda's): q(t) as in `motion.py`, from the table's orientation at
   the epoch. The epoch moves every 1,024 s, rewriting the table, so float32

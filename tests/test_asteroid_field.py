@@ -247,6 +247,78 @@ def test_windows_following_the_camera_move_one_a_frame():
     assert all(not np.array_equal(w.home, h) for w, h in zip(pop._windows, homes))
 
 
+def test_a_class_given_no_range_is_let_go_and_comes_back():
+    """A range of 0 releases a class (the field's fast flight): every rock of
+    it freed from its cell index at once, no window (listing a big window's
+    cells as leaving was up to millions), settled, its limit 0 (the haze
+    stands in); given its range again, it grows back."""
+    scatter = Scatter(_small_field())
+    pop = Population(scatter)
+    ranges = np.full(len(scatter.classes), 1500.0)
+    pop.update(np.zeros(3), ranges, cells_per_frame=10**9)
+    held = int(np.count_nonzero(pop.live & (pop.slot_cls == 0)))
+    assert held > 0
+    let_go = ranges.copy()
+    let_go[0] = 0.0
+    _, removed = pop.update(np.zeros(3), let_go)
+    assert len(removed) == held
+    assert not np.any(pop.live & (pop.slot_cls == 0))
+    assert pop._windows[0] is None and len(pop._keyed[0]) == 0
+    assert pop.limits()[0] == 0.0 and pop.settled
+    assert np.any(pop.live & (pop.slot_cls == 1))  # the others kept
+    pop.update(np.zeros(3), ranges, cells_per_frame=10**9)
+    assert int(np.count_nonzero(pop.live & (pop.slot_cls == 0))) == held
+
+
+def test_classes_crossed_too_fast_are_let_go_after_a_few_frames():
+    """The field lets a class go while the camera crosses more than
+    FAST_TURNOVER of its range a frame, TURNOVER_FRAMES frames in a row
+    (flying at 145 km/s at a ring, every held rock was replaced each frame:
+    47 of 78 ms, none drawn); a jump (one frame) does not; slow again,
+    held again after as many frames under SLOW_TURNOVER."""
+    from types import SimpleNamespace
+
+    from world_builder.asteroids.field import (
+        FAST_TURNOVER,
+        SLOW_TURNOVER,
+        TURNOVER_FRAMES,
+        AsteroidField,
+    )
+
+    ranges = np.array([1e5, 1e6])  # a small class and a big one
+    field = SimpleNamespace(
+        _last_camera=None,
+        _pace=0.0,
+        _released=np.zeros(2, dtype=bool),
+        _turning=np.zeros(2, dtype=np.int64),
+    )
+
+    def frame(camera):
+        return AsteroidField._held_ranges(field, np.asarray(camera, float), ranges)
+
+    frame([0.0, 0.0, 0.0])
+    # a jump: one frame far, then still
+    held = frame([5e4, 0.0, 0.0])
+    assert np.all(held == ranges)
+    for _ in range(TURNOVER_FRAMES):
+        held = frame([5e4, 0.0, 0.0])
+    assert np.all(held == ranges)
+    # fast: 3 % of the small class's range a frame (0.3 % of the big one's)
+    step = 1.5 * FAST_TURNOVER * ranges[0]
+    x = 5e4
+    for i in range(TURNOVER_FRAMES):
+        x += step
+        held = frame([x, 0.0, 0.0])
+        assert held[0] == (0.0 if i == TURNOVER_FRAMES - 1 else ranges[0])
+    assert held[1] == ranges[1]
+    # slow again: held again after TURNOVER_FRAMES frames under SLOW_TURNOVER
+    slow = 0.5 * SLOW_TURNOVER * ranges[0]
+    for i in range(TURNOVER_FRAMES):
+        x += slow
+        held = frame([x, 0.0, 0.0])
+        assert held[0] == (ranges[0] if i == TURNOVER_FRAMES - 1 else 0.0)
+
+
 def test_ranges_follow_the_pixel_size():
     pop = Population(Scatter(load_field("asteroid_cube")))
     ranges = pop.ranges(PPR, 2.0, 1e9)

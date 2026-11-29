@@ -187,7 +187,8 @@ class Population:
         camera.
 
         :param camera: (3,) the camera, field frame
-        :param ranges: (classes,) from :meth:`ranges`
+        :param ranges: (classes,) from :meth:`ranges`; 0 releases a class
+            (all its rocks freed, no window: the haze stands in)
         :param cells_per_frame: new cells to grow the windows, at most,
             shared by the classes (moving with the camera is always done)
         :param moves_per_frame: windows that only follow the camera moved,
@@ -207,8 +208,23 @@ class Population:
             first = np.floor(b_lo / c.cell).astype(np.int64)
             last = np.floor(b_hi / c.cell).astype(np.int64)
             old = self._windows[cls]
-            home = np.floor(camera / c.cell).astype(np.int64)
             target = float(ranges[cls])
+            if target <= 0.0:
+                # Released (a range of 0: the field's fast flight): every
+                # rock of the class freed from its index at once, no window
+                # (its cells listed as leaving were up to millions)
+                if old is not None:
+                    free = self._keyed[cls]
+                    if len(free):
+                        self.live[free] = False
+                        self.lod[free] = -1
+                        self._free.extend(free.tolist())
+                        removed.append(free)
+                    self._keys[cls] = np.zeros(0, dtype=np.int64)
+                    self._keyed[cls] = np.zeros(0, dtype=np.int64)
+                    self._windows[cls] = None
+                continue
+            home = np.floor(camera / c.cell).astype(np.int64)
             window = _toward(old, target, home, c.cell, first, last, quota)
             settled &= window.radius >= SETTLED * target
             if window == old:
