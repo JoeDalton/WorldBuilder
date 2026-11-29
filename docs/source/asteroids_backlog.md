@@ -128,7 +128,15 @@ Ways to make them better:
   (its 64-bit hash), so the pockets would sit beside the rocks'.
 - **Forward scattering.** Rocks are Lambert spheres, dark against the sun;
   fine dust scatters forward and glows there (Saturn's rings seen against
-  the sun). A phase term for the dust would add it.
+  the sun). A phase term for the dust would add it. Raised again by issue
+  #74 (a ring against the sun is its dark side: "maybe there should be a
+  luminous haze due to very fine particles?"): since #74 the air in front
+  hides that dark side from a planet's ground, but from space it stays
+  dark. To investigate: the dust's share of the haze's optical depth
+  (`Density.dust`) given a strongly forward phase (Henyey-Greenstein,
+  g 0.6-0.9, as the clouds' `lobePhase`) instead of the rocks' Lambert
+  sphere, in `hazeRadianceLit`; what Cassini's images of Saturn's rings
+  against the sun show for its strength.
 
 ## Rocks as terrain
 

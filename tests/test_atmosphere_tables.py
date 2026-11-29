@@ -493,6 +493,75 @@ def test_the_sky_view_table_is_the_skys_march(window, tmp_path, elevation, altit
     np.testing.assert_allclose(table_t, march_t, rtol=0.03, atol=0.01)
 
 
+def test_the_sky_view_table_leaves_another_planets_air_to_each_pixel(window, tmp_path):
+    """Another planet's air, half a degree across from the next planet: baked
+    into the camera's table, it spread over its texels (1.4 degrees of
+    azimuth) into a glowing rectangle around that planet. The table holds the
+    camera's atmosphere alone, skyViewAlong marches the others per pixel:
+    through the far air and just outside it, the table's reads are the
+    march's."""
+    from math import radians
+
+    from panda3d.core import LVecBase3f, PTA_LVecBase3f
+
+    from world_builder.atmosphere.sky_view import SkyView
+
+    params = AtmosphereParams()
+    atmospheres = Atmospheres()
+    atmospheres.add(R, params)
+    eye = np.array([0.0, 0.0, R + 30e3])
+    toward = np.array([0.3, 0.0, 1.0]) / np.linalg.norm([0.3, 0.0, 1.0])
+    distance = 60e6
+    atmospheres.add(R, params, eye + toward * distance)
+    atmospheres.update(eye)
+    e = radians(50.0)
+    sun_dir = np.array([np.cos(e) * 0.6, np.cos(e) * 0.8, np.sin(e)])
+    sun = PTA_LVecBase3f.empty_array(1)
+    sun[0] = LVecBase3f(*sun_dir)
+    view = SkyView(window.win, atmospheres, sun)
+    window.graphicsEngine.render_frame()
+    window.graphicsEngine.render_frame()
+    # Rays past the far planet's limb, through its air and out to three of
+    # its air's radii (where the texels spread it), all round it.
+    top = (R + params.height) / distance  # its air's angular radius
+    side = np.cross(toward, [0.0, 1.0, 0.0])
+    side /= np.linalg.norm(side)
+    up = np.cross(side, toward)
+    rows = []
+    for k in np.linspace(R / (R + params.height) + 0.01, 3.0, 40):
+        for a in np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False):
+            d = toward + k * top * (np.cos(a) * side + np.sin(a) * up)
+            rows.append([*(d / np.linalg.norm(d)), 0.0])
+    rows = np.array(rows)
+    original = atmospheres.bind
+
+    def bind(node):
+        original(node)
+        view.bind(node)
+        node.set_shader_input("uSunDir", sun)
+
+    atmospheres.bind = bind
+    prelude = _SKY_VIEW.format(path=SHADER_PATH)
+    try:
+
+        def run(expression):
+            return _evaluate(window, tmp_path, atmospheres, expression, rows, prelude)
+
+        table = run("tableOf(q, false)")
+        march = run("marchOf(q, false)")
+    finally:
+        atmospheres.bind = original
+        view.destroy()
+    assert np.all(table >= 0.0)  # the table was read
+    zenith = inscatter_reference(
+        R, params, (0, 0, R + 1300.0), (0, 0, 1), 1e9, (0, 0, 1)
+    )[1]
+    bound = np.maximum(0.04 * march, 0.01 * zenith)
+    error = np.abs(table - march)
+    worst = int(np.argmax((error - bound).max(axis=1)))
+    assert np.all(error <= bound), (rows[worst], table[worst], march[worst])
+
+
 # ── the aerial-perspective cells (B.4) ─────────────────────────────────────────
 
 _AERIAL = """

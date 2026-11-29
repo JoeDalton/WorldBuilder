@@ -169,10 +169,11 @@ def ring(window):
         sun_direction=(0.3, -0.2, 0.9),
     )
     lens = window.camLens
-    saved = (lens.get_fov(), lens.get_near(), lens.get_far())
+    # A copy: get_fov returns the lens's own vector, which set_fov changes
+    saved = (tuple(lens.get_fov()), lens.get_near(), lens.get_far())
     lens.set_fov(40.0)
     yield field
-    lens.set_fov(saved[0])
+    lens.set_fov(*saved[0])
     lens.set_near_far(saved[1], saved[2])
     field.destroy()
     executor.shutdown()
