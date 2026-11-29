@@ -84,7 +84,10 @@ vec3 skyViewDirection(int a, vec2 uv, vec3 sunDir) {
 }
 
 // The air from the camera to space along dir, from the table: false where
-// it holds none (not baked, or the camera in no atmosphere: march then).
+// it holds none (not baked, or the camera in no atmosphere: march then). The
+// table holds the camera's atmosphere alone (sky_view_bake.frag); the
+// others, farther along the ray, are marched here per pixel (ATMO_STEPS: a
+// ray that misses one costs a sphere test), behind it.
 bool skyViewAlong(vec3 dir, vec3 sunDir, out vec3 transmittance, out vec3 inscatter) {
     transmittance = vec3(1.0);
     inscatter = vec3(0.0);
@@ -100,5 +103,14 @@ bool skyViewAlong(vec3 dir, vec3 sunDir, out vec3 transmittance, out vec3 inscat
     float v = 0.5 * clamp(uv.y, 0.5 / SKY_VIEW_SIZE.y, 1.0 - 0.5 / SKY_VIEW_SIZE.y);
     inscatter = textureLod(uSkyView, vec2(uv.x, v), 0.0).rgb;
     transmittance = textureLod(uSkyView, vec2(uv.x, v + 0.5), 0.0).rgb;
+    for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
+        if (i < uAtmoCount && i != a) {
+            vec3 t, s;
+            float near;
+            atmoSegment(i, dir, 1e30, sunDir, ATMO_STEPS, t, s, near);
+            inscatter += transmittance * s;
+            transmittance *= t;
+        }
+    }
     return true;
 }

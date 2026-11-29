@@ -469,6 +469,18 @@ approaching, rocks appear out of it while it thins by as much.
   sample's share (a planet's across its ring), taken at four points along
   the ray. A ring casts its own shadow on its planet: see
   [Shadows](shadows.md), part I.
+- **Through the air.** Seen from a planet's ground, the air between the
+  camera and the haze (and the rocks) dims it and adds its own light,
+  before the exposure, as over the moon (`hazeAir` in `haze.glsl`): a
+  ring's dark side, against the sun or in its planet's shadow, fades into
+  the day sky, its lit side shows through, bluer (issue #74). Past the top
+  of the camera's atmosphere it is the sky's own table (`sky_view.glsl`:
+  one read, the same air as the sky behind it); with no table, or a field
+  inside the air, the march (`atmospheresSeen`). From space nothing
+  changes (frames identical). +0.15-0.2 ms at 2560×1440 with the ring
+  across the ice planet's day sky (9.90 / 9.99 → 10.05 / 10.19 ms; the
+  march instead of the table cost +0.4 ms). The rocks veiled by the haze
+  take the same air over both.
 - **Drawing.** A hull around the shape (1,024 segments for a ring), drawn on
   both sides with depth test and no depth write, after the sky and clouds:
   a planet in front hides it. Hull points beyond the far plane are pulled
@@ -484,7 +496,14 @@ approaching, rocks appear out of it while it thins by as much.
   each ray enters the sphere of the clouds' tops: what lies beyond it in
   the sky's bin, after the stars, before the clouds (the cirrus's far side
   included); what lies before it after them, as before. Along a ray a ring and the clouds
-  never overlap, so the split is exact. No cost seen (`ring_ground` 13.09
+  never overlap, so the split is exact. **Among several planets' clouds**
+  (`World`), the pass before the clouds' tops is drawn in the clouds' bin
+  (`clouds.passes.LAYER_BIN`) at its place by distance: `World` orders the
+  planets' cloud composites and the fields' front passes each frame,
+  farthest first, a field right after its own planet's clouds
+  (`PlanetClouds.set_draw_order`, `FieldHaze.set_front_order`). Drawn after
+  every cloud, a distant ring (and, composited after them, a distant
+  planet's clouds) showed through the near planet's cirrus. No cost seen (`ring_ground` 13.09
   / 13.12 ms, `ring_orbit` 5.93 / 5.58); `terrain_shots.py` has a
   `ring_behind_clouds` pose in a world with a ring.
 - `AsteroidField(haze=False)` leaves it out. In a 15 km field it costs

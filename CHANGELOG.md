@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+- **Planets without a sea have no ground under sea level**: all their ground is raised by the continental curve's lowest point (`PlanetSpec.ground_offset`, 5,500 m on the ice, desert and moon presets; 0 with a sea), and their height bounds with it. The ice and desert worlds' clouds go from 2,200 to 7,700 m, the desert's mean temperature from 31 to 66.75 C (the lapse rate over the offset); the ice planet is colder at its new heights. Positions placed by altitude on those planets are 5,500 m lower relative to the ground #67
+
+### Fixed
+- A distant planet's ring and clouds showed through the near planet's cirrus: every planet's cloud composite sat at the same place in the clouds' bin and a field's haze was drawn after every cloud. `World` now orders the cloud composites and the fields' front passes by distance each frame, farthest first, a field right after its own planet's clouds (`PlanetClouds.set_draw_order`, `FieldHaze.set_front_order`)
+- The sky not drawn below the horizon (a black band) in basins under sea level on planets without a sea: the sky and the air take the sea-level sphere as the ground. Fixed by the ground offset above #67
+- A distant planet's clouds on its night side showed black through the day sky (the ice planet from the home planet's ground): the clouds skip their own planet's air in front (atmosphere.md, "Clouds at the horizon") and skipped every other too. The march and the far deck now take every atmosphere but their own (`otherAtmospheresAlong`), as that planet's terrain does
+- More tests changed the shared camera's lens without giving it back: `test_cloud_cover.py`'s scene left a lens of its own on the app's camera (and its pose), `test_depth.py` its 70 degrees; both restored. The whole suite now passes run serially in one process
+- A glowing rectangle around a distant planet with an atmosphere, seen from inside another (the home planet from the ice planet's air): the sky-view table baked every atmosphere, and the far one's air, half a degree across, spread over the table's texels. The table now holds the camera's atmosphere alone and `skyViewAlong` marches the others per pixel
+- `test_asteroid_haze.py`'s ring fixture (and a sea test in `test_scene.py`) restored the camera's field of view from `Lens.get_fov()`, the lens's own vector, changed by `set_fov`: the 40 degrees leaked into the next tests (`test_far_rocks_keep_their_textured_colour` failed after them in one process)
+- A ring seen from inside an atmosphere showed its dark side dark against the day sky: the air between the camera and the ring now dims it and adds its own light, as over the moon (the haze and the rocks: `hazeAir`, from the sky's own table past the top of the air, else marched), so the dark side fades into the sky and the lit side shows through. Unchanged from space; +0.15-0.2 ms with the ring across the day sky at 2560 x 1440 #74
+- Horizontal bands across the clouds on worlds without genera (the shipped worlds, `genera: null`): the fair-weather march read the weather once a kilometre of ray, and since the synoptic weather a cloud's depth and shift change over tens of metres, so each read was a step in its sun depth and sky reach. Every sample reads it now (`march.WEATHER_STRETCH` 1 m, with or without genera; `WEATHER_STRETCH_GENERA` removed), for +0.05-0.15 ms of clouds at 2560 x 1440 (performance.md §43) #77
+- Horizontal bands across a cloud deck at sunset: with a low sun the light volume's window (the sun march's depth past its local steps) rose less than one of the volume's slices, and the difference of its two reads held only the bake's error from slice to slice. The far read now goes at least three slices up (`LIGHT_WINDOW_SLICES`), the difference scaled back to the window's rise; no cost (performance.md §44) #77
+
 ## [0.7.0] 2026-11-28
 
 ### Added

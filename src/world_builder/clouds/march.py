@@ -167,7 +167,7 @@ from world_builder.clouds.noise import (
     sample_cells,
     sample_volume,
 )
-from world_builder.clouds.passes import composite_card
+from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
     _no_coverage,
     _no_deck_light_array,
@@ -263,10 +263,12 @@ def depth_size(view: tuple[int, int], scale: int = DEPTH_SCALE) -> tuple[int, in
 
 
 #: How far along a ray the weather is read once, metres (cloud_march.frag's
-#: ``uWeatherStretch``): the fair-weather shift varies over kilometres; with
-#: genera, a tower's depth over tens of metres, so every sample reads it.
-WEATHER_STRETCH = 1000.0
-WEATHER_STRETCH_GENERA = 1.0
+#: ``uWeatherStretch``): shorter than a step, so every sample reads it. A
+#: cloud's depth (its top) and shift change over tens of metres, with or
+#: without genera: read once a kilometre (the fair-weather march's, until
+#: the synoptic weather) each read was a step in the sun's depth and the
+#: sky's reach, horizontal bands across every cloud seen level.
+WEATHER_STRETCH = 1.0
 #: The march's buffers' sorts: before the view they are laid over (the
 #: half-resolution pass's are -50 and -49).
 _FIRST_SORT = -60
@@ -2275,9 +2277,7 @@ class CloudMarch:
             "uLayerFar": self._layer_far,
             "uLayerCount": self._layer_count,
             "uGenusMask": self._genus_mask,
-            "uWeatherStretch": WEATHER_STRETCH_GENERA
-            if genera is not None
-            else WEATHER_STRETCH,
+            "uWeatherStretch": WEATHER_STRETCH,
             "uDetailScale": DETAIL_SCALE,
             "uDetailErosion": DETAIL_EROSION,
             "uBillowMean": float(np.mean(1.0 - np.abs(2.0 * volume - 1.0))),
@@ -2308,6 +2308,7 @@ class CloudMarch:
         self._app: Any = None
         self._depth: ReversedDepthCamera | None = None
         self._layers: list[_MarchLayer] = []
+        self._composite_order = 0  # set_composite_order
         self._size = (0, 0)
         self._visible = True
         self._pixel_angle = 0.001
@@ -2466,6 +2467,9 @@ class CloudMarch:
         # Nothing to march until the weather is in (_finish).
         layer.set_active(self._visible and self.weather is not None)
         self._layers.append(layer)
+        # Its place among the planets' clouds, kept across a rebuild
+        for card in layer.composites:
+            card.set_bin(LAYER_BIN, self._composite_order)
 
     def _view_size(self) -> tuple[int, int]:
         region = self._depth.region
@@ -2807,6 +2811,17 @@ class CloudMarch:
             if layer.active:
                 return layer.cover_inputs(self._frame[0])
         return None
+
+    def set_composite_order(self, order: int) -> None:
+        """Where the composites go among the other planets' clouds and the
+        fields' haze in :data:`passes.LAYER_BIN`: the clouds write no depth,
+        so what is farther goes first (``World`` sorts them each frame; a
+        distant planet's clouds composited after the near ones' showed
+        through them)."""
+        self._composite_order = int(order)
+        for layer in self._layers:
+            for card in layer.composites:
+                card.set_bin(LAYER_BIN, order)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide everything: the march (its passes stop) and the

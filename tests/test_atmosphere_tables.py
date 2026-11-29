@@ -493,6 +493,143 @@ def test_the_sky_view_table_is_the_skys_march(window, tmp_path, elevation, altit
     np.testing.assert_allclose(table_t, march_t, rtol=0.03, atol=0.01)
 
 
+def test_the_sky_view_table_leaves_another_planets_air_to_each_pixel(window, tmp_path):
+    """Another planet's air, half a degree across from the next planet: baked
+    into the camera's table, it spread over its texels (1.4 degrees of
+    azimuth) into a glowing rectangle around that planet. The table holds the
+    camera's atmosphere alone, skyViewAlong marches the others per pixel:
+    through the far air and just outside it, the table's reads are the
+    march's."""
+    from math import radians
+
+    from panda3d.core import LVecBase3f, PTA_LVecBase3f
+
+    from world_builder.atmosphere.sky_view import SkyView
+
+    params = AtmosphereParams()
+    atmospheres = Atmospheres()
+    atmospheres.add(R, params)
+    eye = np.array([0.0, 0.0, R + 30e3])
+    toward = np.array([0.3, 0.0, 1.0]) / np.linalg.norm([0.3, 0.0, 1.0])
+    distance = 60e6
+    atmospheres.add(R, params, eye + toward * distance)
+    atmospheres.update(eye)
+    e = radians(50.0)
+    sun_dir = np.array([np.cos(e) * 0.6, np.cos(e) * 0.8, np.sin(e)])
+    sun = PTA_LVecBase3f.empty_array(1)
+    sun[0] = LVecBase3f(*sun_dir)
+    view = SkyView(window.win, atmospheres, sun)
+    window.graphicsEngine.render_frame()
+    window.graphicsEngine.render_frame()
+    # Rays past the far planet's limb, through its air and out to three of
+    # its air's radii (where the texels spread it), all round it.
+    top = (R + params.height) / distance  # its air's angular radius
+    side = np.cross(toward, [0.0, 1.0, 0.0])
+    side /= np.linalg.norm(side)
+    up = np.cross(side, toward)
+    rows = []
+    for k in np.linspace(R / (R + params.height) + 0.01, 3.0, 40):
+        for a in np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False):
+            d = toward + k * top * (np.cos(a) * side + np.sin(a) * up)
+            rows.append([*(d / np.linalg.norm(d)), 0.0])
+    rows = np.array(rows)
+    original = atmospheres.bind
+
+    def bind(node):
+        original(node)
+        view.bind(node)
+        node.set_shader_input("uSunDir", sun)
+
+    atmospheres.bind = bind
+    prelude = _SKY_VIEW.format(path=SHADER_PATH)
+    try:
+
+        def run(expression):
+            return _evaluate(window, tmp_path, atmospheres, expression, rows, prelude)
+
+        table = run("tableOf(q, false)")
+        march = run("marchOf(q, false)")
+    finally:
+        atmospheres.bind = original
+        view.destroy()
+    assert np.all(table >= 0.0)  # the table was read
+    zenith = inscatter_reference(
+        R, params, (0, 0, R + 1300.0), (0, 0, 1), 1e9, (0, 0, 1)
+    )[1]
+    bound = np.maximum(0.04 * march, 0.01 * zenith)
+    error = np.abs(table - march)
+    worst = int(np.argmax((error - bound).max(axis=1)))
+    assert np.all(error <= bound), (rows[worst], table[worst], march[worst])
+
+
+_OTHER_AIR = """
+uniform vec3 uSun;
+vec3 otherOf(vec4 q, int own, bool through) {
+    vec3 t, s;
+    otherAtmospheresAlong(own, normalize(q.xyz), q.w, normalize(uSun), t, s);
+    return through ? t : s;
+}
+vec3 oneOf(vec4 q, int i, bool through) {
+    vec3 t, s;
+    float near;
+    atmoSegment(i, normalize(q.xyz), q.w, normalize(uSun), ATMO_STEPS, t, s, near);
+    return through ? t : s;
+}
+vec3 allOf(vec4 q, bool through) {
+    vec3 t, s;
+    atmosphereAlong(normalize(q.xyz), q.w, normalize(uSun), t, s);
+    return through ? t : s;
+}
+"""
+
+
+def test_a_planets_clouds_take_every_air_but_their_own(window, tmp_path):
+    """otherAtmospheresAlong (the clouds' air in front: none of their own
+    planet's, atmosphere.md "Clouds at the horizon", but another's): a
+    distant planet's clouds seen from the ground of the camera's take the
+    camera's air alone, the camera's own clouds the other's alone (none on
+    most rays), and with no own atmosphere every one, as atmosphereAlong.
+    Without the camera's air a night side's dark clouds showed black in the
+    day sky."""
+    params = AtmosphereParams()
+    atmospheres = Atmospheres()
+    atmospheres.add(R, params)
+    eye = np.array([0.0, 0.0, R + 3e3])
+    toward = np.array([0.3, 0.0, 1.0]) / np.linalg.norm([0.3, 0.0, 1.0])
+    distance = 60e6
+    atmospheres.add(R, params, eye + toward * distance)
+    atmospheres.update(eye)
+    sun = np.array([0.6, 0.5, 0.62])
+    # Rays at the far planet's top of air (crossing both airs), and a few
+    # away from it (the camera's alone), each to the far planet's distance.
+    top = (R + 30e3) / distance
+    side = np.cross(toward, [0.0, 1.0, 0.0])
+    side /= np.linalg.norm(side)
+    rows = []
+    for k in (0.0, 0.5, 0.95, 5.0, 40.0):
+        d = toward + k * top * side
+        rows.append([*(d / np.linalg.norm(d)), distance])
+    rows = np.array(rows)
+    prelude = _OTHER_AIR
+
+    def run(expression):
+        return _evaluate_with_sun(
+            window, tmp_path, atmospheres, expression, rows, prelude, sun
+        )
+
+    for through in ("false", "true"):
+        own_far = run(f"otherOf(q, 1, {through})")
+        np.testing.assert_allclose(own_far, run(f"oneOf(q, 0, {through})"), rtol=1e-5)
+        own_near = run(f"otherOf(q, 0, {through})")
+        np.testing.assert_allclose(own_near, run(f"oneOf(q, 1, {through})"), rtol=1e-5)
+        none = run(f"otherOf(q, -1, {through})")
+        np.testing.assert_allclose(
+            none, run(f"allOf(q, {through})"), rtol=1e-4, atol=1e-6
+        )
+    # The camera's air is there (a day sky in front of the far clouds)
+    assert np.all(run("otherOf(q, 1, false)")[:, 2] > 0.05)
+
+
 # ── the aerial-perspective cells (B.4) ─────────────────────────────────────────
 
 _AERIAL = """

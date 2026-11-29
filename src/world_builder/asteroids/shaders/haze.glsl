@@ -3,8 +3,9 @@
 // tabulated each frame over the distance (FieldHaze.update). Shared by the haze's own pass
 // (haze.frag: where a ray leaves the field) and the rocks (asteroid.frag:
 // the haze between the camera and a rock veils it). Include once per
-// shader, after display.glsl and the declarations of uSunDir, uSunColor,
-// uAmbient, uExposure, uTonemap and uFieldRot. Every name here starts with
+// shader, after display.glsl, atmosphere.glsl, sky_view.glsl and the
+// declarations of uSunDir, uSunColor, uAmbient, uExposure, uTonemap and
+// uFieldRot. Every name here starts with
 // haze (or HAZE_).
 
 uniform vec3 uCamField;          // the camera, field frame
@@ -164,18 +165,38 @@ float hazeDepth(vec3 o, vec3 d, float a, float b, int samples) {
     return tau;
 }
 
-// The haze's colour seen along dirRender (render frame), for display: the
-// rocks as Lambert spheres lit by the sun (sunShare of them: the rest in a
-// body's shadow) and the sky light.
-vec3 hazeColourLit(vec3 dirRender, float sunShare) {
+// The air between the camera and what lies at dist along dirRender (render
+// frame): its transmittance and its own light (seen = colour * T + S). Past
+// the top of the camera's atmosphere (a ring seen from a planet's ground),
+// the sky's own table (sky_view.glsl: one read, the same air as the sky
+// behind); else (no table, or a field inside the air) the march.
+void hazeAir(vec3 dirRender, float dist, vec3 sunDir, out vec3 transmittance,
+             out vec3 inscatter) {
+    int a = skyViewAtmosphere();
+    if (a >= 0) {
+        vec3 cam = uAtmoCam[a].xyz;
+        float b = dot(cam, dirRender);
+        float leaves = -b + sqrt(max(b * b - uAtmoCam[a].w, 0.0));  // its top
+        if (leaves <= dist && skyViewAlong(dirRender, sunDir, transmittance, inscatter)) {
+            return;
+        }
+    }
+    atmospheresSeen(dirRender, dist, sunDir, transmittance, inscatter);
+}
+
+// The haze's radiance seen along dirRender (render frame), linear, before
+// the exposure: the rocks as Lambert spheres lit by the sun (sunShare of
+// them: the rest in a body's shadow) and the sky light.
+vec3 hazeRadianceLit(vec3 dirRender, float sunShare) {
     vec3 L = normalize(uSunDir);
     float phaseAngle = acos(clamp(dot(L, -dirRender), -1.0, 1.0));
     float lambert = (sin(phaseAngle) + (HAZE_PI - phaseAngle) * cos(phaseAngle)) / HAZE_PI;
-    vec3 C = uHazeAlbedo * (uSunColor * ((2.0 / 3.0) * lambert * sunShare) + uAmbient)
-           * uExposure;
-    return uTonemap == 1 ? aces_tonemap(C) : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2));
+    return uHazeAlbedo * (uSunColor * ((2.0 / 3.0) * lambert * sunShare) + uAmbient);
 }
 
-vec3 hazeColour(vec3 dirRender) {
-    return hazeColourLit(dirRender, 1.0);
+// A linear radiance for display: the exposure, then the tonemap (or the
+// plain encoding).
+vec3 hazeDisplay(vec3 C) {
+    C *= uExposure;
+    return uTonemap == 1 ? aces_tonemap(C) : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2));
 }

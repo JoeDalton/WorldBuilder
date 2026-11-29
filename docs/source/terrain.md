@@ -70,7 +70,15 @@ The elevation is built up in stages:
    its coast style.
 6. Desert landforms on arid land (`terrain.landforms`): dunes, and
    tablelands (canyons, mesas, buttes, spires).
-7. Stamps.
+7. Without a sea, the ground offset (`PlanetSpec.ground_offset`): all the
+   ground raised by the continental curve's lowest point (5,500 m on the
+   shipped planets), so none lies under sea level. The sky, the air and the
+   shadows take the sea-level sphere as the ground: a basin under it showed
+   a black band below the horizon (issue #67). The height bounds move with
+   it; so must what a world file places by altitude (the ice and desert
+   planets' clouds went from 2,200 to 7,700 m, the desert's mean temperature
+   from 31 to 66.75 °C, by the lapse rate). The ice planet is colder for it.
+8. Stamps.
 
 **Plates.** A planet has `ElevationParams.plates` of them (14; 0 for none,
 as on the moon): the Voronoi cells of jittered Fibonacci points, their edges

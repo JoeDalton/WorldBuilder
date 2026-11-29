@@ -91,6 +91,10 @@ def _red(window) -> float:
 @pytest.fixture
 def scene(window):
     window.set_background_color(0, 0, 0, 1)
+    # The app's lens and pose, given back after: they are the session's
+    # (a lens of its own left on the app's camera reached later tests).
+    saved_lens = window.cam.node().get_lens()
+    saved_pose = window.camera.get_mat()
     lens = PerspectiveLens()
     lens.set_near_far(1.0, 1e5)
     lens.set_fov(60.0)
@@ -98,6 +102,8 @@ def scene(window):
     window.camera.set_pos_hpr(0, 0, 0, 0, 0, 0)
     cover = CloudCover()
     yield window, cover
+    window.cam.node().set_lens(saved_lens)
+    window.camera.set_mat(saved_pose)
     cover.clear()
     window.cam.node().clear_tag_states()
     window.cam.node().set_tag_state_key("")

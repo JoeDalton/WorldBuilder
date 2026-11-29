@@ -168,14 +168,14 @@ def test_reflection_follows_the_main_field_of_view(window, sea):
     made, _, camera = sea
     scale = made.settings.reflection_fov_scale
     lens = window.camLens
-    before = lens.get_fov()
+    before = tuple(lens.get_fov())  # a copy: set_fov changes the lens's own
     try:
         lens.set_fov(50.0, 30.0)
         made.update(camera)
         fov = made.refl_cam_node.get_lens().get_fov()
         np.testing.assert_allclose(tuple(fov), (50.0 * scale, 30.0 * scale))
     finally:
-        lens.set_fov(before)
+        lens.set_fov(*before)
 
 
 def test_sea_light(sea):

@@ -70,6 +70,7 @@ from panda3d.core import (
 from world_builder.asteroids.distributions import interpolate
 from world_builder.asteroids.population import FAR_FADE
 from world_builder.asteroids.spec import Annulus, Box, FieldShape, FieldSpec, Sphere
+from world_builder.clouds.passes import LAYER_BIN, ensure_layer_bin
 from world_builder.depth import DEPTH_STANDARD, depth_mode_input, far_plane_test
 from world_builder.sky.sky import SKY_BIN, ensure_sky_bin
 
@@ -511,6 +512,7 @@ class FieldHaze:
         ensure_sky_bin()
         front = node.attach_new_node("haze_front")
         front.set_bin(HAZE_BIN, HAZE_BIN_SORT)
+        self._front = front
         front.set_shader_input("uHazePass", 1)
         behind = node.attach_new_node("haze_behind")
         behind.set_bin(SKY_BIN, HAZE_BEHIND_ORDER)
@@ -593,6 +595,18 @@ class FieldHaze:
         centre: a ring's planet's), metres; 0: none (one pass, after the
         clouds)."""
         self._clouds_top[0] = float(radius)
+
+    def set_front_order(self, order: int | None) -> None:
+        """Where the pass before the clouds' tops goes among the planets'
+        clouds (:data:`clouds.passes.LAYER_BIN`, farther first: ``World``
+        sorts them each frame, so a distant ring is drawn under the near
+        planet's clouds, over its own planet's); None: after every cloud
+        (:data:`HAZE_BIN`)."""
+        if order is None:
+            self._front.set_bin(HAZE_BIN, HAZE_BIN_SORT)
+        else:
+            ensure_layer_bin()
+            self._front.set_bin(LAYER_BIN, order)
 
     def set_depth_mode(self, mode: int) -> None:
         """The depth convention the view draws with

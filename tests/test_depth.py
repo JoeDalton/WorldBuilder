@@ -199,6 +199,7 @@ def test_the_reversed_camera_draws_instead_of_the_app_camera_and_gives_it_back(w
     app = window
     app_region = app.cam.node().get_display_region(0)
     app_near = app.camLens.get_near()
+    app_fov = tuple(app.camLens.get_fov())  # a copy: set_fov changes the lens's own
     assert not app.win.get_fb_properties().get_float_depth()
     camera = ReversedDepthCamera(app, near=1.0)
     try:
@@ -237,6 +238,7 @@ def test_the_reversed_camera_draws_instead_of_the_app_camera_and_gives_it_back(w
         assert not _reaches(bounds, (0.0, 5.1e4, 0.0))
         scene = camera.output
     finally:
+        app.camLens.set_fov(*app_fov)
         camera.destroy()
     assert app_region.is_active()
     assert camera.camera.is_empty()

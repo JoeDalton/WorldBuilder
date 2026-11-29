@@ -93,6 +93,11 @@ def _composite_shader() -> Shader:
     return _SHADER[0]
 
 
+def ensure_layer_bin() -> None:
+    """Make :data:`LAYER_BIN` if it is not there yet."""
+    _ensure_layer_bin()
+
+
 def _ensure_layer_bin() -> None:
     manager = CullBinManager.get_global_ptr()
     if manager.find_bin(LAYER_BIN) == -1:

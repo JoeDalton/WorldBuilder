@@ -65,6 +65,8 @@ from world_builder.asteroids.rock import ROCK_UV_PERIOD
 from world_builder.asteroids.scatter import Scatter
 from world_builder.asteroids.settings import AsteroidSettings
 from world_builder.asteroids.spec import FieldSpec, KeepOut
+from world_builder.atmosphere import bind_defaults as bind_atmosphere_defaults
+from world_builder.atmosphere.sky_view import bind_sky_view_defaults
 from world_builder.depth import REFLECTION_CAMERA_MASK, view_size
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.materials import (
@@ -721,8 +723,11 @@ class AsteroidField:
         root.set_shader_input("uExposure", float(exposure))
         root.set_shader_input("uTonemap", 1 if tonemap else 0)
         # No body's shadow until a Shadows is bound (World: a planet's
-        # across its ring).
+        # across its ring), no air until Atmospheres are (World: a ring
+        # seen from a planet's ground, through its air).
         bind_shadow_defaults(root)
+        bind_atmosphere_defaults(root)
+        bind_sky_view_defaults(root)
         root.set_shader_input("uRockUvPeriod", ROCK_UV_PERIOD)
         cells = PTA_float.empty_array(MAX_CLASSES)
         for k, c in enumerate(self.scatter.classes):

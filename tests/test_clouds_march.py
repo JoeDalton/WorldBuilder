@@ -146,6 +146,20 @@ def test_the_shortest_step_is_a_share_of_the_finest_feature():
     assert min_step(field) == pytest.approx(MIN_STEP_FEATURE * finest)
 
 
+def test_every_sample_reads_the_weather_with_or_without_genera():
+    """Read once a kilometre (the fair-weather march's), each read of the
+    weather was a step in the clouds' sun depth and sky reach: horizontal
+    bands across every cloud seen level. The stretch is shorter than any
+    step, and the same with or without genera."""
+    import world_builder.clouds.march as march
+
+    for cloud_type in CloudType:
+        assert march.WEATHER_STRETCH < min_step(PRESETS[cloud_type].field)
+    assert not hasattr(march, "WEATHER_STRETCH_GENERA")
+    source = Path(march.__file__).read_text()
+    assert '"uWeatherStretch": WEATHER_STRETCH,' in source
+
+
 @pytest.mark.parametrize(
     "altitude,elevation", [(300, 90), (300, 3), (2700, 0), (5000, -20)]
 )
@@ -986,7 +1000,8 @@ def test_the_light_volumes_window_is_read_straight_above_its_near_end():
     field = (SHADER.parent / "cloud_field.glsl").read_text()
     body = field[field.index("float cloudLightSunDepth(") :]
     body = body[: body.index("\n}\n")]
-    assert "normalize(nearAt) * length(nearAt + dir * window)" in body
+    # straight above (at least LIGHT_WINDOW_SLICES up: test_cloud_light_volume)
+    assert "vec3 farAt = nearAt / r * (r + used);" in body
     assert "cloudLightAt(atlas, chart, farAt, keepFar)" in body
     march = (SHADER.parent / "cloud_march.glsl").read_text()
     for text in (field, march):
@@ -1060,3 +1075,17 @@ def depth_size_of(march):
     from world_builder.clouds.march import depth_size
 
     return depth_size(march._size)
+
+
+def test_the_clouds_take_another_planets_air_not_their_own():
+    """The march and the far deck: no air of their own planet in front of a
+    cloud (atmosphere.md, "Clouds at the horizon"), but another's (the
+    camera's, this planet seen from its ground): otherAtmospheresAlong past
+    uOwnAtmosphere, before the display transform."""
+    march = SHADER.read_text()
+    deck = (SHADER.parent / "cloud.frag").read_text()
+    for text in (march, deck):
+        assert "otherAtmospheresAlong(uOwnAtmosphere," in text
+        assert "applyAtmospheres(" not in text
+    assert "displayColour((colour * airT + airS) * exposure)" in march
+    assert "colour = colour * airT + airS;" in deck

@@ -522,7 +522,7 @@ class World:
         indices = []
         for look in bodies:
             # What the body holds reaches its highest ground, or its air's top.
-            top = PLANET_HEIGHT_BOUNDS[1]
+            top = PLANET_HEIGHT_BOUNDS[1] + getattr(look.spec, "ground_offset", 0.0)
             if look.atmosphere is not None:
                 top = max(top, look.atmosphere.height)
             body_index = self.shadows.add(
@@ -659,8 +659,10 @@ class World:
             )
             built = self.fields[-1]
             # The bodies' shadows across it (a planet's on its ring), and a
-            # ring's own across the planet.
+            # ring's own across the planet; the air it is seen through (a
+            # ring from a planet's ground: its dark side under the day sky).
             self.shadows.bind(built.root)
+            self.atmospheres.bind(built.root)
             shape = look.spec.shape
             # Its haze split at its planet's clouds' tops: what is beyond them
             # drawn before them (a ring is centred on its planet).
@@ -716,6 +718,9 @@ class World:
         if self.sky is not None and self.sky.view is not None:
             for lighting in self._model_lightings():
                 self.sky.view.bind(lighting.inputs)
+            # The air before the fields (a ring from a planet's ground)
+            for built in self.fields:
+                self.sky.view.bind(built.root)
         self.sun_light = self.ambient_light = None
         if lights:
             self.sun_light = render.attach_new_node(DirectionalLight("world_sun"))
@@ -1352,6 +1357,7 @@ class World:
                     body.cloud_maps.update(camera, self._sun, steps)
                 if body.cloud_light is not None:
                     body.cloud_light.update(camera, self._sun)
+        self._order_clouds_and_haze(camera)
         if self.cover.nodes:
             self.cover.update(self._cover_inputs(camera))
             # The seas' reflections draw the surfaces with their own camera
@@ -1372,6 +1378,27 @@ class World:
             self.casters.update(
                 self.tracked.casting, self._sun, camera_render, pixel_angle
             )
+
+    def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
+        """The planets' clouds and the fields' haze before their clouds'
+        tops write no depth: each frame, drawn farthest first (their
+        centres' distance), a field right after its own planet's clouds (a
+        ring over its planet's, under a nearer planet's). Drawn in any
+        order, a distant planet's clouds and ring showed through the near
+        planet's cirrus."""
+        items = []
+        for body in self.bodies:
+            if body.clouds is not None:
+                items.append((body.position, 0, body.clouds, "set_draw_order"))
+        for built in self.fields:
+            items.append((built.position, 1, built.haze, "set_front_order"))
+        items.sort(key=lambda it: (-float(np.linalg.norm(camera - it[0])), it[1]))
+        # Set again only when it changes (each set is a new render state).
+        key = tuple(id(part) for _, _, part, _ in items)
+        if key != getattr(self, "_draw_order_key", None):
+            self._draw_order_key = key
+            for order, (_, _, part, method) in enumerate(items):
+                getattr(part, method)(order)
 
     def _step_lights(self, camera: np.ndarray, tracked: np.ndarray) -> None:
         """Advance the lights' reckoning by this frame's share (see

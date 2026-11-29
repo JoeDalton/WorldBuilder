@@ -490,7 +490,18 @@ shadow maps' four levels, whose bands showed in towers.
   only by their slice, so `cloudLightAt` reads **across the slices with a
   cubic B-spline** (four slices, kept inside the point's band), linear
   between texels: read linearly, the kinks at every slice drew bands along
-  the heights on an anvil's underside. Same cost within noise. The **sky's reach**
+  the heights on an anvil's underside. Same cost within noise. A **low sun's
+  window** rises less than a slice (320 m at 3° rises 17 m; the cumulus's
+  slices are 31 m apart): the difference of two reads a few metres apart of
+  a depth kilometres long (the chord to the top along a grazing sun) held
+  only the bake's error from one slice to the next, each slice's march a
+  different comb of steps along that chord: contours every slice,
+  horizontal bands across a sunset deck (`--cloud-debug 1024`, the near read
+  alone, had none). The far read goes at least `LIGHT_WINDOW_SLICES` (3)
+  slices up (`lightSliceSpacing`), the difference scaled back to the
+  window's rise: the depth's slope over three slices. A sun high enough
+  that the window rises more (17° for the cumulus's) reads as before; no
+  cost (performance.md §44). The **sky's reach**
   comes from the up depth, `mix(skyOcclusion, 1, exp2(-depth))`, in place of
   the height ramp. Beyond the volume (its last eighth fades), the maps and the
   ramp as before; `--cloud-debug 512` takes them everywhere (the old look).

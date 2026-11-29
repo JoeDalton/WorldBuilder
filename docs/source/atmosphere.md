@@ -174,9 +174,15 @@ turning in azimuth alone turns the table, not its content), texels crowded
 toward the horizon (square roots either side of it, the dip below the
 horizontal from `|cam|^2 - R^2` in float64) and toward the sun (its Mie glow);
 in-scatter in the lower half, transmittance in the upper (the sun's disc and
-the stars are dimmed by it). Each texel is the sky's own `atmosphereAlong` at
-16 samples, so the eclipses, the rings' shadow and the planet's shadow are in
-it. Against that march per pixel: within 4 % or 1 % of the noon zenith (5 %
+the stars are dimmed by it). Each texel is the camera's atmosphere marched as
+the sky marches it (`atmoSegment` at 16 samples), so the eclipses, the rings'
+shadow and the planet's shadow are in it. **Its own atmosphere alone**: the
+other planet's air, half a degree across from the next planet, once baked in
+too, spread over the table's texels (1.4 degrees of azimuth) into a glowing
+rectangle around that planet, and its thin limb went missing. The readers
+(`skyViewAlong`) march the other atmospheres per pixel behind the table's (a
+ray that misses one costs a sphere test), as from space. Against that march
+per pixel: within 4 % or 1 % of the noon zenith (5 %
 within 10° of the sun), the transmittance within 3 %
 (`tests/test_atmosphere_tables.py`). Baked each frame rather than on change:
 it depends on the camera's altitude and the sun's elevation, but also on the
@@ -539,6 +545,13 @@ luminance) did not look natural either. A cloud keeps its own colour at any
 distance, and the sun's reddening (`cloudSunTint`) still turns a dusk cloud
 orange. The cost: no distance haze, so far clouds are as contrasty as near
 ones.
+
+That is **their own planet's** air only. Another planet's clouds seen from
+the camera's ground (the ice planet from the home planet) take the camera's
+air in front, as that planet's terrain does (`otherAtmospheresAlong`, every
+atmosphere but `uOwnAtmosphere`, in the march and the deck): without it a
+night side's clouds, dark, showed black through the day sky. A ray that
+misses the other air costs a sphere test; the home clouds are unchanged.
 
 ### Cirrus
 
