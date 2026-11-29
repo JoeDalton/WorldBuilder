@@ -263,10 +263,12 @@ def depth_size(view: tuple[int, int], scale: int = DEPTH_SCALE) -> tuple[int, in
 
 
 #: How far along a ray the weather is read once, metres (cloud_march.frag's
-#: ``uWeatherStretch``): the fair-weather shift varies over kilometres; with
-#: genera, a tower's depth over tens of metres, so every sample reads it.
-WEATHER_STRETCH = 1000.0
-WEATHER_STRETCH_GENERA = 1.0
+#: ``uWeatherStretch``): shorter than a step, so every sample reads it. A
+#: cloud's depth (its top) and shift change over tens of metres, with or
+#: without genera: read once a kilometre (the fair-weather march's, until
+#: the synoptic weather) each read was a step in the sun's depth and the
+#: sky's reach, horizontal bands across every cloud seen level.
+WEATHER_STRETCH = 1.0
 #: The march's buffers' sorts: before the view they are laid over (the
 #: half-resolution pass's are -50 and -49).
 _FIRST_SORT = -60
@@ -2275,9 +2277,7 @@ class CloudMarch:
             "uLayerFar": self._layer_far,
             "uLayerCount": self._layer_count,
             "uGenusMask": self._genus_mask,
-            "uWeatherStretch": WEATHER_STRETCH_GENERA
-            if genera is not None
-            else WEATHER_STRETCH,
+            "uWeatherStretch": WEATHER_STRETCH,
             "uDetailScale": DETAIL_SCALE,
             "uDetailErosion": DETAIL_EROSION,
             "uBillowMean": float(np.mean(1.0 - np.abs(2.0 * volume - 1.0))),

@@ -422,10 +422,12 @@ the towers' shadow on the stratus from the convective clouds' maps and made ever
 sums each genus's depth through its own slab
 (`field_setup.sun_visibility`); the GPU marches a band's genera at the band's
 shared steps, which differs only by the steps where genera overlap.
-The convective weather is read at every sample (`WEATHER_STRETCH_GENERA`): a
-tower's depth, which sets its top, changes over tens of metres, and read once
-a kilometre it showed as horizontal bands across every tower. The fair-weather
-march keeps the kilometre.
+The weather is read at every sample (`WEATHER_STRETCH`, with or without
+genera): a cloud's depth, which sets its top, changes over tens of metres, and
+read once a kilometre it showed as horizontal bands across every cloud seen
+level (a step in its sun depth and sky reach at each read). The fair-weather
+march kept the kilometre until the synoptic weather made its depth change as
+fast; the bands came back on the shipped worlds (`genera: null`).
 
 **The depth** (`DensityField.min_top`, `anvil`, `cell_weight`, all neutral
 by default):
@@ -1281,8 +1283,8 @@ cloud). Here each pixel steps along its own ray:
     (`edgeWidening`, still in) and keeping the far self-shadowing longer.
 
   The weather is read
-  once per `uWeatherStretch` of ray (a kilometre without genera), each
-  genus's its own, not at every sample.
+  once per `uWeatherStretch` of ray (shorter than a step: at every sample),
+  each genus's its own.
   Two departures from the plain field keep the crisp look the billboards
   had (removed 2026-11-15; the march was tuned against them):
   - the view ray takes **twice the field's extinction**

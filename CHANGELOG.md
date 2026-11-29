@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+- Horizontal bands across the clouds on worlds without genera (the shipped worlds, `genera: null`): the fair-weather march read the weather once a kilometre of ray, and since the synoptic weather a cloud's depth and shift change over tens of metres, so each read was a step in its sun depth and sky reach. Every sample reads it now (`march.WEATHER_STRETCH` 1 m, with or without genera; `WEATHER_STRETCH_GENERA` removed), for +0.05-0.15 ms of clouds at 2560 x 1440 (performance.md §43) #77
+
 ## [0.7.0] 2026-11-28
 
 ### Added

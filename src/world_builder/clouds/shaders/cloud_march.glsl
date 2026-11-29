@@ -622,10 +622,11 @@ float macroCover(float c, vec3 p, float footprint, float mean) {
     return mix(c, sharp, kept / length(MACRO_WEIGHTS));
 }
 
-// The weather is read once this far along the ray, metres (uWeatherStretch):
-// the fair-weather shift varies over kilometres, but a convective cloud's depth
-// (its top) changes over a fraction of a tower's width: read once a kilometre
-// it shows as bands across the tower, one per stretch.
+// The weather is read once this far along the ray, metres (uWeatherStretch,
+// march.WEATHER_STRETCH: shorter than a step, so every sample): a cloud's
+// depth (its top) and shift change over a fraction of its width, with or
+// without genera: read once a kilometre it showed as bands across every
+// cloud seen level, one per stretch (a step in its sun depth and sky reach).
 uniform float uWeatherStretch;
 
 // Every band two segments. The high slab's two crossings are not among
@@ -1017,10 +1018,9 @@ void main() {
     int steps = 0;
     int emptySteps = 0;  // steps whose density was 0 (uCloudDebug 128)
     // A genus's weather (its coverage, its shift, the convective depth, the
-    // anvil's spread: genusWeatherAt), read once a uWeatherStretch of ray: it
-    // varies over kilometres. Kept for the last genus read: with genera the
-    // stretch is shorter than a step (WEATHER_STRETCH_GENERA), so a sample
-    // reads each of its genera's anyway.
+    // anvil's spread: genusWeatherAt), read once a uWeatherStretch of ray.
+    // Kept for the last genus read: the stretch is shorter than a step
+    // (WEATHER_STRETCH), so a sample reads each of its genera's anyway.
     vec4 weather = vec4(0.0);
 #ifdef CLOUD_HIGH
     if (highDown.y > highDown.x) {

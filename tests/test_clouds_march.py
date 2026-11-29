@@ -146,6 +146,20 @@ def test_the_shortest_step_is_a_share_of_the_finest_feature():
     assert min_step(field) == pytest.approx(MIN_STEP_FEATURE * finest)
 
 
+def test_every_sample_reads_the_weather_with_or_without_genera():
+    """Read once a kilometre (the fair-weather march's), each read of the
+    weather was a step in the clouds' sun depth and sky reach: horizontal
+    bands across every cloud seen level. The stretch is shorter than any
+    step, and the same with or without genera."""
+    import world_builder.clouds.march as march
+
+    for cloud_type in CloudType:
+        assert march.WEATHER_STRETCH < min_step(PRESETS[cloud_type].field)
+    assert not hasattr(march, "WEATHER_STRETCH_GENERA")
+    source = Path(march.__file__).read_text()
+    assert '"uWeatherStretch": WEATHER_STRETCH,' in source
+
+
 @pytest.mark.parametrize(
     "altitude,elevation", [(300, 90), (300, 3), (2700, 0), (5000, -20)]
 )

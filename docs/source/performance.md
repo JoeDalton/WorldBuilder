@@ -3036,6 +3036,28 @@ has no asynchronous read-back): 33 ms (global, 6 x 1024²) and 9.1 ms (local,
 1024²), against the twins' 0.23 ms a frame in flight (up to 9.1 / 3.5 ms in
 the frames that march new texels: those spikes are the lead left).
 
+## 43. The weather at every sample without genera (#77, 2026-11-29)
+
+The fair-weather march (no genera: the shipped worlds) read the weather
+once per `uWeatherStretch` = 1000 m of ray; each read stepped the clouds'
+sun depth and sky reach (horizontal bands, `--body planet --lat 21.13171
+--lon 30.36528 --alt 1902 --heading 15.1 --pitch 1.5`; isolated with the
+debug bits: gone with 1 and 256, still there with 64, 512, 1024). Now 1 m,
+as with genera: every sample one more weather cube fetch.
+
+`cloud_bench.py --offscreen --size "2560 1440" --frames 120`, the clouds'
+cost (shown minus hidden), the two runs interleaved (1000, 1, 1000, 1):
+
+| pose   | 1000 m        | 1 m           |
+|--------|---------------|---------------|
+| below  | 2.74 / 2.69   | 2.73 / 2.80   |
+| start  | 3.27 / 3.25   | 3.37 / 3.33   |
+| inside | 3.11 / 3.06   | 3.22 / 3.21   |
+| above  | 3.40 / 3.35   | 3.51 / 3.45   |
+| sunset | 3.03 / 3.03   | 3.15 / 3.17   |
+
++0.05-0.15 ms.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the
