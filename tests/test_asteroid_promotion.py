@@ -234,7 +234,7 @@ def test_a_near_rock_becomes_terrain(field):
     # solid as terrain, not as an instance (with the collision library)
     if made.collision is not None:
         assert terrain.collision is not None
-        assert not made.collision._registered[slot]
+        assert not made.collision.holds(rock)
     # its spec is the rock's
     assert terrain.spec.radius == pytest.approx(rock["radius"])
     assert terrain.spec.index == rock["proto"]
@@ -250,7 +250,7 @@ def test_leaving_gives_the_rock_back_to_its_instance(field):
     _fly(made, rock["centre"] + direction * (rock["radius"] + 1.5 * show), frames=2)
     assert not made.terrain_rocks.promoted[slot]  # hidden past the show distance
     if made.collision is not None:
-        assert made.collision._registered[slot]  # solid as an instance again
+        assert made.collision.holds(rock)  # solid as an instance again
     pool = len(made.terrain_rocks._pool)
     _fly(made, [0.0, 0.0, 2.0e5], frames=2)
     assert made.terrain_rocks.terrains == []

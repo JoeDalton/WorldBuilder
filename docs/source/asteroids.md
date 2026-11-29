@@ -339,6 +339,18 @@ terrain's).
 - **Which rocks.** Those within `max_distance` of the camera, registered and
   dropped as the camera moves. Farther rocks are drawn but not solid: a ship
   flying far from the player passes through them, as with the terrain.
+  They are the collision's own, not the population's: per size class a
+  window of the cells within `max_distance` and the class's largest radius
+  of the camera (the population's windows, `_Ball`, clipped to the field),
+  moved by its difference, the entering cells' rocks from the same scatter
+  (the drawn ones exactly: a rock drawn as terrain is matched by its class
+  and centre). It was a pass over every rock the population holds, every
+  frame: about 10 ms at 290,000 (the `ring` preset), 17 ms flying in the
+  ring, even with the camera thousands of kilometres from any rock. Now
+  0.15 ms there (no cells: the windows are clipped away), 0.13 ms median
+  flying in the ring at 50 m a frame (3.4 ms p99, the frames whose windows
+  cross a cell), about 4,000 rocks held there (a megabyte or two).
+  `AsteroidCollision.registered` and `holds(rock)` tell which are solid.
 - **On what.** Each prototype's finest mesh: spheres (ships, ordnance,
   sensors) and segments (lasers) are tested in each rock's own frame, turned
   to the time it was drawn at, against those very triangles (the radial ray
