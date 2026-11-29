@@ -70,24 +70,22 @@ Ways to make them better:
   CPU's upload itself 0.24 ms.
 - **Spikes in fast flight.** At 16 km/s through a ring, frames reach 20-40
   ms when the big windows move (their new cells scattered, the rocks of the
-  old freed by a scan of the class) and the table uploads. Spreading a
-  move's new cells over frames (the class limit standing in), and a native
-  free pass, would flatten them. Measured 2026-11-29 (the `ring`, 50 m a
-  frame, 1600 x 900): `Population.update` 11 ms on the slowest 5 % of
-  frames against 1 ms. The free pass is 1.1-1.3 ms per class that moves
-  (the class's slots found by a scan, 0.1 ms, then `_Ball.contains` over
-  each held rock's cell, 50,000-64,000 a class); the cells nest (400 m to
-  12.8 km, powers of two), so a big class crossing a cell moves every
-  smaller one on the same frame and their passes add up (3.7 ms of
-  `contains`). The entering cells' scatter is 1.9 ms (4 at most). A cell
-  to slots index per class (or the slots kept sorted by cell row), so a
-  leaving row's rocks are found directly, would take the free pass off.
-- **The collision's window moves.** The collision's own windows
-  (`asteroids.collision`, 20 km) sit on the population's cell grids, so they
-  cross on the same frames: 2.7-3 ms there against 0.12 ms (`_count` 0.68,
-  `_difference` 0.76, the scatter 0.36, matching the rocks drawn as terrain
-  0.11). `_count` and `_difference` build the same intervals
-  (`population._pieces`): built once, about 0.7 ms less.
+  old freed by a scan of the class) and the table uploads. Measured
+  2026-11-29 (the `ring`, 50 m a frame, 1600 x 900): `Population.update` 11
+  ms on the slowest 5 % of frames against 1 ms; the frame's p95 28 ms, p99
+  31. **Done since** (the same day): a cell index per class (its slots
+  sorted by cell key: a leaving cell's rocks found by a binary search, not
+  `_Ball.contains` over the class's 50,000-64,000 rocks, 1.1-1.3 ms a
+  class), the windows' new cells counted by listing them once (and not at
+  all for an unchanged window: 1 ms every frame), and the windows that only
+  follow the camera moved one class a frame, the smallest first (the cells
+  nest, 400 m to 12.8 km: a big class crossing a cell moved every smaller
+  one on that frame); the collision's windows likewise (they crossed on the
+  same frames, up to 5 ms; now 1.9 at most). `Population.update` 2 ms on
+  the slowest 5 % (3.5 at most), the frame's p95 17.6 ms, p99 21. **Left**:
+  the entering cells' scatter (about 0.75 ms a slow frame, 1.4 at most) and
+  the table uploads (above); the worst frames are now the rocks drawn as
+  terrain (up to 9-10 ms in their terrains' update, not looked at yet).
 - **The visible pass reads every slot.** `wb_asteroid_visible` (native,
   `population.Visible`) tests every slot held each frame: 2.6-3.1 ms of the
   CPU's frame with the `ring` in view from the ice planet (290,000 slots,

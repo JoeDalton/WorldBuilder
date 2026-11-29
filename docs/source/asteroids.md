@@ -347,9 +347,11 @@ terrain's).
   and centre). It was a pass over every rock the population holds, every
   frame: about 10 ms at 290,000 (the `ring` preset), 17 ms flying in the
   ring, even with the camera thousands of kilometres from any rock. Now
-  0.15 ms there (no cells: the windows are clipped away), 0.13 ms median
-  flying in the ring at 50 m a frame (3.4 ms p99, the frames whose windows
-  cross a cell), about 4,000 rocks held there (a megabyte or two).
+  0.15 ms there (no cells: the windows are clipped away), 0.4 ms median
+  flying in the ring at 50 m a frame (1.9 ms at most: the windows that only
+  follow the camera move one class a frame, as the population's, each a
+  cell wider so one waiting still covers `max_distance`), about 4,500 rocks
+  held there (a megabyte or two).
   `AsteroidCollision.registered` and `holds(rock)` tell which are solid.
 - **On what.** Each prototype's finest mesh: spheres (ships, ordnance,
   sensors) and segments (lasers) are tested in each rock's own frame, turned

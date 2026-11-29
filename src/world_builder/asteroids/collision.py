@@ -43,7 +43,13 @@ from panda3d.core import (
 )
 
 from world_builder.asteroids.motion import angular_velocity, orientation, rotate
-from world_builder.asteroids.population import _Ball, _count, _difference, _toward
+from world_builder.asteroids.population import (
+    MOVE_LAG_CELLS,
+    MOVES_PER_FRAME,
+    _Ball,
+    _difference,
+    _toward,
+)
 from world_builder.asteroids.scatter import ROCK_DTYPE
 from world_builder.asteroids.shape import ice_patches, ice_weight
 from world_builder.terrain.native import NativeAsteroids
@@ -214,23 +220,33 @@ class AsteroidCollision:
         b_lo, b_hi = scatter.spec.shape.bounds()
         changed = False
         left = CELLS_PER_FRAME
+        moves = 0
         for cls, c in enumerate(classes):
             quota = max(1, left // (len(classes) - cls))
             first = np.floor(b_lo / c.cell).astype(np.int64)
             last = np.floor(b_hi / c.cell).astype(np.int64)
             home = np.floor(camera / c.cell).astype(np.int64)
             old = self._windows[cls]
-            reach = self.max_distance + c.hi
+            # A cell more: a window waiting a frame (below) is a cell behind
+            reach = self.max_distance + c.hi + c.cell
             window = _toward(old, reach, home, c.cell, first, last, quota)
             if window == old:
                 continue  # (counting its cells cost 0.8 ms a frame for nothing)
-            left -= min(_count(window, old), quota)
+            if old is not None and window.radius == old.radius:
+                # Only following the camera: one class a frame, the smallest
+                # first, as the population's (their cells nest: a big class
+                # crossing a cell moved every smaller one, up to 5 ms)
+                lag = int(np.max(np.abs(window.home - old.home)))
+                if moves >= MOVES_PER_FRAME and lag < MOVE_LAG_CELLS:
+                    continue
+                moves += 1
+            new = _difference(window, old)  # its length the count
+            left -= min(len(new), quota)
             changed = True
             self._windows[cls] = window
             held = np.flatnonzero(self._held & (self._rocks["cls"] == cls))
             if len(held):
                 self._drop(held[~window.contains(self._cells[held])])
-            new = _difference(window, old)
             if len(new):
                 rocks = scatter.rocks_in_cells(cls, new)
                 ids = self._allocate(len(rocks))

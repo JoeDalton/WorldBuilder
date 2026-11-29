@@ -155,9 +155,12 @@ def test_the_population_holds_the_rocks_in_range():
     # every rock within range of the camera is held
     near = scatter.rocks_near(camera, 1000.0)
     assert set(near["id"].tolist()) <= set(held["id"].tolist())
-    # moving away frees the cells left behind and fills new ones
+    # moving away frees the cells left behind and fills new ones (the
+    # windows that only follow the camera one a frame: a few frames)
     camera2 = np.array([2500.0, 0.0, 0.0])
-    added2, removed2 = pop.update(camera2, ranges)
+    moves = [pop.update(camera2, ranges) for _ in range(len(scatter.classes))]
+    added2 = np.concatenate([a for a, _ in moves])
+    removed2 = np.concatenate([r for _, r in moves])
     assert len(added2) and len(removed2)
     held2 = pop.rocks[pop.live]
     assert len(np.unique(held2["id"])) == len(held2)
@@ -168,6 +171,80 @@ def test_the_population_holds_the_rocks_in_range():
     assert set(added2.tolist()) & set(removed2.tolist())
     # the same window again: nothing to do
     assert all(len(x) == 0 for x in pop.update(camera2, ranges))
+
+
+def test_the_cell_index_follows_every_window_move():
+    """Each class's index (its live slots sorted by their cell's key): the
+    rocks of a leaving cell found by a binary search, not by testing every
+    held rock of the class against the window (1.1-1.3 ms a class that
+    moved, flying through a ring). Through steps, jumps, a growing and a
+    shrinking range, a filling quota: the index is the class's live slots,
+    each under its own cell's key, and every live rock's cell is in its
+    class's window (what the test of every rock kept)."""
+    from world_builder.asteroids.population import _cell_keys
+
+    scatter = Scatter(_small_field())
+    pop = Population(scatter, capacity=16)
+    b_lo, b_hi = scatter.spec.shape.bounds()
+    rng = np.random.default_rng(4)
+    camera = np.zeros(3)
+    ranges = np.full(len(scatter.classes), 1200.0)
+    for step in range(60):
+        if step % 17 == 16:
+            camera = rng.uniform(-2000.0, 2000.0, 3)  # a jump
+        else:
+            camera = camera + rng.normal(0.0, 150.0, 3)
+        if step == 30:
+            ranges = ranges * 1.5
+        if step == 45:
+            ranges = ranges * 0.5
+        pop.update(camera, ranges, cells_per_frame=2000 if step < 5 else 10**9)
+        for cls, c in enumerate(scatter.classes):
+            live = np.flatnonzero(pop.live & (pop.slot_cls == cls))
+            keyed = pop._keyed[cls]
+            assert sorted(keyed.tolist()) == live.tolist()
+            first = np.floor(b_lo / c.cell).astype(np.int64)
+            last = np.floor(b_hi / c.cell).astype(np.int64)
+            keys = pop._keys[cls]
+            assert np.all(np.diff(keys) >= 0)
+            np.testing.assert_array_equal(
+                keys, _cell_keys(pop.cells[keyed], first, last)
+            )
+            window = pop._windows[cls]
+            if window is not None and len(live):
+                assert np.all(window.contains(pop.cells[live]))
+
+
+def test_windows_following_the_camera_move_one_a_frame():
+    """The cells nest (each class's twice the last), so a big class crossing
+    a cell moved every smaller one on that frame: their scatter and freeing
+    added up (5-11 ms flying a ring). Windows only following the camera move
+    one a frame, the smallest first; one MOVE_LAG_CELLS of its cells behind
+    moves anyway, and growing (or a jump) is not held back."""
+    from world_builder.asteroids.population import MOVE_LAG_CELLS
+
+    scatter = Scatter(_small_field())
+    classes = scatter.classes
+    assert len(classes) >= 3
+    pop = Population(scatter)
+    ranges = np.full(len(classes), 1500.0)
+    # just before a boundary of every class's cells (they nest), then one
+    # metre past it: every class crosses one cell at once
+    big = max(c.cell for c in classes)
+    pop.update(np.array([big - 1.0, 0.0, 0.0]), ranges, cells_per_frame=10**9)
+    camera = np.array([big + 1.0, 0.0, 0.0])
+    homes = [w.home.copy() for w in pop._windows]
+    pop.update(camera, ranges)
+    moved = [not np.array_equal(w.home, h) for w, h in zip(pop._windows, homes)]
+    assert moved[0] and sum(moved) == 1  # the smallest class alone
+    for _ in range(len(classes)):
+        pop.update(camera, ranges)
+    for c, w in zip(classes, pop._windows):
+        np.testing.assert_array_equal(w.home, np.floor(camera / c.cell))
+    # far behind: every class moves at once
+    homes = [w.home.copy() for w in pop._windows]
+    pop.update(camera + [MOVE_LAG_CELLS * big + 1.0, 0.0, 0.0], ranges)
+    assert all(not np.array_equal(w.home, h) for w, h in zip(pop._windows, homes))
 
 
 def test_ranges_follow_the_pixel_size():

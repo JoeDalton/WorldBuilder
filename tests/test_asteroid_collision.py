@@ -389,7 +389,7 @@ def test_far_rocks_are_not_solid(field):
     """The collision's windows: every rock reaching within max_distance of
     the camera is solid (the drawn ones, the same scatter); none farther
     than the windows' cells reach (max_distance, the class's largest
-    radius, and a cell's diagonal either side) is."""
+    radius and a cell, and a cell's diagonal either side) is."""
     made, state = field
     pop = made.population
     state["update"](np.zeros(3))
@@ -401,7 +401,8 @@ def test_far_rocks_are_not_solid(field):
     assert len(near) > 0
     assert all(collision.holds(rock) for rock in near)
     classes = made.scatter.classes
-    slack = np.array([c.hi + 2.0 * np.sqrt(3.0) * c.cell for c in classes])
+    # (and a cell more: a window may wait a frame, a cell behind)
+    slack = np.array([c.hi + (1.0 + 2.0 * np.sqrt(3.0)) * c.cell for c in classes])
     d_reg = np.linalg.norm(registered["centre"], axis=1) - registered["radius"]
     assert np.all(d_reg <= 1500.0 + slack[registered["cls"]])
     assert len(collision.native) == len(registered)
