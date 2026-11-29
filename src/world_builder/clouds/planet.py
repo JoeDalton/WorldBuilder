@@ -430,6 +430,12 @@ class PlanetClouds:
         """The low clouds' genera, by index (:attr:`march.CloudMarch.genus_names`)."""
         return self.volume.genus_names
 
+    def set_draw_order(self, order: int) -> None:
+        """Where these clouds are composited among the other planets' and
+        the fields' haze (:meth:`march.CloudMarch.set_composite_order`):
+        farther first."""
+        self.volume.set_composite_order(order)
+
     def set_genus_visible(self, genus: int | str, visible: bool) -> None:
         """Draw a genus of the low clouds, or a high genus (``"cirrus"``),
         or not, live (:meth:`march.CloudMarch.set_genus_visible`)."""

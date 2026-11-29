@@ -167,7 +167,7 @@ from world_builder.clouds.noise import (
     sample_cells,
     sample_volume,
 )
-from world_builder.clouds.passes import composite_card
+from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
     _no_coverage,
     _no_deck_light_array,
@@ -2308,6 +2308,7 @@ class CloudMarch:
         self._app: Any = None
         self._depth: ReversedDepthCamera | None = None
         self._layers: list[_MarchLayer] = []
+        self._composite_order = 0  # set_composite_order
         self._size = (0, 0)
         self._visible = True
         self._pixel_angle = 0.001
@@ -2466,6 +2467,9 @@ class CloudMarch:
         # Nothing to march until the weather is in (_finish).
         layer.set_active(self._visible and self.weather is not None)
         self._layers.append(layer)
+        # Its place among the planets' clouds, kept across a rebuild
+        for card in layer.composites:
+            card.set_bin(LAYER_BIN, self._composite_order)
 
     def _view_size(self) -> tuple[int, int]:
         region = self._depth.region
@@ -2807,6 +2811,17 @@ class CloudMarch:
             if layer.active:
                 return layer.cover_inputs(self._frame[0])
         return None
+
+    def set_composite_order(self, order: int) -> None:
+        """Where the composites go among the other planets' clouds and the
+        fields' haze in :data:`passes.LAYER_BIN`: the clouds write no depth,
+        so what is farther goes first (``World`` sorts them each frame; a
+        distant planet's clouds composited after the near ones' showed
+        through them)."""
+        self._composite_order = int(order)
+        for layer in self._layers:
+            for card in layer.composites:
+                card.set_bin(LAYER_BIN, order)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide everything: the march (its passes stop) and the

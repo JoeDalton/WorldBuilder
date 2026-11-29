@@ -231,6 +231,7 @@ def _field(world, name="ring", ambient=None, loading=False):
     """A stand-in field added to a stand-in world."""
     field = MagicMock(loading=loading)
     field.reach.return_value = 0.0
+    field.position = np.zeros(3)
     world.fields.append(field)
     world._field_looks.append(FieldLook(name, RING, ambient=ambient))
     return field
@@ -1281,3 +1282,46 @@ def test_the_world_gives_its_render_settings_to_the_depth_camera(window):
     finally:
         depth.destroy()
         world.destroy()
+
+
+def test_clouds_and_haze_are_drawn_farthest_first():
+    """The planets' clouds and the fields' haze before their clouds' tops
+    write no depth: World orders them each frame, farthest first, a field
+    right after its own planet's clouds. Composited in any order, a distant
+    planet's clouds and ring showed through the near planet's cirrus."""
+    from world_builder.world import World
+
+    orders = {}
+
+    class Part:
+        def __init__(self, name):
+            self.name = name
+
+        def set_draw_order(self, order):
+            orders[self.name] = order
+
+        set_front_order = set_draw_order
+
+    home = SimpleNamespace(position=np.zeros(3), clouds=Part("home clouds"))
+    moon = SimpleNamespace(position=np.array([2e7, 0.0, 0.0]), clouds=None)
+    ice = SimpleNamespace(position=np.array([6e7, 0.0, 0.0]), clouds=Part("ice clouds"))
+    ring = SimpleNamespace(position=ice.position.copy(), haze=Part("ice ring"))
+    belt = SimpleNamespace(position=np.array([3e7, 0.0, 0.0]), haze=Part("belt"))
+    world = SimpleNamespace(bodies=[home, moon, ice], fields=[belt, ring])
+    camera = np.array([0.0, 0.0, 600e3 + 1e3])  # on the home planet
+    World._order_clouds_and_haze(world, camera)
+    ranked = sorted(orders, key=orders.get)
+    assert ranked == ["ice clouds", "ice ring", "belt", "home clouds"]
+    # From beyond the ice planet the home planet is the far one
+    orders.clear()
+    World._order_clouds_and_haze(world, np.array([9e7, 0.0, 0.0]))
+    assert sorted(orders, key=orders.get) == [
+        "home clouds",
+        "belt",
+        "ice clouds",
+        "ice ring",
+    ]
+    # The same order again: nothing set (each set is a new render state)
+    orders.clear()
+    World._order_clouds_and_haze(world, np.array([9e7, 0.0, 0.0]))
+    assert orders == {}

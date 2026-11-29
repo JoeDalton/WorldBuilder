@@ -496,7 +496,14 @@ approaching, rocks appear out of it while it thins by as much.
   each ray enters the sphere of the clouds' tops: what lies beyond it in
   the sky's bin, after the stars, before the clouds (the cirrus's far side
   included); what lies before it after them, as before. Along a ray a ring and the clouds
-  never overlap, so the split is exact. No cost seen (`ring_ground` 13.09
+  never overlap, so the split is exact. **Among several planets' clouds**
+  (`World`), the pass before the clouds' tops is drawn in the clouds' bin
+  (`clouds.passes.LAYER_BIN`) at its place by distance: `World` orders the
+  planets' cloud composites and the fields' front passes each frame,
+  farthest first, a field right after its own planet's clouds
+  (`PlanetClouds.set_draw_order`, `FieldHaze.set_front_order`). Drawn after
+  every cloud, a distant ring (and, composited after them, a distant
+  planet's clouds) showed through the near planet's cirrus. No cost seen (`ring_ground` 13.09
   / 13.12 ms, `ring_orbit` 5.93 / 5.58); `terrain_shots.py` has a
   `ring_behind_clouds` pose in a world with a ring.
 - `AsteroidField(haze=False)` leaves it out. In a 15 km field it costs

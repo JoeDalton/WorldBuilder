@@ -1357,6 +1357,7 @@ class World:
                     body.cloud_maps.update(camera, self._sun, steps)
                 if body.cloud_light is not None:
                     body.cloud_light.update(camera, self._sun)
+        self._order_clouds_and_haze(camera)
         if self.cover.nodes:
             self.cover.update(self._cover_inputs(camera))
             # The seas' reflections draw the surfaces with their own camera
@@ -1377,6 +1378,27 @@ class World:
             self.casters.update(
                 self.tracked.casting, self._sun, camera_render, pixel_angle
             )
+
+    def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
+        """The planets' clouds and the fields' haze before their clouds'
+        tops write no depth: each frame, drawn farthest first (their
+        centres' distance), a field right after its own planet's clouds (a
+        ring over its planet's, under a nearer planet's). Drawn in any
+        order, a distant planet's clouds and ring showed through the near
+        planet's cirrus."""
+        items = []
+        for body in self.bodies:
+            if body.clouds is not None:
+                items.append((body.position, 0, body.clouds, "set_draw_order"))
+        for built in self.fields:
+            items.append((built.position, 1, built.haze, "set_front_order"))
+        items.sort(key=lambda it: (-float(np.linalg.norm(camera - it[0])), it[1]))
+        # Set again only when it changes (each set is a new render state).
+        key = tuple(id(part) for _, _, part, _ in items)
+        if key != getattr(self, "_draw_order_key", None):
+            self._draw_order_key = key
+            for order, (_, _, part, method) in enumerate(items):
+                getattr(part, method)(order)
 
     def _step_lights(self, camera: np.ndarray, tracked: np.ndarray) -> None:
         """Advance the lights' reckoning by this frame's share (see
