@@ -485,8 +485,11 @@ class Terrain:
         self._apply_settings(settings)
         self.vegetation = Vegetation(self, vegetation)
         #: The trees, bushes and rocks one by one
-        #: (:class:`~world_builder.terrain.trees.Trees`)
-        self.trees = Trees(self)
+        #: (:class:`~world_builder.terrain.trees.Trees`); None for a body
+        #: without vegetation (a rock drawn as terrain: their models' load
+        #: was 9 of the 15 ms a rock's terrain took to make, mid-flight)
+        if getattr(self.spec, "has_vegetation", False):
+            self.trees = Trees(self)
 
     # ── settings ───────────────────────────────────────────────────────────────
 
@@ -599,6 +602,10 @@ class Terrain:
         if self.trees is not None:
             self.trees.clear()
             self.trees.apply_settings()
+        elif self.vegetation is not None and getattr(
+            self.spec, "has_vegetation", False
+        ):
+            self.trees = Trees(self)  # the first spec with vegetation
 
     def enable_collision(
         self,

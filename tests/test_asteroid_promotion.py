@@ -235,6 +235,9 @@ def test_a_near_rock_becomes_terrain(field):
     if made.collision is not None:
         assert terrain.collision is not None
         assert not made.collision.holds(rock)
+    # no trees (a rock has no vegetation): their models' load was 9 of the
+    # 15 ms a rock's terrain took to make, mid-flight
+    assert terrain.trees is None
     # its spec is the rock's
     assert terrain.spec.radius == pytest.approx(rock["radius"])
     assert terrain.spec.index == rock["proto"]
@@ -301,3 +304,12 @@ def test_the_terrain_continues_the_instance():
     gap = np.abs(terrain_radius - instance_radius)
     assert np.mean(gap) < radius * mesh.error + 1.5
     assert prototype_shape(SHAPES, 1, 0) is prototype_shape(SHAPES, 1, 0)
+
+
+def test_a_rocks_terrain_is_made_without_the_planets_assets():
+    """A rock drawn as terrain is made mid-flight: no tree models (a rock has
+    no vegetation) and the terrains' shared noise texture (made again for
+    each, they took 15 ms; now about 1)."""
+    from world_builder.terrain.materials import make_noise_texture
+
+    assert make_noise_texture() is make_noise_texture()

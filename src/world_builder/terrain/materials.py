@@ -406,8 +406,11 @@ def make_texture_array(name: str, layers: np.ndarray, srgb: bool) -> Texture:
     return tex
 
 
+@functools.cache
 def make_noise_texture() -> Texture:
-    """:returns: the tiling RGBA noise that breaks up biome boundaries"""
+    """:returns: the tiling RGBA noise that breaks up biome boundaries, one
+    shared by every terrain (made again for each, 5 ms of a rock's terrain's
+    making)"""
     from panda3d.core import SamplerState, Texture
 
     data = noise_rgba()
