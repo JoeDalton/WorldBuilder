@@ -1000,7 +1000,8 @@ def test_the_light_volumes_window_is_read_straight_above_its_near_end():
     field = (SHADER.parent / "cloud_field.glsl").read_text()
     body = field[field.index("float cloudLightSunDepth(") :]
     body = body[: body.index("\n}\n")]
-    assert "normalize(nearAt) * length(nearAt + dir * window)" in body
+    # straight above (at least LIGHT_WINDOW_SLICES up: test_cloud_light_volume)
+    assert "vec3 farAt = nearAt / r * (r + used);" in body
     assert "cloudLightAt(atlas, chart, farAt, keepFar)" in body
     march = (SHADER.parent / "cloud_march.glsl").read_text()
     for text in (field, march):

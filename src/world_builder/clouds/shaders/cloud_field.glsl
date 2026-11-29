@@ -1382,6 +1382,25 @@ float lightSliceHeight(vec4 chart[4], float slice) {
     return base + (slice - float(band) * per) / per * (top - base);
 }
 
+// The light window's least rise, in slices (cloudLightSunDepth).
+const float LIGHT_WINDOW_SLICES = 3.0;
+
+// The height between two slices at height h above the chart's base, metres:
+// its sky band's thickness over the band's slices (lightSliceAt's band).
+float lightSliceSpacing(vec4 chart[4], float h) {
+    int bands = max(int(chart[3].w + 0.5), 1);
+    float lowest = uSkyBands[0].x;
+    // The band: how many gaps' middles are under h (no early returns: the
+    // loop unrolled with them, inlined into the march, crashed the driver's
+    // compiler).
+    int band = 0;
+    for (int i = 0; i < MAX_SKY_BANDS - 1; ++i) {
+        float middle = 0.5 * (uSkyBands[i].y + uSkyBands[i + 1].x) - lowest;
+        band += i < bands - 1 && h >= middle ? 1 : 0;
+    }
+    return (uSkyBands[band].y - uSkyBands[band].x) * float(bands) / chart[3].y;
+}
+
 // A point's slice coordinate at height h above the chart's base (0 at the
 // lowest slice's middle, slices - 1 at the highest's), within its band's
 // slices: a point under a band's lowest middle or over its highest takes
@@ -1533,8 +1552,23 @@ float cloudLightSunDepth(Field f, sampler2D atlas, vec4 chart[4], vec3 p, vec3 d
         // shimmer. The window's depth is then a parallel ray's, a little
         // flatter on a tower's face (BACKLOG.md: a chart sheared along the
         // sun for the exact difference).
-        vec3 farAt = normalize(nearAt) * length(nearAt + dir * window);
+        // A low sun's window rises less than a slice: the difference was
+        // then of two reads a few metres apart of a depth that is km long
+        // (the chord to the top along a grazing sun), and the bake's error
+        // from one slice to the next (each slice's march a different comb
+        // of steps along that chord) was all it held: contours every slice,
+        // horizontal bands across a sunset deck. Read over at least
+        // LIGHT_WINDOW_SLICES slices, the difference scaled back to the
+        // window's rise (the depth's slope over them).
+        float r = length(nearAt);
+        float rise = length(nearAt + dir * window) - r;
+        float used = max(rise, LIGHT_WINDOW_SLICES * lightSliceSpacing(chart, r - chart[0].w));
+        vec3 farAt = nearAt / r * (r + used);
         far = cloudLightAt(atlas, chart, farAt, keepFar).r;
+        // The window's share of the slope, and the volume's depth at the
+        // window's end (near less it) for farShadow.
+        float windowDepth = max(near - far, 0.0) * (rise / max(used, 1e-3));
+        far = near - windowDepth;
     }
     float held = min(keepNear, keepFar);
     if (held <= 0.0) {

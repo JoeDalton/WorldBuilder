@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Horizontal bands across the clouds on worlds without genera (the shipped worlds, `genera: null`): the fair-weather march read the weather once a kilometre of ray, and since the synoptic weather a cloud's depth and shift change over tens of metres, so each read was a step in its sun depth and sky reach. Every sample reads it now (`march.WEATHER_STRETCH` 1 m, with or without genera; `WEATHER_STRETCH_GENERA` removed), for +0.05-0.15 ms of clouds at 2560 x 1440 (performance.md §43) #77
+- Horizontal bands across a cloud deck at sunset: with a low sun the light volume's window (the sun march's depth past its local steps) rose less than one of the volume's slices, and the difference of its two reads held only the bake's error from slice to slice. The far read now goes at least three slices up (`LIGHT_WINDOW_SLICES`), the difference scaled back to the window's rise; no cost (performance.md §44) #77
 
 ## [0.7.0] 2026-11-28
 

@@ -7,6 +7,7 @@ front swapped once whole).
 """
 
 import math
+import re
 from dataclasses import replace
 
 import numpy as np
@@ -334,3 +335,25 @@ def test_the_genera_bake_is_one_volume_of_their_summed_depth(window):
         volumes.destroy()
         clouds.remove()
         executor.shutdown()
+
+
+def test_a_low_suns_window_is_read_over_several_slices():
+    """The window's far read straight above the near one: a low sun's window
+    rises less than a slice, and the difference of two reads of a km-long
+    depth a few metres apart held only the bake's error from slice to slice
+    (horizontal bands across a sunset deck). It is read over at least
+    LIGHT_WINDOW_SLICES slices, scaled back to the window's rise; a high
+    sun's (rising more) as before."""
+    from pathlib import Path
+
+    import world_builder.clouds as clouds
+
+    text = (Path(clouds.__file__).parent / "shaders" / "cloud_field.glsl").read_text()
+    least = re.search(r"const float LIGHT_WINDOW_SLICES = ([0-9.]+);", text)
+    assert least is not None and float(least.group(1)) >= 2.0
+    assert "float lightSliceSpacing(vec4 chart[4], float h)" in text
+    assert (
+        "float used = max(rise, LIGHT_WINDOW_SLICES * lightSliceSpacing(chart, "
+        "r - chart[0].w));" in text
+    )
+    assert "max(near - far, 0.0) * (rise / max(used, 1e-3))" in text
