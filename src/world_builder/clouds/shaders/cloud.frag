@@ -130,8 +130,17 @@ void main() {
     vec3 colour = cloudRadianceAt(uDeckGenus, f, samplePos, density, V, shading,
                                   farCoverage, sunlight, skylight, twilight,
                                   genusWeatherAt(uDeckGenus, normalize(samplePos)).gba);
-    // No air in front of the cloud: it keeps its own colour at any distance
-    // (atmosphere.md, "Clouds at the horizon").
+    // No air of its own planet in front of the cloud: it keeps its own colour
+    // at any distance (atmosphere.md, "Clouds at the horizon"). Another
+    // planet's (the camera's, this planet seen from its ground) dims it and
+    // adds its light, as over that planet's terrain: a night side's clouds
+    // fade into the day sky.
+    vec3 toCloud = samplePos - camPos;
+    float cloudDist = length(toCloud);
+    vec3 airT, airS;
+    otherAtmospheresAlong(uOwnAtmosphere, toCloud / max(cloudDist, 1e-3), cloudDist,
+                          sunDir, airT, airS);
+    colour = colour * airT + airS;
 
     // The sky's display transform, so cloud hazed by the air meets the sky
     // behind it. Per channel below white, which softens the warm cast a long

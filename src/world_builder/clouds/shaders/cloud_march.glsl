@@ -1207,10 +1207,16 @@ void main() {
     if ((uCloudDebug & 8) != 0) {
         colour = vec3(0.8);
     } else {
-        // No air in front of the cloud, unlike the billboards': a marched
-        // cloud keeps its own colour at any distance (atmosphere.md, "Clouds
-        // at the horizon"). The sun's reddening is in its light already.
-        colour = displayColour(colour * exposure);
+        // No air of its own planet in front of the cloud, unlike the
+        // billboards': a marched cloud keeps its own colour at any distance
+        // (atmosphere.md, "Clouds at the horizon"). The sun's reddening is in
+        // its light already. Another planet's air (the camera's, this planet
+        // seen from its ground) dims it and adds its light, as over that
+        // planet's terrain.
+        vec3 airT, airS;
+        otherAtmospheresAlong(uOwnAtmosphere, dir, weightedDistance / covered, sunDir,
+                              airT, airS);
+        colour = displayColour((colour * airT + airS) * exposure);
     }
     fragColor = vec4(colour * alpha, alpha);  // premultiplied "over"
     fragDistance = vec4(weightedDistance / covered / KM, sceneKm, 0.0, 1.0);

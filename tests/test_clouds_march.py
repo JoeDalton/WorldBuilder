@@ -1075,3 +1075,17 @@ def depth_size_of(march):
     from world_builder.clouds.march import depth_size
 
     return depth_size(march._size)
+
+
+def test_the_clouds_take_another_planets_air_not_their_own():
+    """The march and the far deck: no air of their own planet in front of a
+    cloud (atmosphere.md, "Clouds at the horizon"), but another's (the
+    camera's, this planet seen from its ground): otherAtmospheresAlong past
+    uOwnAtmosphere, before the display transform."""
+    march = SHADER.read_text()
+    deck = (SHADER.parent / "cloud.frag").read_text()
+    for text in (march, deck):
+        assert "otherAtmospheresAlong(uOwnAtmosphere," in text
+        assert "applyAtmospheres(" not in text
+    assert "displayColour((colour * airT + airS) * exposure)" in march
+    assert "colour = colour * airT + airS;" in deck

@@ -473,6 +473,27 @@ void atmosphereAlong(vec3 dir, float dist, vec3 sunDir,
     atmosphereAlong(dir, dist, sunDir, ATMO_STEPS, transmittance, inscatter);
 }
 
+// What every atmosphere but own (index, -1 none) along a view ray does to
+// whatever lies at distance dist in direction dir: a planet's clouds take
+// no air of their own planet in front of them (atmosphere.md, "Clouds at the
+// horizon"), but another's, the camera's seen from its ground, as its
+// terrain does. Marched (ATMO_STEPS; a ray missing one costs a sphere test).
+// With MAX_ATMOSPHERES 2 at most one other: composed as found.
+void otherAtmospheresAlong(int own, vec3 dir, float dist, vec3 sunDir,
+                           out vec3 transmittance, out vec3 inscatter) {
+    transmittance = vec3(1.0);
+    inscatter = vec3(0.0);
+    for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
+        if (i < uAtmoCount && i != own) {
+            vec3 t, s;
+            float near;
+            atmoSegment(i, dir, dist, sunDir, ATMO_STEPS, t, s, near);
+            inscatter += transmittance * s;
+            transmittance *= t;
+        }
+    }
+}
+
 // What every atmosphere along a view ray does to whatever lies at distance
 // dist in direction dir, once for several colours there (seen = colour *
 // transmittance + inscatter, as applyAtmospheres): from the aerial volume

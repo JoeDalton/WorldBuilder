@@ -546,6 +546,13 @@ distance, and the sun's reddening (`cloudSunTint`) still turns a dusk cloud
 orange. The cost: no distance haze, so far clouds are as contrasty as near
 ones.
 
+That is **their own planet's** air only. Another planet's clouds seen from
+the camera's ground (the ice planet from the home planet) take the camera's
+air in front, as that planet's terrain does (`otherAtmospheresAlong`, every
+atmosphere but `uOwnAtmosphere`, in the march and the deck): without it a
+night side's clouds, dark, showed black through the day sky. A ray that
+misses the other air costs a sphere test; the home clouds are unchanged.
+
 ### Cirrus
 
 High cirrus over the cumulus (`PlanetClouds(cirrus=True)`, or
