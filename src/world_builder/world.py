@@ -659,8 +659,10 @@ class World:
             )
             built = self.fields[-1]
             # The bodies' shadows across it (a planet's on its ring), and a
-            # ring's own across the planet.
+            # ring's own across the planet; the air it is seen through (a
+            # ring from a planet's ground: its dark side under the day sky).
             self.shadows.bind(built.root)
+            self.atmospheres.bind(built.root)
             shape = look.spec.shape
             # Its haze split at its planet's clouds' tops: what is beyond them
             # drawn before them (a ring is centred on its planet).
@@ -716,6 +718,9 @@ class World:
         if self.sky is not None and self.sky.view is not None:
             for lighting in self._model_lightings():
                 self.sky.view.bind(lighting.inputs)
+            # The air before the fields (a ring from a planet's ground)
+            for built in self.fields:
+                self.sky.view.bind(built.root)
         self.sun_light = self.ambient_light = None
         if lights:
             self.sun_light = render.attach_new_node(DirectionalLight("world_sun"))

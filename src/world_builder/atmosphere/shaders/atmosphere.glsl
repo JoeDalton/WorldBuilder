@@ -473,6 +473,17 @@ void atmosphereAlong(vec3 dir, float dist, vec3 sunDir,
     atmosphereAlong(dir, dist, sunDir, ATMO_STEPS, transmittance, inscatter);
 }
 
+// What every atmosphere along a view ray does to whatever lies at distance
+// dist in direction dir, once for several colours there (seen = colour *
+// transmittance + inscatter, as applyAtmospheres): from the aerial volume
+// where it holds the point, else marched (ATMO_STEPS).
+void atmospheresSeen(vec3 dir, float dist, vec3 sunDir, out vec3 transmittance,
+                     out vec3 inscatter) {
+    if (uAtmoCount <= 0 || !aerialAlong(dir, dist, transmittance, inscatter)) {
+        atmosphereAlong(dir, dist, sunDir, transmittance, inscatter);
+    }
+}
+
 // The colour seen through every atmosphere along a view ray: background
 // (linear radiance) at distance dist in direction dir from the camera.
 vec3 applyAtmospheres(vec3 background, vec3 dir, float dist, vec3 sunDir) {

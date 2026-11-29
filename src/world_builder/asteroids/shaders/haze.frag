@@ -5,10 +5,14 @@
 // quadrature in numpy). Drawn where the ray leaves the field's hull: the
 // interval that ends there, from this camera's near plane on to where it
 // leaves the field, past the far plane if it must. The bodies' shadows
-// across the field (a planet's on its ring) dim each sample's sunlight.
+// across the field (a planet's on its ring) dim each sample's sunlight, and
+// the air between the camera and the haze (atmosphere.glsl: a ring seen from
+// a planet's ground) dims it and adds its own light, as over the moon: a
+// ring's dark side fades into the day sky, its lit side shows through.
 
 #pragma include "../../atmosphere/shaders/display.glsl"
-#pragma include "../../shadows/shaders/shadows.glsl"
+#pragma include "../../atmosphere/shaders/atmosphere.glsl"  // and shadows.glsl
+#pragma include "../../atmosphere/shaders/sky_view.glsl"
 #pragma include "../../shaders/depth_convention.glsl"
 
 uniform mat4 p3d_ViewProjectionMatrix;
@@ -117,5 +121,9 @@ void main() {
     float tau = hazeDepthLit(o, dir, dirRender, a, e, SAMPLES, lit);
     float alpha = 1.0 - exp(-tau);
     if (alpha < 1.0 / 1024.0) discard;
-    fragColor = vec4(hazeColourLit(dirRender, lit), alpha);
+    // The air before the haze (a field lies outside every atmosphere: the
+    // air's span ends before a, whatever the haze's depth along the ray).
+    vec3 airT, airS;
+    hazeAir(dirRender, a, normalize(uSunDir), airT, airS);
+    fragColor = vec4(hazeDisplay(hazeRadianceLit(dirRender, lit) * airT + airS), alpha);
 }

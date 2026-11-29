@@ -498,3 +498,35 @@ def test_the_missing_table_is_made_again_only_when_its_inputs_change(
     haze.update(np.array([5.0, 6.0, 7.0]), limits * 2.0, 900.0, 2.0)
     haze.update(np.array([5.0, 6.0, 7.0]), limits * 2.0, 900.0, 3.0)
     assert len(calls) == 4
+
+
+def test_the_air_before_the_haze_lights_and_dims_it(window, ring):
+    """A ring seen from a planet's ground, through its air (issue #74): the
+    air between the camera and the haze adds its own light (blue: Rayleigh)
+    and dims what is behind, as over the moon, so a ring's dark side fades
+    into the day sky. Without an atmosphere bound, the haze is as before."""
+    from world_builder.atmosphere import AtmosphereParams, Atmospheres, bind_defaults
+
+    camera = np.array([0.0, 2.5e6, 5.0e6])
+    look = (0.0, 0.0, -1.0)
+    plain, _ = _shoot(window, ring, camera, look)
+    # A planet beside the camera, 1 km under it: the view (down at the ring)
+    # crosses its air level, the sun 17 degrees over its horizon.
+    radius = 600e3
+    atmospheres = Atmospheres()
+    atmospheres.add(radius, AtmosphereParams(), camera - (radius + 1e3, 0.0, 0.0))
+    atmospheres.update(camera)
+    atmospheres.bind(ring.root)
+    try:
+        aired, _ = _shoot(window, ring, camera, look)
+    finally:
+        bind_defaults(ring.root)
+    again, _ = _shoot(window, ring, camera, look)
+    np.testing.assert_array_equal(again, plain)
+    hazed = plain.sum(axis=-1) > 0.0  # the haze drawn (over black)
+    assert hazed.sum() > 100
+    gain = (aired - plain)[hazed].mean(axis=0)  # RGB
+    # The air's light added, through the haze's own opacity (a thin haze
+    # here: 25 of 255 on average); the render is exact (again == plain).
+    assert gain[2] > 1.0
+    assert gain[2] > gain[0]  # blue: Rayleigh's

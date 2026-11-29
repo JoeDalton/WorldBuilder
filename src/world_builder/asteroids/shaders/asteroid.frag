@@ -10,10 +10,12 @@
 // world's exposure and tonemap or a plain display encoding (for scenes lit
 // by Panda's fixed-function lights). The field's haze between the camera
 // and the rock veils it (haze.glsl): far rocks melt into the haze they leave
-// to. Rocks fading out at their drawing distance are dithered away.
+// to. The air between the camera and both (atmosphere.glsl) dims them and
+// adds its own light, as over the moon. Rocks fading out at their drawing distance are dithered away.
 
 #pragma include "../../atmosphere/shaders/display.glsl"
-#pragma include "../../shadows/shaders/shadows.glsl"
+#pragma include "../../atmosphere/shaders/atmosphere.glsl"  // and shadows.glsl
+#pragma include "../../atmosphere/shaders/sky_view.glsl"
 #pragma include "../../terrain/shaders/terrain_material.glsl"
 #pragma include "../../terrain/shaders/object_light.glsl"
 #pragma include "../../terrain/shaders/pbr_light.glsl"
@@ -123,11 +125,13 @@ void main() {
         C = objectLight(albedo, surfaceN, roughness, ao, surfaceN, L, V,
                         sunlight, 1.0, uAmbient);
     }
-    C *= uExposure;
-    vec3 rgb = uTonemap == 1 ? aces_tonemap(C) : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2));
+    // The air between the camera and the rock (and the haze before it).
+    vec3 dirRender = normalize(vRelPos);
+    vec3 airT, airS;
+    hazeAir(dirRender, dist, L, airT, airS);
+    vec3 rgb = hazeDisplay(C * airT + airS);
     if (uVeil == 1) {
         // The haze from the camera to here, over the rock as over the sky.
-        vec3 dirRender = normalize(vRelPos);
         vec3 d = transpose(uFieldRot) * dirRender;
         vec2 s0, s1;
         int n = hazeIntervals(uCamField, d, s0, s1);
@@ -136,7 +140,7 @@ void main() {
             tau += hazeDepth(uCamField, d, s0.x, min(s0.y, dist), VEIL_SAMPLES);
         if (n > 1)
             tau += hazeDepth(uCamField, d, s1.x, min(s1.y, dist), VEIL_SAMPLES);
-        rgb = mix(hazeColour(dirRender), rgb, exp(-tau));
+        rgb = mix(hazeDisplay(hazeRadianceLit(dirRender, 1.0) * airT + airS), rgb, exp(-tau));
     }
     fragColor = vec4(rgb, 1.0);
 }
