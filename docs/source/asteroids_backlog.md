@@ -84,8 +84,8 @@ Ways to make them better:
   same frames, up to 5 ms; now 1.9 at most). `Population.update` 2 ms on
   the slowest 5 % (3.5 at most), the frame's p95 17.6 ms, p99 21. **Left**:
   the entering cells' scatter (about 0.75 ms a slow frame, 1.4 at most) and
-  the table uploads (above); the worst frames are now the rocks drawn as
-  terrain (up to 9-10 ms in their terrains' update, not looked at yet).
+  the table uploads (above). The rocks drawn as terrain's spikes (9-10 ms)
+  were taken off the same day (asteroids.md, "Rocks as terrain").
 - **The visible pass reads every slot.** `wb_asteroid_visible` (native,
   `population.Visible`) tests every slot held each frame: 2.6-3.1 ms of the
   CPU's frame with the `ring` in view from the ice planet (290,000 slots,

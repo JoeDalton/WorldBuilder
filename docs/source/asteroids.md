@@ -403,6 +403,21 @@ of detail and collision, instead of its instanced mesh
   preload distance.
 - **Pool.** The terrains are reused (`set_spec`), all on the field's worker
   pool and texture arrays, each keeping at most a few hundred chunks.
+- **Spread over frames** (flying a ring, 2026-11-29). A new terrain is made
+  in about 1.3 ms (no tree models for a rock, the terrains' noise texture
+  shared; it took 15). Its chunks upload 2 and 1 ms a frame at most
+  (`ROCK_TERRAIN_SETTINGS`; at a planet's 4 ms, terrains loading together
+  took 2-3 ms a frame for a dozen frames): it loads hidden and is shown
+  once loaded, so a slower load only keeps the instance a little longer.
+  Its collision is made as it starts loading, not solid (its node's into
+  mask off: it hangs beside the hidden terrain), its chunks registered a few
+  a frame as they are drawn; shown, the mask is set (made then, every drawn
+  chunk was registered that frame: 1.5-3 ms); hidden, cleared; released,
+  removed. Their update is now 2 ms p95, 2.7 p99 (was 2.2 / 3.9, 9-17 at
+  most); the frame's p99 there 19.9 ms, max 22.5. The 6-7 ms "selection
+  passes" left were Python's garbage collector (Python 3.14's incremental
+  collection: one of its generation-1 steps, 5-6 ms, landing in whatever
+  ran); `gc.freeze()` after loading takes it to about 1 ms.
 - **Motion.** Every frame each terrain sits at its rock's centre and turns
   as the rock does at the field's time (the terrain's orientation).
 - **Look.** Lit as the instances are (as an object, no day and night by
