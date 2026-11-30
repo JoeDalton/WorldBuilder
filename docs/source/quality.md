@@ -164,13 +164,16 @@ labels and ranges below are what the schema gives.
 
 ### `sun`: Sun (`SunSettings`)
 
-A choice, the same at every level (kept): the sun's glare costs a few
-operations a sky pixel (the sky draws it), the impostor's cap the sky again
-over the disc and a few pixels.
+The sun impostor (`world_builder.sky.sun`) draws the surface over the disc
+and a few pixels; the sky draws the glare, the corona's integral and the
+prominences' march on its own pixels near the sun.
 
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
-| `glare` | Sun glare | live | on / off | on | on | on | on |
+| `glare` (kept) | Sun glare | live | on / off | on | on | on | on |
+| `detail` | Sun surface | live | Granules, Network, Fine | Granules | Network | Network | Fine |
+| `prominence_steps` (advanced) | Prominences | live | 0 to 32 samples | 0 | 8 | 12 | 16 |
+| `corona_steps` (advanced) | Corona | live | 2 to 32 samples | 4 | 8 | 12 | 16 |
 
 ### `clouds`: Clouds (`CloudSettings`)
 

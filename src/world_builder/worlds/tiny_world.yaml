@@ -13,6 +13,24 @@ sun:
     limb_u: [0.45, 0.62, 0.78]
     limb_v: [0.15, 0.13, 0.08]
     glare: 0.0001
+    pole: [0.0, 0.0, 1.0]
+    rotation_period_s: 2190000.0
+    seed: 7
+    granule_size: 0.0015
+    granulation: 0.15
+    granule_lifetime_s: 600.0
+    supergranule_size: 0.045
+    supergranulation: 0.02
+    spot_cover: 0.02
+    faculae: 0.3
+    chromosphere: 0.0003
+    chromosphere_height: 0.01
+    prominences: 0.003
+    prominence_cover: 0.04
+    corona: 0.0001
+    corona_falloff: 4.0
+    streamers: 0.5
+    corona_reach: 6.0
 # the auto-exposure: 1 at the reference distance, where these stay
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}

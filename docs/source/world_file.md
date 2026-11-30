@@ -88,6 +88,24 @@ sun:                                # SunLook; absent or null = no sun
     limb_u: [0.45, 0.62, 0.78]      # limb darkening, per channel:
     limb_v: [0.15, 0.13, 0.08]      #   I = 1 - u (1 - mu) - v (1 - mu)^2
     glare: 1e-4                     # lens glare at the disc's edge, share of its light
+    pole: [0, 0, 1]                 # its rotation axis; rotation_period_s: 2.19e6 (0: none)
+    rotation_period_s: 2.19e6
+    seed: 7                         # its noises'
+    granule_size: 0.0015            # sizes: shares of its radius (granules ~1 Mm)
+    granulation: 0.15               # contrasts
+    granule_lifetime_s: 600         # one pattern fades into the next over it
+    supergranule_size: 0.045        # the network's cells (~30 Mm)
+    supergranulation: 0.02
+    spot_cover: 0.02                # share of the 5-35 degree bands
+    faculae: 0.3                    # brightening near the limb, round the spots
+    chromosphere: 3e-4              # gains: shares of the disc's light
+    chromosphere_height: 0.01
+    prominences: 3e-3
+    prominence_cover: 0.04          # share of the limb
+    corona: 1e-4                    # just past the limb (the Sun's ~1e-6)
+    corona_falloff: 4.0             # light as r^-k
+    streamers: 0.5
+    corona_reach: 6.0               # radii: where it has faded out
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
                                     # ExposureLook: with a positioned sun, every part's
                                     # exposure times gain(d_camera)^-compensation, clamped,

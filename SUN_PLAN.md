@@ -242,6 +242,28 @@ Status:
   `sky_along.glsl` (`skyAlong`) and `skyDisplay` in `sky_common.glsl`.
   The cap draws the sky again with the sun and writes the far plane's depth
   outside the disc. `sun_surface.glsl` is where E adds the surface layers.
+- **E done.** `sunSurface` (granulation crossfaded between seeds
+  `floor(t / lifetime)` and the next, a finer octave at detail 3, the
+  network at 2+, spots and faculae; each faded to its mean under ~2 pixels
+  by `sunFadeIn`), pcg3d hash (24-bit numbers: exact twins), the twins in
+  `world_builder.sky.sun_surface`; the sun's frame `sky.sun.sun_frame`
+  (uploaded transposed: GLSL `M * v` is Panda's `v * M`). Shimmer checked on
+  the twin (`test_the_surface_does_not_shimmer_in_motion`), not with
+  `motion_shots.py` (made for the clouds). The disc's display: its kept
+  hue (white) darkened by its relief (`limb * surface`), faded in from 16 to
+  96 pixels of radius (`SUN_RELIEF_FROM_PIXELS`): without it a bright disc
+  shows no surface (the tonemap saturates it). Cells: 2 x 2 x 2 search,
+  feature points in the cells' middle half; a granule pattern held 80 % of
+  its life (`GRANULE_HOLD`).
+- **F done.** `sunChromosphere` (stable form of the shell's integral: `asin`
+  near 1 is not float32), `sunProminences` (h in [1, 1.3] only: none on
+  the disc), `sunCorona` (theta substitution, s = h tan theta: the integrand
+  cos^(k-2) is smooth, so 8 to 16 steps are exact without streamers). The sky
+  draws them on its pixels (`sunAboveAlong`, inputs on the sky's node), the
+  impostor over its cap (disc + 8 px): the sky is not drawn twice.
+  Cost at 2560 x 1440 (`frame_profile.py`, near world at 3 R): the
+  impostor 0.16-0.38 ms; the corona and prominences in the sky ~0.8-0.9 ms
+  with all the view inside the corona's reach; today's sun 0.02-0.04 ms.
 
 | Part | Content | Invariant to check |
 |---|---|---|

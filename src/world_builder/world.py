@@ -1448,7 +1448,9 @@ class World:
             radius = None
             distance = 1.0 / math.sin(float(geometry.look.angular_radius))
             toward = self._sun
-        self.sun_disc.update(toward, distance, radius, pixel_angle)
+        self.sun_disc.update(
+            toward, distance, radius, pixel_angle, time=float(self._clock())
+        )
 
     def _sun_at_camera(self, camera: np.ndarray) -> None:
         """The sky's sun (its disc, its air's bakes) as the camera sees it:

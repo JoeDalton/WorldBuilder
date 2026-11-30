@@ -25,6 +25,7 @@ from panda3d.core import (
     GeomVertexWriter,
     InternalName,
     LMatrix4f,
+    LVecBase2f,
     LVecBase3f,
     LVecBase4f,
     NodePath,
@@ -201,6 +202,14 @@ class Sky:
             uSunDisc=LVecBase4f(0.0, 0.0, 1.0, 1e9),
             uSunGlare=0.0,
             uSunPixelAngle=1e-3,
+            uSunFrame=LMatrix4f.ident_mat(),
+            uSunSeed=0,
+            uCorona=LVecBase4f(4.0, 1.5707963, 0.0, 6.0),
+            uCoronaGain=0.0,
+            uCoronaSteps=0,
+            uChromosphere=LVecBase2f(0.0, 0.01),
+            uProminence=LVecBase4f(0.0, 2.0, 0.0, 1.3),
+            uProminenceSteps=0,
         )
         self.set_nebula(nebula)
         self.set_star_rotation(star_hpr)

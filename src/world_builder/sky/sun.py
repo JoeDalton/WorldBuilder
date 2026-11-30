@@ -44,15 +44,20 @@ from panda3d.core import (
     GeomVertexData,
     GeomVertexFormat,
     GeomVertexWriter,
+    LMatrix4f,
+    LVecBase2f,
     LVecBase3f,
     LVecBase4f,
     OmniBoundingVolume,
     PTA_float,
+    PTA_LMatrix4f,
+    PTA_LVecBase2f,
     PTA_LVecBase4f,
     Shader,
 )
 
-from world_builder.quality import QualitySettings, knob
+from world_builder.quality import QualityLevel, QualitySettings, knob
+from world_builder.sky import sun_surface
 
 if TYPE_CHECKING:
     from world_builder.sky.sky import Sky
@@ -68,17 +73,26 @@ CAP_PIXELS = 8.0
 #: The cap's widest angular radius (a camera at the sun's surface sees it
 #: fill half the sky)
 CAP_MAX = 3.0
+#: The share of a granule's life its pattern is held (then crossfaded)
+GRANULE_HOLD = 0.8
 #: Its draw order in the sky's bin: after the sphere (0), before the stars
 SUN_DRAW_ORDER = 1
 
 
 @dataclass(frozen=True)
 class SunSettings(QualitySettings):
-    """What the sun's look costs (:mod:`world_builder.quality`): a choice
-    only for now (the glare costs a few operations a sky pixel; the surface's
-    detail comes with SUN_PLAN.md part E).
+    """What the sun's look costs (:mod:`world_builder.quality`): its surface
+    over the disc's pixels (the impostor), what is above it (the corona's
+    integral, the prominences' march) over the sky's pixels near it (the sky
+    draws it, as the glare).
 
     :ivar glare: the lens glare round the disc. Live
+    :ivar detail: the surface's layers: 1 granulation and spots, 2 with the
+        supergranules' network and faculae, 3 with a finer granulation. Live
+    :ivar prominence_steps: the prominences' march, samples a ray (0: none).
+        Live
+    :ivar corona_steps: the corona's integral, samples a ray (its
+        streamers). Live
     """
 
     glare: bool = knob(
@@ -88,16 +102,44 @@ class SunSettings(QualitySettings):
         help="A glow round the sun, in space too, as wide as its disc. "
         "It stops at what is in front of the sky.",
     )
+    detail: int = knob(
+        2,
+        "Sun surface",
+        choices={"Granules": 1, "Network": 2, "Fine": 3},
+        help="The sun's surface seen near: granules and spots; with the "
+        "supergranules' network and bright faculae; with finer granules.",
+    )
+    prominence_steps: int = knob(
+        12,
+        "Prominences",
+        unit="samples",
+        range=(0, 32),
+        advanced=True,
+        help="The flames over the sun's edge: samples a pixel (0: none).",
+    )
+    corona_steps: int = knob(
+        12,
+        "Corona",
+        unit="samples",
+        range=(2, 32),
+        advanced=True,
+        help="The sun's corona, seen in eclipses and near it: samples a "
+        "pixel (its streamers).",
+    )
 
     LABEL: ClassVar = "Sun"
-    PRESETS: ClassVar = {}  # a choice, the same at every level
-    LEVELLED: ClassVar = False
+    PRESETS: ClassVar = {
+        QualityLevel.LOW: {"detail": 1, "prominence_steps": 0, "corona_steps": 4},
+        QualityLevel.MID: {"prominence_steps": 8, "corona_steps": 8},
+        QualityLevel.ULTRA: {"detail": 3, "prominence_steps": 16, "corona_steps": 16},
+    }
 
 
 @dataclass(frozen=True)
 class SunSurfaceLook:
-    """The sun's surface as the impostor draws it (world file
-    ``sun.surface``).
+    """The sun's surface and what is above it, as the impostor draws them
+    (world file ``sun.surface``). Sizes are shares of its radius; gains of
+    the disc's light.
 
     :ivar limb_u: limb darkening's linear term, per channel (r, g, b)
     :ivar limb_v: its quadratic term: ``I = 1 - u (1 - mu) - v (1 - mu)^2``
@@ -105,24 +147,104 @@ class SunSurfaceLook:
         disc's light
     :ivar glare: the lens glare's radiance at the disc's edge, as a share of
         the disc's (its fall-off as the inverse square of the angle)
+    :ivar pole: its rotation axis, world frame (any length)
+    :ivar rotation_period_s: one turn, seconds (0: none)
+    :ivar seed: its noises' seed
+    :ivar granule_size: a granule's width (the Sun's: ~1 Mm, 0.0015)
+    :ivar granulation: their contrast
+    :ivar granule_lifetime_s: a granule's life (one pattern fades into the
+        next over it)
+    :ivar supergranule_size: the network's cells (~30 Mm, 0.045)
+    :ivar supergranulation: the network's contrast
+    :ivar spot_cover: the spots' share of their latitude bands (5 to 35
+        degrees)
+    :ivar faculae: the faculae's brightening at the limb
+    :ivar chromosphere: the chromosphere's light at the limb
+    :ivar chromosphere_height: its thickness
+    :ivar prominences: the prominences' light, a radius of them through
+    :ivar prominence_cover: their share of the limb
+    :ivar corona: the corona's light just past the limb, seen from afar (the
+        Sun's ~1e-6: shown in eclipses)
+    :ivar corona_falloff: k, its light falling as r^-k
+    :ivar streamers: their contrast
+    :ivar corona_reach: where it has faded out, in radii from the centre
     """
 
     limb_u: tuple[float, float, float] = (0.45, 0.62, 0.78)
     limb_v: tuple[float, float, float] = (0.15, 0.13, 0.08)
     glare: float = 1e-4
+    pole: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    rotation_period_s: float = 2.19e6
+    seed: int = 7
+    granule_size: float = 0.0015
+    granulation: float = 0.15
+    granule_lifetime_s: float = 600.0
+    supergranule_size: float = 0.045
+    supergranulation: float = 0.02
+    spot_cover: float = 0.02
+    faculae: float = 0.3
+    chromosphere: float = 3e-4
+    chromosphere_height: float = 0.01
+    prominences: float = 3e-3
+    prominence_cover: float = 0.04
+    corona: float = 1e-4
+    corona_falloff: float = 4.0
+    streamers: float = 0.5
+    corona_reach: float = 6.0
 
     def __post_init__(self) -> None:
         mean = self.limb_mean()
         if np.any(mean <= 0.0):
             raise ValueError("limb_u, limb_v: the disc would give no light")
-        if self.glare < 0.0:
-            raise ValueError("glare: must not be negative")
+        for name in (
+            "glare",
+            "rotation_period_s",
+            "granulation",
+            "supergranulation",
+            "faculae",
+            "chromosphere",
+            "prominences",
+            "corona",
+            "streamers",
+        ):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"{name}: must not be negative")
+        for name in (
+            "granule_size",
+            "supergranule_size",
+            "granule_lifetime_s",
+            "chromosphere_height",
+        ):
+            if not getattr(self, name) > 0.0:
+                raise ValueError(f"{name}: must be positive")
+        if not 0.0 <= self.spot_cover <= 1.0 or not 0.0 <= self.prominence_cover <= 1.0:
+            raise ValueError("spot_cover, prominence_cover: shares in [0, 1]")
+        if self.corona_falloff <= 2.0:
+            raise ValueError("corona_falloff: must be over 2 (a finite corona)")
+        if self.corona_reach <= 1.0:
+            raise ValueError("corona_reach: must be past the surface (> 1)")
+        if not np.linalg.norm(self.pole) > 0.0:
+            raise ValueError("pole: cannot be the zero vector")
 
     def limb_mean(self) -> np.ndarray:
         """:returns: (3,) the limb-darkened disc's mean intensity against its
         centre's: 1 - u / 3 - v / 6 (the integral of I over the disc's area)"""
         u, v = np.asarray(self.limb_u), np.asarray(self.limb_v)
         return 1.0 - u / 3.0 - v / 6.0
+
+
+def sun_frame(pole: ArrayLike, angle: float) -> np.ndarray:
+    """:returns: (3, 3) world -> the sun's own frame: its pole to z, turned
+    by *angle* (radians) about it (column vectors: ``frame @ v``)"""
+    z = np.asarray(pole, dtype=np.float64)
+    z = z / np.linalg.norm(z)
+    x = np.cross([0.0, 1.0, 0.0] if abs(z[1]) < 0.9 else [1.0, 0.0, 0.0], z)
+    x /= np.linalg.norm(x)
+    y = np.cross(z, x)
+    base = np.stack([x, y, z])  # rows: world -> pole frame
+    c, s = math.cos(angle), math.sin(angle)
+    spin = np.array([[c, s, 0.0], [-s, c, 0.0], [0.0, 0.0, 1.0]])  # turned by -angle
+    return spin @ base
 
 
 def disc_along(
@@ -238,6 +360,12 @@ class SunImpostor:
         sky.node.set_shader_input("uSunPixelAngle", self._floats["uSunPixelAngle"])
         for name in ("uSunCap", "uSunModelRadius"):
             self.node.set_shader_input(name, self._floats[name])
+        self._frame = PTA_LMatrix4f.empty_array(1)
+        self._frame[0] = LMatrix4f.ident_mat()
+        self._granule_time = PTA_LVecBase2f.empty_array(1)
+        self.node.set_shader_input("uGranuleTime", self._granule_time)
+        # The sky's: it draws what is above the surface (sunAboveAlong).
+        sky.node.set_shader_input("uSunFrame", self._frame)
         self._floats["uSunPixelAngle"][0] = 1e-3
         self._settings = settings or SunSettings()
         self.set_surface(surface or SunSurfaceLook())
@@ -263,6 +391,43 @@ class SunImpostor:
         )
         glare = float(surface.glare) if self._settings.glare else 0.0
         self._sky.node.set_shader_input("uSunGlare", glare)
+        settings = self._settings
+        k = float(surface.corona_falloff)
+        prominence = sun_surface.prominence_threshold(
+            surface.prominence_cover, surface.seed
+        )
+        # What is above the surface: the sky's node (it draws it too).
+        self._sky.node.set_shader_inputs(
+            uSunSeed=int(surface.seed),
+            uCorona=LVecBase4f(
+                k, sun_surface.corona_beta(k), surface.streamers, surface.corona_reach
+            ),
+            uCoronaGain=float(surface.corona),
+            uCoronaSteps=int(settings.corona_steps),
+            uChromosphere=LVecBase2f(surface.chromosphere, surface.chromosphere_height),
+            uProminence=LVecBase4f(
+                surface.prominences,
+                prominence,
+                surface.prominence_cover,
+                sun_surface.PROMINENCE_TOP,
+            ),
+            uProminenceSteps=int(settings.prominence_steps),
+        )
+        self.node.set_shader_inputs(
+            uSunDetail=int(settings.detail),
+            uGranules=LVecBase4f(
+                1.0 / surface.granule_size,
+                surface.granulation,
+                1.0 / surface.supergranule_size,
+                surface.supergranulation,
+            ),
+            uSpots=LVecBase4f(
+                sun_surface.spot_threshold(surface.spot_cover, surface.seed),
+                surface.faculae,
+                surface.spot_cover,
+                0.0,
+            ),
+        )
 
     def update(
         self,
@@ -270,6 +435,7 @@ class SunImpostor:
         distance_radii: float,
         radius_m: float | None,
         pixel_angle: float | None,
+        time: float = 0.0,
     ) -> None:
         """Per frame, after the sky's :meth:`~Sky.update` (its node's scale).
 
@@ -279,6 +445,7 @@ class SunImpostor:
         :param radius_m: its radius, metres; None at infinity (no depth of
             its own: on the far plane)
         :param pixel_angle: a pixel's angle, radians; None: unknown (no window)
+        :param time: the clock, seconds: its turn and its granules' life
         """
         if pixel_angle is not None:
             self._floats["uSunPixelAngle"][0] = float(pixel_angle)
@@ -286,6 +453,22 @@ class SunImpostor:
         self._disc[0] = LVecBase4f(*toward, float(distance_radii))
         angular = math.asin(min(1.0 / distance_radii, 1.0))
         self._floats["uSunCap"][0] = cap_radius(angular, pixel)
+        surface = self.surface
+        angle = 0.0
+        if surface.rotation_period_s > 0.0:
+            angle = 2.0 * math.pi * math.fmod(time / surface.rotation_period_s, 1.0)
+        frame = sun_frame(surface.pole, angle)
+        # A mat3 input is a 4x4's upper 3x3, and GLSL's M * v is Panda's
+        # v * M: the transpose.
+        m = np.eye(4)
+        m[:3, :3] = frame.T
+        self._frame[0] = LMatrix4f(*m.ravel())
+        # A pattern held 80 % of a granule's life, crossfaded into the next
+        # over the rest (sunSurface skips the second's cells while held).
+        lives = time / surface.granule_lifetime_s
+        first = math.floor(lives)
+        crossfade = max((lives - first - GRANULE_HOLD) / (1.0 - GRANULE_HOLD), 0.0)
+        self._granule_time[0] = LVecBase2f(float(first % 65536), crossfade)
         scale = self._sky.node.get_sx()
         model = 0.0 if radius_m is None else float(radius_m) / max(scale, 1e-9)
         self._floats["uSunModelRadius"][0] = model
