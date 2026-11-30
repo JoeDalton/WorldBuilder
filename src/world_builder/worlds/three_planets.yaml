@@ -2,11 +2,22 @@
 # A world file defines the objects and nothing about running them: no quality,
 # no camera. Bodies and fields are linked files of this folder; keys beside
 # `file` (name, position, axis) replace the file's.
-# Metres, world frame; the sun is one direction (toward it) and a colour.
+# Metres, world frame; the sun is a sphere (position, radius) and a colour.
 sun:
-  direction: [0.887774, 0.045991, -0.457976]
+  # the Sun's radius, 0.55 degrees across from the first body (at the origin)
+  direction: null
   color: [2.6, 2.5, 2.35]
-  angular_radius: 0.009599310885968814
+  angular_radius: null
+  position: [64341483119.872, 3333200961.242, -33191842826.335]
+  radius: 695700000.0
+  reference_distance: null      # the first body's
+  gain_points: []
+  surface:                      # the disc: limb darkening (r, g, b), glare
+    limb_u: [0.45, 0.62, 0.78]
+    limb_v: [0.15, 0.13, 0.08]
+    glare: 0.0001
+# the auto-exposure: 1 at the reference distance, where these stay
+exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
 space_ambient: [0.025, 0.025, 0.03]
 bodies:

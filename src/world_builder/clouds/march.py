@@ -2749,6 +2749,11 @@ class CloudMarch:
         if sky_color is not None:
             self._set_inputs(skyColor=Vec3(*sky_color))
 
+    def set_exposure(self, exposure: float) -> None:
+        """The clouds' pre-tonemap exposure
+        (:class:`ExposureLook`'s factor times the look's own)."""
+        self._set_inputs(exposure=float(exposure))
+
     def set_sky_light(self, strength: float) -> None:
         """As :meth:`sphere.CloudVolume.set_sky_light`."""
         if strength != self._sky_light:

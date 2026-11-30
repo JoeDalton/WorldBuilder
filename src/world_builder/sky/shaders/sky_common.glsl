@@ -32,3 +32,24 @@ vec3 skyBackground(vec3 texel) {
 float starAdaptation(vec3 inscatter) {
     return exp(-dot(inscatter, vec3(0.2126, 0.7152, 0.0722)) * uStarAdaptation);
 }
+
+// A sky colour (linear, before exposure) to display. The sun and the glow
+// around it keep their hue. Per channel, the tonemap flattens whatever is
+// brighter than white toward white: the disc (thousands of times brighter)
+// saturated to white whatever its light, and the glow around it paled.
+// Scaled by their brightest channel instead (display.glsl's keptHue), they
+// show the colour of the sunlight reaching the camera (the air's
+// transmittance along this very ray): orange at sunset, as the light they
+// cast. Faded in above white (and over the disc, its share), so the sky away
+// from the sun is as before. The sea's reflection follows (it mirrors these
+// display colours).
+vec3 skyDisplay(vec3 linear, float disc) {
+    vec3 colour = linear * uExposure;
+    vec3 display = aces_tonemap(colour);
+    float peak = displayPeak(colour);
+    float keep = max(disc, smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak));
+    if (keep > 0.0) {
+        display = mix(display, keptHue(colour, peak), keep);
+    }
+    return display;
+}

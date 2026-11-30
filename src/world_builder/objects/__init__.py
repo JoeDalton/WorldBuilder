@@ -439,6 +439,11 @@ class ModelLighting:
         self._frame["uSunDir"][0] = LVecBase3f(*(direction / np.linalg.norm(direction)))
         self._frame["uSunColor"][0] = LVecBase3f(*np.asarray(color, dtype=np.float64))
 
+    def set_exposure(self, exposure: float) -> None:
+        """Its models' pre-tonemap exposure
+        (:class:`ExposureLook`'s factor times the look's own)."""
+        self.inputs.set_shader_input("uExposure", float(exposure))
+
     def set_settings(self, settings: ModelSettings) -> None:
         """Shade its models at another tier (live: :meth:`apply` gives
         them the new shader at the next frame)."""

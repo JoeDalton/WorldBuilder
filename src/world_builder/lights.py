@@ -160,14 +160,16 @@ class TrackedLights:
 
         :param direct: (n, 3) its sunlight, linear rgb
         :param ambient: (n, 3) its sky light, linear rgb
-        :param sun_direction: toward the sun (render's axes)
+        :param sun_direction: toward the sun (render's axes): one for all,
+            or (n, 3) one per node (a sun with a position)
         """
         direct = np.asarray(direct, dtype=np.float64).reshape(-1, 3)
         ambient = np.asarray(ambient, dtype=np.float64).reshape(-1, 3)
         toward = -np.asarray(sun_direction, dtype=np.float64)
-        for tracked, sun, sky in zip(self._tracked, direct, ambient):
+        toward = np.broadcast_to(toward, direct.shape)
+        for tracked, sun, sky, light in zip(self._tracked, direct, ambient, toward):
             tracked.sun.node().set_color((*sun, 1.0))
-            tracked.sun.node().set_direction(Vec3(*toward))
+            tracked.sun.node().set_direction(Vec3(*light))
             tracked.ambient.node().set_color((*sky, 1.0))
 
     def clear(self) -> None:

@@ -20,7 +20,8 @@ read back after each step, as terrain_shots.py times them):
   frame: CPU-bound there;
 * each part's cost: the median frame with it shown less with it off:
   **terrain** (the terrain's roots, the near sea with them), **refl** (the
-  sea's reflection pass), **sky**, **clouds** (the low clouds and their
+  sea's reflection pass), **sky**, **sun** (the sun impostor's cap),
+  **clouds** (the low clouds and their
   passes), **cirrus** (the march's, its high layer), **skyview** (the sky-view table and
   its bake against the sky's march: negative where it saves), **aerial** (the
   aerial-perspective cells and their bake against the terrain's, sea's and
@@ -233,6 +234,9 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
         )
     if world.sky is not None:
         parts["sky"] = (world.sky.node.hide, world.sky.node.show)
+    if getattr(world, "sun_disc", None) is not None:
+        # the sun impostor's cap (the sky drawn again round the sun)
+        parts["sun"] = (world.sun_disc.node.hide, world.sun_disc.node.show)
     atmospheres = world.atmospheres
     if getattr(atmospheres, "aerial", None) is not None:
         # the aerial-perspective cells against the per-pixel march
@@ -341,7 +345,7 @@ def main() -> None:
     columns = ["frame", "p95", "step", "terrain"]
     if args.terrain_passes:
         columns += list(TERRAIN_PASSES)
-    columns += ["refl", "sky", "clouds", "cirrus", "asteroids"]
+    columns += ["refl", "sky", "sun", "clouds", "cirrus", "asteroids"]
     columns += ["skyview", "aerial", "godrays", "atmo"]
     print(f"{'pose':<12} " + " ".join(f"{c:>7}" for c in columns))
     default = list(BENCH_POSES if args.scene else POSES)

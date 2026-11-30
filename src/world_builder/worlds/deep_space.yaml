@@ -1,9 +1,20 @@
 # Deep space: a 15 km cube of asteroids and nothing else (no body, so no air:
 # the sky is stars and sun).
 sun:
-  direction: [-0.45, -0.85, 0.3]
+  # the Sun's radius, 0.55 degrees across from the origin
+  direction: null
   color: [2.6, 2.5, 2.35]
-  angular_radius: 0.009599310885968814
+  angular_radius: null
+  position: [-32371893932.923, -61146910762.188, 21581262621.949]
+  radius: 695700000.0
+  reference_distance: 72475065428.884   # no body: given
+  gain_points: []
+  surface:                      # the disc: limb darkening (r, g, b), glare
+    limb_u: [0.45, 0.62, 0.78]
+    limb_v: [0.15, 0.13, 0.08]
+    glare: 0.0001
+# the auto-exposure: 1 at the reference distance, where these stay
+exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
 space_ambient: [0.03, 0.03, 0.04]
 bodies: []

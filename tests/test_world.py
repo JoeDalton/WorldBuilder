@@ -35,6 +35,7 @@ from world_builder.ocean import Sea
 from world_builder.settings import WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, SUN_ANGULAR_RADIUS, Shadows
 from world_builder.sky import Sky
+from world_builder.sun import SunGeometry
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS
 from world_builder.terrain.quadtree import UNKNOWN_BOUNDS
@@ -45,6 +46,7 @@ from world_builder.world import (
     Body,
     BodyLook,
     CloudLook,
+    ExposureLook,
     FieldLook,
     OceanLook,
     SkyLook,
@@ -212,6 +214,10 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world.sky = MagicMock() if sky else None
     world.sun_light = world.ambient_light = None
     world._sun = np.array([0.0, 0.0, 1.0])
+    world.sun_geometry = SunGeometry(SunLook())  # at infinity: world._sun
+    world._sky_sun = None
+    world.exposure_look = None  # no auto-exposure
+    world.sun_disc = None
     world._sun_color = np.array([2.0, 2.0, 2.0])
     world._space_ambient = np.array([0.1, 0.2, 0.3])
     world.fields = []
@@ -1057,6 +1063,94 @@ def test_a_missing_native_library_stops_the_load(window, monkeypatch):
         collision_mask=None,
     )
     world.destroy()
+
+
+def test_a_sun_with_a_position_is_seen_where_it_is_and_moved(window):
+    """A sun with a position: its direction and disc from the camera, its
+    light by the inverse square of the distance, moved by set_sun (round the
+    camera in open space, its distance kept) or set_sun_position."""
+    sun = SunLook(
+        direction=None,
+        angular_radius=None,
+        position=(0.0, 3e11, 4e11),
+        radius=7e8,
+        reference_distance=2.5e11,
+        color=(2.0, 1.0, 0.5),
+    )
+    world = World(
+        window,
+        bodies=[],
+        sun=sun,
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+    )
+    try:
+        np.testing.assert_allclose(world.sun, [0.0, 0.6, 0.8])
+        assert world.shadows.sun_angular_radius == pytest.approx(math.asin(7e8 / 5e11))
+        direct, _ = world.light_at((0.0, 0.0, 0.0))
+        np.testing.assert_allclose(direct, [0.5, 0.25, 0.125])  # (2.5 / 5)^2
+        # Twice as near, four times as bright, and seen from there
+        direct, _ = world.light_at((0.0, 1.5e11, 2e11))
+        np.testing.assert_allclose(direct, [2.0, 1.0, 0.5])
+        # Moved round the camera (the origin, no body), its distance kept
+        world.set_sun((1.0, 0.0, 0.0))
+        np.testing.assert_allclose(world.sun_geometry.look.position, [5e11, 0, 0])
+        np.testing.assert_allclose(world.sun, [1.0, 0.0, 0.0])
+        world.set_sun_position((0.0, 0.0, 2.5e11))
+        np.testing.assert_allclose(world.sun, [0.0, 0.0, 1.0])
+        np.testing.assert_allclose(world.light_at((0.0, 0.0, 0.0))[0], [2.0, 1.0, 0.5])
+    finally:
+        world.destroy()
+
+
+def test_the_exposure_follows_the_sun_s_distance(window):
+    """Twice as near the sun (four times its light), the exposure factor is
+    4^-k, eased toward over adaptation_s; 1 at the reference distance."""
+    sun = SunLook(
+        direction=None,
+        angular_radius=None,
+        position=(0.0, 0.0, 4e11),
+        radius=7e8,
+        reference_distance=4e11,
+    )
+    now = [0.0]
+    world = World(
+        window,
+        bodies=[],
+        sun=sun,
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        clock=lambda: now[0],
+        exposure=ExposureLook(compensation=0.8, adaptation_s=1.0),
+    )
+    window.camera.set_pos(0.0, 0.0, 0.0)
+    try:
+        world.update(np.zeros(3))
+        assert world.exposure == 1.0
+        near = np.array([0.0, 0.0, 2e11])
+        world.update(near)  # no time passed: still the eye's
+        assert world.exposure == pytest.approx(1.0)
+        now[0] = 1.0  # one time constant: 63 % of the way, in log
+        world.update(near)
+        target = 4.0**-0.8
+        assert world.exposure == pytest.approx(target ** (1.0 - math.exp(-1.0)))
+        now[0] = 30.0
+        world.update(near)
+        assert world.exposure == pytest.approx(target)
+        exposure = world.space_models.inputs.get_shader_input("uExposure")
+        assert exposure.get_vector()[0] == pytest.approx(0.9 * target, rel=1e-6)
+    finally:
+        world.destroy()
+
+
+def test_the_exposure_factor_is_clamped():
+    look = ExposureLook(compensation=1.0, minimum=0.5, maximum=2.0)
+    assert look.factor(1.0) == 1.0
+    assert look.factor(100.0) == 0.5
+    assert look.factor(0.01) == 2.0
+    for bad in ({"minimum": 0.0}, {"maximum": 0.9}, {"adaptation_s": -1.0}):
+        with pytest.raises(ValueError):
+            ExposureLook(**bad)
 
 
 def test_a_ring_in_open_space(window):

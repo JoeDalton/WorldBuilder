@@ -15,7 +15,8 @@ of the same folder (``{name: my_planet, file: my_planet.yaml}``), so a world
 reads as a list of bodies and a body can be reused (see :mod:`config` for the
 rules, and ``docs/source/world_file.md`` for the keys)::
 
-    sun: {direction: [..], color: [..], angular_radius: ..}
+    sun: {direction: [..], color: [..], angular_radius: .., position: .., ...}
+    exposure: {...}                 # ExposureLook (the auto-exposure), or null
     sky: {...}                      # SkyLook: every field
     space_ambient: [r, g, b]
     bodies:
@@ -68,6 +69,7 @@ from world_builder.terrain.planet import PlanetSpec
 from world_builder.world import (
     COLLISION_MASK,
     BodyLook,
+    ExposureLook,
     FieldLook,
     SkyLook,
     SunLook,
@@ -101,7 +103,7 @@ SHIPPED_PLANETS = ("kerbin", "earth", "desert", "forest", "moon", "ice")
 #: The shipped field files, for tools that draw one field.
 SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
 
-_TOP = {"sun", "sky", "space_ambient", "bodies", "fields"}
+_TOP = {"sun", "exposure", "sky", "space_ambient", "bodies", "fields"}
 
 LOGGER = logging.getLogger(__name__)
 
@@ -114,6 +116,9 @@ class WorldSpec:
     :ivar fields: its asteroid fields and rings
     :ivar sun: its sun (None: no sun, no direct light; the file has no
         ``sun`` or ``sun: null``)
+    :ivar exposure: its auto-exposure for a sun with a position (None: none,
+        every part's exposure its look's; the file has no ``exposure`` or
+        ``exposure: null``)
     :ivar sky: its sky (None: no skybox; the file has no ``sky`` or ``sky: null``)
     :ivar space_ambient: the sky light away from every body, linear (None:
         none; a file without ``space_ambient``)
@@ -122,6 +127,7 @@ class WorldSpec:
     bodies: tuple[BodyLook, ...] = ()
     fields: tuple[FieldLook, ...] = ()
     sun: SunLook | None = None
+    exposure: ExposureLook | None = None
     sky: SkyLook | None = None
     space_ambient: tuple[float, float, float] | None = None
 
@@ -165,6 +171,10 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
     kwargs: dict[str, Any] = {}
     if "sun" in data:
         kwargs["sun"] = build(SunLook | None, data["sun"], ctx, "sun")
+    if "exposure" in data:
+        kwargs["exposure"] = build(
+            ExposureLook | None, data["exposure"], ctx, "exposure"
+        )
     if "sky" in data:
         kwargs["sky"] = build(SkyLook | None, data["sky"], ctx, "sky")
     if "space_ambient" in data:
@@ -296,6 +306,8 @@ def world_to_yaml(spec: WorldSpec) -> str:
     out: dict[str, Any] = {}
     if spec.sun is not None:
         out["sun"] = to_config(spec.sun)
+    if spec.exposure is not None:
+        out["exposure"] = to_config(spec.exposure)
     if spec.sky is not None:
         out["sky"] = to_config(spec.sky)
     if spec.space_ambient is not None:
@@ -502,6 +514,7 @@ def load_world(
         spec.bodies,
         sun=spec.sun,
         sky=spec.sky,
+        exposure=spec.exposure,
         settings=settings,
         clock=clock,
         collision_mask=collision_mask,

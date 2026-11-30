@@ -1,0 +1,306 @@
+# A real sun: a sphere you can fly to (issue #61)
+
+## Context
+
+Issue #61 ("Better sun") asks for more than a flat-colour disc: texture, bloom, and a
+sun that does not "break the whole lighting system". We agreed that the sun stays a
+*directional* light for every shader, but becomes a real sphere (position, radius)
+whose direction, angular size and brightness are **derived** per body, per camera, or
+per pixel. The game must allow flying down to a few sun radii, with planets, moons,
+asteroid fields and ships that close.
+
+What the code does today (after the shadows work, #47 and later):
+
+- The sun is one world-wide direction + colour + angular radius, fixed at build
+  (`SunLook`, `world.py:142-155`; `SUN_ANGULAR_RADIUS` = 0.55°, `shadows/__init__.py:78`).
+  `World.set_sun` (`world.py:1140`) fans the direction out to the shadows, the sky
+  (one `uSunDir` PTA shared with `sky_view.py` and `aerial.py`), each `Terrain`,
+  `PlanetClouds`/`CloudMarch`, `ShadowMap`, `ModelLighting`, `AsteroidField`.
+- Four unrelated brightness knobs: terrain/model `SunLook.color` 2.6, air
+  `AtmosphereParams.sun_intensity` 22, clouds `CloudLook.sun_brightness` 2.8, disc
+  `SkyLook.sun_radiance` 4000.
+- No HDR. Every shader tonemaps itself (`atmosphere/shaders/display.glsl`
+  `aces_tonemap`) into 8-bit buffers. Five copies of `exposure` (sky, body, clouds,
+  field, sea CPU twin), all 0.9, none live.
+- The disc is drawn by `sky.frag` (smoothstep on `uSunCos`, low-sun glare hack) on a
+  sky sphere at the far plane, behind everything.
+- Shadows: one sun-visibility product (`shadows/shaders/shadows.glsl`). Sun size
+  enters eclipses (`discCoverage`, flat-angle approximation), `ownShadow`, terrain
+  penumbra smoothsteps. Casters: ortho map, plain 3x3 PCF, no sun-size softness.
+- Bodies do not move. `Shadows.set_position` / `Atmospheres.set_position` exist,
+  unused.
+
+## Decisions (agreed)
+
+| Topic | Decision |
+|---|---|
+| HDR | Not in this plan. Shared live exposure instead; analytic glare in the sun shader. HDR goes to the backlog (see "What HDR would give" below). |
+| Brightness | Every *irradiance* knob keeps its tuned value at a reference distance and is multiplied at runtime by `gain(d) = (d_ref/d)² · artist(d)`. Physical unification goes to the backlog. |
+| Size | `SunLook.radius` in metres. Angular radius = asin(R/d) everywhere. Shipped worlds pick R so the home planet still sees 0.55°. |
+| Near sun | Planets/moons, asteroid fields and ships can all be at a few R☉. |
+| Compatibility | A `SunLook` with no position is today's sun at infinity, and gives identical images. |
+| Shipped worlds | They get a positioned sun (decided 2026-11-30): R = R☉ (6.957e8 m), at d = R/sin(0.55°) ≈ 7.25e10 m from the first body along today's direction, so the home planet sees today's disc. `deep_space.yaml` (no body) anchors at the origin and gives `reference_distance`. Part A writes them; until part B each world uses the direction and angular radius at its anchor, so images are unchanged. |
+
+### What HDR would give (and why this plan can do without it)
+
+Today each shader turns its linear light into display values itself (exposure ×
+`aces_tonemap`, gamma) and writes 8 bits per channel. Anything brighter than white is
+lost at that moment. HDR means: shaders write **linear light** (sun disc ~4000, ground
+~1, night sky ~0.001) into a float16 buffer, and **one** pass at the end applies
+exposure and the tonemap for the whole image. That gives:
+
+1. **Real bloom.** The bright pixels still exist after the scene is drawn, so a blur of
+   what is over a threshold makes light bleed over everything: around the sun *over*
+   a mountain ridge, a ship hull or a cloud edge, emissive ship parts, sun glints on
+   the sea. Without HDR, the glare can only be painted analytically by the sun's own
+   shader where the sky shows, and it stops at foreground edges.
+2. **Eye adaptation to what is on screen.** One pass can measure the image's average
+   luminance (a mip chain or a histogram) and set exposure from it: entering a
+   planet's shadow, a total eclipse, looking from a dark cave to the day outside, a
+   night side, or staring at a near sun. Without HDR, exposure can only follow values
+   computed on the CPU (here: the sun's distance gain), not the actual image.
+3. **One exposure, one tonemap.** Today five copies of exposure exist, and every part
+   must apply the same curve or the image breaks (the sea un-tonemaps its 8-bit
+   reflection; stars add after the tonemap). With HDR the parts just add light, and
+   the look is changed in one place.
+4. **Correct blending of bright layers.** Clouds, haze and air over a bright sun are
+   blended in linear light, not in tonemapped values, so highlights through
+   translucent layers keep their brightness and colour.
+
+Cost: a float16 scene buffer (twice the memory and bandwidth of 8-bit), one more full
+screen pass (+ bloom mips, ~0.3-0.6 ms at 1440p), and touching every shader family's
+output. It is not needed to fly to the sun: the auto-exposure below covers the 10,000×
+brightness range because the CPU knows the sun's distance.
+
+Key physics points the design relies on:
+
+- Direction error of one direction over size L is L/d. That is under the sun's own
+  angular radius by L/R☉. So: one direction per body for LUTs and bakes, per pixel
+  where it is cheap (asteroids, models, shadows).
+- The disc's **radiance** does not change with distance; only its solid angle does.
+  So `sun_radiance` is never scaled by `gain`; terrain colour, `sun_intensity`,
+  `sun_brightness`, model/asteroid/sea/Panda light colours are.
+- A uniform sphere fully above a surface's horizon lights it exactly like a point at
+  its centre. Partly below, a closed-form sphere-light term replaces max(N·L, 0).
+
+## Design
+
+### Sun geometry (CPU, `src/world_builder/sun.py`, new)
+
+`SunGeometry` built from `SunLook`:
+- `position` (world frame, float64) or `direction` only (infinite sun).
+- `radius_m`; `reference_distance_m` (default: distance from the sun to the first
+  body; required with a position and no bodies); `gain_points`: list of
+  (distance in R☉, factor), interpolated in log-log, clamped at both ends,
+  empty → 1.
+- Vectorised: `direction_at(points)`, `angular_radius_at(points)`, `gain_at(points)`,
+  `colour_at(points)` = `SunLook.color · gain`. Infinite sun: constant direction,
+  `angular_radius` from `SunLook.angular_radius`, gain 1.
+- `gain_lut()` → a 1D float texture (64 texels over log distance) for shaders that
+  evaluate per pixel.
+
+### GLSL (`src/world_builder/shaders/sun.glsl`, new, included by `shadows.glsl`)
+
+- `uniform vec4 uSun` = (sun centre − camera, metres, 1) or (direction, 0);
+  `uniform float uSunRadius` (metres, or sin α for an infinite sun);
+  `uniform sampler1D uSunGain`.
+- `SunAt sunAt(vec3 rel)` → `L`, `sinRadius`, `gain`. Bound once through
+  `Shadows.bind_defaults/bind` (every shader that sees air already includes
+  `shadows.glsl`), PTAs rewritten in place each frame.
+- Float32 is enough: 1.5e11 m positions give ~1e-7 rad direction error.
+
+### Who gets which sun
+
+| Consumer | Direction | Angular radius | Gain |
+|---|---|---|---|
+| Body: terrain, its air tables input, clouds, light volume, cloud/terrain shadow maps | from the body centre (static bodies → no rebakes) | per pixel via `sunAt` | from the body centre |
+| Sky, sky-view, aerial, sun impostor, exposure | at the camera, every frame | at the camera | at the camera |
+| Asteroids (rocks + haze), models | per pixel `sunAt` | per pixel | per pixel (LUT) |
+| Panda fixed-function lights, `TrackedLights` | at each tracked node | — | at each node |
+| Shadows: eclipse, ownShadow, terrain/ring smoothsteps | caller's L | per pixel | — |
+
+`World.set_sun(direction)` keeps its meaning for scripts: a positioned sun is moved
+along `direction` from an anchor body (the nearest to the camera, or `about=`),
+keeping its distance. New `World.set_sun_position(position)`.
+
+### Exposure (no HDR)
+
+- Each part gets `set_exposure(value)`, writing its existing exposure uniform in place
+  (`Sky` `uExposure`, `Terrain`, `ModelLighting`, `CloudMarch` `exposure`,
+  `AsteroidField` `uExposure`, `Sea` + its CPU twin `ocean.py` `DEFAULT_EXPOSURE` path).
+  The per-part look values stay as artistic biases.
+- `World` owns one auto-exposure: `exposure = base · gain(d_cam)^(−k)`, smoothed over
+  `adaptation_s`, clamped to [min, max]. With k = 1 the distance gain is fully
+  compensated, with k < 1 "it gets brighter near the sun" stays. Today's look is
+  unchanged at d_ref. Scene-luminance eye adaptation needs HDR (backlog).
+- New `ExposureLook` (world file `exposure:`): `compensation` k (default 0.8),
+  `adaptation_s`, `min`, `max`.
+
+### The sun impostor (`src/world_builder/sky/sun.py`, `sky/shaders/sun.vert|sun.frag|sun_surface.glsl`)
+
+- Its own node: a camera-facing quad covering the cone of the disc + corona + glare,
+  drawn right after the sky bin, depth-tested, writing `gl_FragDepth` at the hit
+  distance (reversed infinite depth). So a planet behind a near sun is hidden, and a
+  near one hides the sun. The disc and the low-sun hack move out of `sky.frag`.
+- Ray–sphere in R☉ units: the CPU passes (camera − sun)/R in float64-computed
+  float32; the closest-approach form h² = |oc|² − (oc·d)². Gives the disc mask with
+  analytic anti-aliasing by pixel footprint (`World._pixel_angle()`), μ for limb
+  darkening, the surface point on the unit sphere (turned by the sun's rotation).
+- Air in front: transmittance from `skyViewAlong` / `atmosphereAlong`, as the disc
+  today; the low-sun rim reddening and glare kept.
+- Layers, each with its own artist value and a fade-in when its feature exceeds a
+  pixel:
+  1. Limb darkening, per channel (redder limb): I = 1 − u(1 − μ) − v(1 − μ)².
+  2. Supergranulation (~30 Mm) and granulation (~1 Mm): animated 3D cellular noise on
+     the sphere, time-evolved by crossfading two seeds.
+  3. Spots (umbra/penumbra, latitude bands) and faculae (bright near the limb).
+  4. Chromosphere: a thin emissive rim just outside the limb.
+  5. Prominences: a short ray-march (8–16 steps, quality knob) through a 1.0–1.3 R
+     shell, only for rays that cross it.
+  6. Corona: line-of-sight integral of n(r) ∝ r^−k with streamer noise, 8–16 steps,
+     valid from far away and from inside it. Physical brightness ~1e-6 of the disc
+     (shows in eclipses); an artist gain is given.
+  7. Analytic glare/bloom, ∝ the disc's solid angle, also in space (no air). It
+     cannot bleed over foreground edges (a real bloom needs HDR: backlog).
+- Included in the sea reflection camera's mask, so the reflected sun stays.
+- `SunSurfaceLook` (world file `sun.surface:`): limb coefficients, granule scale,
+  spot cover, rotation period, corona/prominence/glare gains.
+- `SunSettings` quality section (`quality.py` pattern, added to `settings.py`
+  `SECTIONS`): detail level (layers on/off, noise octaves), prominence and corona
+  steps. All LIVE.
+
+### Receivers under a big sun
+
+- `sun_light.glsl` (new): `sphereLightCosine(NdotL, sinRadius)` (closed-form horizon
+  cut, Snyder / Frostbite), equal to max(N·L, 0) when the disc is wholly above the
+  horizon; `representativePointL(R, L, sinRadius)` (Karis 2013) plus roughness
+  widening for the specular.
+  - Used in `terrain/shaders/pbr_light.glsl` (models PBR tiers), `object_light.glsl`
+    (SIMPLE), `terrain_frag.glsl`, `asteroid.frag`, `haze.glsl`. Trees keep their
+    wrap Lambert.
+- Planet's own shadow for bodies with air: `atmoSunlight` (`atmosphere.glsl:545`) gets
+  the share of the disc above the geometric horizon (`ownShadow`'s straight-limb
+  formula, which already handles a half-sky disc).
+- Eclipses: `discCoverage` replaced by the exact overlap of two spherical caps (CPU
+  twin `disc_coverage` too). Must equal today's values to 1e-4 at 0.55°.
+  `Shadows._cull` uses the true cone from the sun's position (umbra apex), not
+  parallel rays.
+- Casters (`shadows/casters.py`, `casterShadow`): PCSS-lite. A blocker search, then a
+  penumbra (d_receiver − d_blocker)·tan α converted to texels and clamped, plus a fade
+  beyond the umbra length. `ShadowSettings` gets a knob for the blocker and filter
+  sample counts. The ortho lens stays valid: a caster map spans hundreds of metres,
+  far under d.
+- Accepted approximations, written into docs and the backlog: the terrain shadow bake
+  stores only the centre ray's occluder (penumbra is a ±α smoothstep); cloud and ring
+  shadows use one ray.
+
+## Where this plan lives
+
+This file (`SUN_PLAN.md`, repo root), as `SHADOWS_PLAN.md` was for the shadows
+work. Each part can be run from another terminal with "do part X of SUN_PLAN.md".
+
+## Parts (each a sub-issue for a fresh session, in this order)
+
+Status:
+- **A done** (2026-11-30). `SunLook` gives `direction` + `angular_radius` (at
+  infinity) or `position` + `radius` (the other pair null; checked in
+  `__post_init__`). `SunGeometry(look, anchor)`; `gain_lut()` holds the
+  *artist curve only* (`GainLut.values`, `log_lo`, `log_hi` in log sun radii,
+  texel i at u = i/(size-1)): the shader multiplies by (d_ref/d)² itself, so
+  the clamped ends stay exact. Bridge for part B to replace: `World.__init__`
+  builds `self.sun_geometry` and takes direction, colour and angular radius at
+  its anchor (first body, else the origin); `World.set_sun` still only turns
+  the direction (the geometry is not moved yet). *(Replaced in part B.)*
+- **B done** (2026-11-30). The GLSL uniform is `uSunCentre` (not `uSun`: test
+  harnesses and the shadow bakes already use `uSun`). `sun.glsl` is included
+  by `shadows.glsl`; test harnesses that paste `shadows.glsl` as text paste
+  `sun.glsl` in place of its include (`SUN_INCLUDE`/`SUN_GLSL` in the
+  tests). Per body: `Body.sun_direction`, `Body.sun_gain` (terrain, air via
+  `Atmospheres.set_sun_gain`, clouds' `sunColor`, shadow maps, model
+  lighting's direction). Per pixel: models and asteroid rocks take `sunAt`'s
+  direction and gain only for a positioned sun (`uSunCentre.w != 0`); at
+  infinity they keep their own `uSunDir` (bit-exact). The asteroid haze and
+  big rocks take the field centre's (`AsteroidField.set_sun(..., gain=)`,
+  `uFieldSunGain`). The terrain-bake penumbra smoothsteps use the camera's
+  `uSunAngularRadius`. `World` keeps `_sun` for the infinite sun (tests
+  drive it); `_sun_toward`, `_sun_gain`, `_body_sun` pick. Parity: the
+  infinite-sun copy of three_planets matches the baseline on every
+  deterministic pose (the rest move run to run: clouds, sea, temporal
+  passes, so `compare_shots` cannot prove the others).
+- **C done.** `ExposureLook` fields are `compensation`, `adaptation_s`,
+  `minimum`, `maximum` (bounds of the *factor*; every part keeps its look's
+  exposure as a bias). A factor within 0.1 % of 1 is 1, and the parts are
+  only given a new one when it moved by 0.1 % (`EXPOSURE_STEP`): no render
+  state churn flying round the home planet.
+- **D done.** `world_builder.sky.sun`: `SunImpostor` (a cap mesh of the disc
+  and 8 pixels, child of the sky node: it inherits the sky's inputs; bin
+  order sky 0, sun 1, stars 2; the glare is drawn by `sky.frag` on its own
+  pixels with the same `sunLightAlong`, the impostor sets `uSunDisc`,
+  `uSunGlare`, `uSunPixelAngle` on the sky node), `SunSettings` (`glare`, a
+  kept choice, `LEVELLED = False` until E adds detail levels), `SunSurfaceLook` (`limb_u`, `limb_v`, `glare`; `SunLook.surface`),
+  twins `disc_along`, `limb_darkening`. The sky's colour is shared as
+  `sky_along.glsl` (`skyAlong`) and `skyDisplay` in `sky_common.glsl`.
+  The cap draws the sky again with the sun and writes the far plane's depth
+  outside the disc. `sun_surface.glsl` is where E adds the surface layers.
+
+| Part | Content | Invariant to check |
+|---|---|---|
+| A | `sun.py` geometry + `SunLook` (position, radius, reference distance, gain points) + world file parse/write (`world_file.py`, `docs/source/world_file.md`) + numpy tests | infinite sun unchanged; `test_world_file.py` round trip |
+| B | `sun.glsl` + per-body / per-camera / per-node wiring in `World` (`set_sun`, `update`, `_light_stages`, `lights_at`), live setters for `sun_intensity` (`atmosphere/__init__.py:318`), `sun_brightness`, terrain/model/asteroid/sea colours, Shadows per-pixel radius | shipped worlds pixel-identical (`compare_shots.py`) |
+| C | Shared exposure: `set_exposure` on every part, `ExposureLook`, auto-exposure in `World.update` | identical images at d_ref |
+| D | Sun impostor + limb darkening + glare; disc removed from `sky.frag`; reflection mask; `SunSettings` | sunset, noon, space poses close to before (limb only) |
+| E | Surface: (super)granulation, spots, faculae, rotation, pixel-footprint fades | no shimmer in motion (`motion_shots.py`-style run) |
+| F | Chromosphere, prominences, corona (LOS integral) | corona visible in the eclipse pose |
+| G | `sun_light.glsl` sphere-light terms in models, terrain, asteroids; `atmoSunlight` disc share; spherical-cap eclipse; true-cone `_cull` | identical at 0.55° to 1e-4 (twins) |
+| H | Caster PCSS-lite + umbra fade + `ShadowSettings` knobs | far-sun ship shadow unchanged |
+| I | `worlds/near_sun.yaml` (sun + an inner planet at ~3 R☉, a belt, a ship), `terrain_shots.py` poses (`sun_far`, `sun_10r`, `sun_3r`, `sun_1_2r`, `eclipse_corona`), a near-sun flight in `flight_bench.py`, docs (`docs/source/sun.md` new; `world.md`, `object_lighting.md`, `shadows.md` incl. its stale status table), CHANGELOG | — |
+| J | The sun as a body (decided 2026-11-30): `SunLook.mass` or `density` (exactly one with a position, as a body's; none at infinity), world file keys; `World.gravity_field` pulls toward it; `nearest`, `altitude_at` (distance less its radius), `up_at` count it; a collision sphere at its radius (`enable_collision`, `COLLISION_MASK`); `far_distance` reaches it. Kept out of what lights and shades: not a light group in `lights_at` (`_nearest_indices` over the planets only), not an eclipse caster on itself, no terrain, air or shadow map. `near_sun.yaml` (part I) gets its mass; a flight into it in `flight_bench.py`; docs `world.md`, `sun.md`, `world_file.md` | a game's `gravity_field`, `nearest`, `altitude_at` unchanged at infinity and without a mass; a ship stops at the sun's surface |
+
+Conventions (as the shadows plan):
+- Leave everything uncommitted; the user commits and branches.
+- A CPU twin for every new GLSL function, plus one GPU read-back test each, with the
+  `_evaluate` helper (`tests/test_atmosphere_tables.py:207`) or
+  `tests/test_objects.py` `_pbr_twin` pattern.
+- Inputs bound once and rewritten in place (PTA). `bind_defaults` before `bind`, so
+  every shader links without the feature.
+- Visual confirmation with `scripts/terrain_shots.py` PNGs, inspected, then confirmed
+  by the user. `scripts/compare_shots.py BEFORE AFTER --diff` proves the unrelated
+  views did not change.
+- Cost: GPU and frame ms before and after on the existing poses,
+  `scripts/frame_profile.py` and `scripts/flight_bench.py`. Expected: sun impostor
+  under 0.1 ms far away; under 0.5 ms with corona and prominences filling the screen.
+
+## Backlog entries to add (`BACKLOG.md`, new "Sun (#61)" section)
+
+- **HDR pipeline.** What: a float16 scene buffer, one tonemap + exposure pass before
+  FXAA/FSR in `post/chain.py`, shaders writing linear light. Why (copy the "What HDR
+  would give" section above into the entry): real bloom over foreground edges, eye
+  adaptation to scene luminance (night, eclipses, caves), one exposure and tonemap
+  for all parts, linear blending of bright layers, emissive models. Affects: `depth.py:222` scene buffer, `aces_tonemap` in about 6
+  shader families (terrain, models, clouds, asteroids, sky, stars), the sea's
+  `displayInverse` reflection decode, the stars' after-tonemap add, cloud march
+  buffers, every per-part exposure, the numpy twins (`ocean.py` `aces_tonemap`).
+- **One physical sun brightness.** Derive terrain colour, `sun_intensity`,
+  `sun_brightness` and `sun_radiance` from one surface radiance: E = L☉·π·(R/d)².
+  Re-tunes every look.
+- Limb-darkened eclipse coverage; terrain-bake penumbra with several occluders; cloud
+  and ring shadows softened by sun size.
+- ~~The sun as a gravity source (`gravity.py`) and as a solid (collision).~~ Now part J.
+- Sun glint on the sea (`sea.glsl` has no sun direction today).
+
+## Verification
+
+- `pytest` whole suite, serially and in one process (the suite must still pass that
+  way); new tests: `tests/test_sun.py` (geometry, gain curve, LUT),
+  `tests/test_sun_shader.py` (GPU vs numpy for `sunAt`, ray–sphere, limb, corona
+  integral, `sphereLightCosine` vs brute-force sphere integration, spherical-cap
+  overlap vs Monte Carlo), plus updated `test_shadows.py`, `test_objects.py`,
+  `test_world.py`, `test_world_file.py`, `test_quality.py` (new section).
+- Parity: `terrain_shots.py` on every existing pose before and after parts B, C, G,
+  H; `compare_shots.py --diff` shows no change (part D: changes only on the disc).
+- Near sun: `demo_world.py worlds/near_sun.yaml --position …` and the new
+  `terrain_shots` poses. Check the disc size against asin(R/d), the terminator width
+  ≈ 2α on the inner planet, ship shading and soft shadows, the exposure path, and no
+  aliasing on the granulation while flying.
+- Cost numbers from `frame_profile.py` and `flight_bench.py`, reported in
+  `docs/source/performance.md`.

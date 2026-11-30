@@ -25,6 +25,13 @@ from world_builder.depth import CASTER_BIT
 from world_builder.shadows import bind_defaults
 from world_builder.shadows.casters import CASTER_CAMERA_MASK, CasterMap
 
+#: sun.glsl, which shadows.glsl includes (pasted in its place here)
+SUN_GLSL = (
+    Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
+).read_text()
+SUN_INCLUDE = '#pragma include "../../shaders/sun.glsl"'
+
+
 SHADOWS = Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl"
 SIZE = 32
 
@@ -138,7 +145,9 @@ def _read_back(window, casters, rel, normals, sun):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    include = SHADOWS.read_text().replace("#pragma once", "")
+    include = (
+        SHADOWS.read_text().replace(SUN_INCLUDE, SUN_GLSL).replace("#pragma once", "")
+    )
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 in vec3 p3d_Normal;

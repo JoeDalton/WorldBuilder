@@ -30,6 +30,13 @@ from world_builder.terrain.shadow_map import (
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
 
+#: sun.glsl, which shadows.glsl includes (pasted in its place here)
+SUN_GLSL = (
+    Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
+).read_text()
+SUN_INCLUDE = '#pragma include "../../shaders/sun.glsl"'
+
+
 R = 600e3
 SIZE = 512
 #: A flat-topped peak: 3 km high, 6 km in radius, over the direction PEAK.
@@ -239,6 +246,7 @@ def test_the_shader_terrain_shadow_is_the_cpus(window, baked):
     source = (
         (Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl")
         .read_text()
+        .replace(SUN_INCLUDE, SUN_GLSL)
         .replace("#pragma once", "")
     )
     vertex = f"""#version 330
@@ -480,6 +488,7 @@ def test_the_shader_local_shadow_is_the_cpus(window):
     source = (
         (Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl")
         .read_text()
+        .replace(SUN_INCLUDE, SUN_GLSL)
         .replace("#pragma once", "")
     )
     vertex = f"""#version 330

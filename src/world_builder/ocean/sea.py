@@ -174,6 +174,7 @@ class Sea:
         self.near = 1.0
         self._showing: bool | None = None  # the reflection pass is running
         self._water_color = LVecBase3f(*water_color)
+        self._exposure = DEFAULT_EXPOSURE  # its terrain's (set_exposure)
         self._wind_dir = np.asarray(wind_dir, dtype=np.float64)
         self._directions = wave_directions(self._wind_dir, wind_strength)
         self._anchor: AzimuthalEquidistantChart | None = None
@@ -615,11 +616,17 @@ class Sea:
         height = max(1, self._render_size()[1])
         return 2.0 * math.tan(math.radians(fov_y) / 2.0) / height
 
+    def set_exposure(self, exposure: float) -> None:
+        """The exposure its reflection's clear colour is encoded with: its
+        terrain's (:meth:`Terrain.set_exposure`, which the near look's
+        shader reads). Takes effect at the next :meth:`set_light`."""
+        self._exposure = float(exposure)
+
     def _clear_color(self, light: ArrayLike = (1.0, 1.0, 1.0)) -> LVecBase4f:
         """The reflection's clear colour: the lit water colour, as the display
         colour the shader decodes the reflection from."""
         lit = np.asarray(self._water_color, dtype=np.float64) * np.asarray(light)
-        return LVecBase4f(*aces_tonemap(lit, DEFAULT_EXPOSURE), 1.0)
+        return LVecBase4f(*aces_tonemap(lit, self._exposure), 1.0)
 
 
 def _mat4(m: np.ndarray) -> LMatrix4f:

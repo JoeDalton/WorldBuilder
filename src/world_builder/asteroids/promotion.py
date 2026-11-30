@@ -134,6 +134,10 @@ class TerrainRocks:
         for terrain in self._pool:
             terrain.set_sun(direction, color, ambient)
 
+    def set_exposure(self, exposure: float) -> None:
+        for terrain in self._pool:
+            terrain.set_exposure(exposure)
+
     def update(
         self,
         camera: np.ndarray,

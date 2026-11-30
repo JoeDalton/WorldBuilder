@@ -1,9 +1,20 @@
 # The tiny planet alone with its sun: a small ground for looking at trees and
 # rocks (scripts/tree_gallery.py, scripts/vegetation_bench.py).
 sun:
-  direction: [0.887774, 0.045991, -0.457976]
+  # the Sun's radius, 0.55 degrees across from the first body (at the origin)
+  direction: null
   color: [2.6, 2.5, 2.35]
-  angular_radius: 0.009599310885968814
+  angular_radius: null
+  position: [64341483119.872, 3333200961.242, -33191842826.335]
+  radius: 695700000.0
+  reference_distance: null      # the first body's
+  gain_points: []
+  surface:                      # the disc: limb darkening (r, g, b), glare
+    limb_u: [0.45, 0.62, 0.78]
+    limb_v: [0.15, 0.13, 0.08]
+    glare: 0.0001
+# the auto-exposure: 1 at the reference distance, where these stay
+exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
 space_ambient: [0.025, 0.025, 0.03]
 bodies:

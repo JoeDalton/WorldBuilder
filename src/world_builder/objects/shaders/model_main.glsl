@@ -43,7 +43,7 @@ uniform struct {
 uniform struct {
     vec4 ambient;
 } p3d_LightModel;
-uniform vec3  uSunDir;      // toward the sun, render frame
+uniform vec3  uSunDir;      // toward the sun at infinity, render frame
 uniform float uExposure;
 uniform float uLightScale;  // World.light_scale, taken back off the ambient
 // 1: the model is authored in linear light (glTF: its colour textures are
@@ -155,14 +155,18 @@ void main() {
         N = -N;  // a two-sided model's back
         Ng = -Ng;
     }
-    vec3 L = normalize(uSunDir);
+    // The sun at this pixel (sun.glsl: a near sun's direction and brightness
+    // change across a ship); at infinity, the model's own (set_sun).
+    SunAt sunHere = sunAt(vRelPos);
+    vec3 L = uSunCentre.w == 0.0 ? normalize(uSunDir) : sunHere.L;
     // Taken out of any branch.
     float footprint = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
     // The shadows only where the sun can light the pixel at all (the
     // terms go as N.L): the world's, and the objects' (its own parts' too).
     vec3 sunlight = vec3(0.0);
     if (dot(N, L) > 0.0) {
-        sunlight = modelSunlight(vRelPos, L, footprint) * casterShadow(vRelPos, Ng, L);
+        sunlight = modelSunlight(vRelPos, L, footprint)
+                   * (casterShadow(vRelPos, Ng, L) * sunHere.gain);
     }
     vec3 skylight = p3d_LightModel.ambient.rgb / uLightScale;
     vec3 up = modelUp(vRelPos, N);

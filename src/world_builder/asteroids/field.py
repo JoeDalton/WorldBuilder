@@ -283,18 +283,37 @@ class AsteroidField:
             self._clear_draws()
             self._request_prototypes()
 
+    def set_exposure(self, exposure: float) -> None:
+        """Its rocks', haze's and big rocks' pre-tonemap exposure
+        (:class:`ExposureLook`'s factor times the look's own)."""
+        self.exposure = float(exposure)
+        self.root.set_shader_input("uExposure", self.exposure)
+        if getattr(self, "terrain_rocks", None) is not None:
+            self.terrain_rocks.set_exposure(self.exposure)
+
     def set_sun(
-        self, direction: ArrayLike, color: ArrayLike, ambient: ArrayLike
+        self,
+        direction: ArrayLike,
+        color: ArrayLike,
+        ambient: ArrayLike,
+        gain: float = 1.0,
     ) -> None:
-        """:param direction: toward the sun, world frame (normalised here)
-        :param color: direct light, linear
-        :param ambient: sky light, linear"""
+        """:param direction: toward the sun from the field's centre, world
+            frame (normalised here): the haze's and the big rocks' (the
+            rocks take theirs per pixel, sun.glsl)
+        :param color: direct light at the sun's reference distance, linear
+        :param ambient: sky light, linear
+        :param gain: the sun's brightness at the field's centre against the
+            reference distance (:meth:`SunGeometry.gain_at`): the haze's
+            and the big rocks' (the rocks take theirs per pixel)"""
         d = np.asarray(direction, dtype=np.float64)
         d = d / np.linalg.norm(d)
         self._frame["uSunDir"][0] = LVecBase3f(*d)
         self._frame["uSunColor"][0] = LVecBase3f(*color)
         self._frame["uAmbient"][0] = LVecBase3f(*ambient)
-        self.sun = (tuple(d), tuple(color), tuple(ambient))
+        self._frame["uFieldSunGain"][0] = float(gain)
+        lit = tuple(float(c) * float(gain) for c in color)
+        self.sun = (tuple(d), lit, tuple(ambient))
         if getattr(self, "terrain_rocks", None) is not None:
             self.terrain_rocks.set_sun(*self.sun)
 
@@ -788,7 +807,7 @@ class AsteroidField:
             array = PTA_LVecBase3f.empty_array(size)
             self._frame[name] = array
             root.set_shader_input(name, array)
-        for name in ("uTime", "uPixelsPerRadian", "uMinPixels"):
+        for name in ("uTime", "uPixelsPerRadian", "uMinPixels", "uFieldSunGain"):
             array = PTA_float.empty_array(1)
             self._frame[name] = array
             root.set_shader_input(name, array)

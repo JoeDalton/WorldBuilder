@@ -841,6 +841,11 @@ class Terrain:
         frame["uSunColor"][0] = LVecBase3f(*color)
         frame["uAmbient"][0] = LVecBase3f(*ambient)
 
+    def set_exposure(self, exposure: float) -> None:
+        """The ground's, its trees' and its sea's pre-tonemap exposure
+        (:class:`ExposureLook`'s factor times the look's own)."""
+        self.root.set_shader_input("uExposure", float(exposure))
+
     def set_debug_mode(self, mode: int) -> None:
         """Debug view: 0 shaded, 1 LOD level, 2 biomes (flat colours, lit),
         3 slope, 4 normals, 5 skirts (magenta, over LOD-tinted shading), 6 the

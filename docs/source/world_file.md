@@ -73,7 +73,25 @@ type or a value the library refuses is a `ValueError` naming where it is
 (`bodies[1].planet.elevation.plates: 4.5 is not a whole number`).
 
 ```yaml
-sun: {direction: [x, y, z], color: [r, g, b], angular_radius: ..}   # toward the sun
+sun:                                # SunLook; absent or null = no sun
+  color: [r, g, b]                  # sunlight above the air, at reference_distance
+  # at infinity (one direction for the whole world):
+  direction: [x, y, z]              # toward the sun
+  angular_radius: ..                # its disc's, radians
+  # or a sphere (direction: null, angular_radius: null):
+  position: [x, y, z]               # its centre, metres, world frame
+  radius: 6.957e8                   # metres; the disc is asin(radius / distance)
+  reference_distance: null          # where color holds, metres; null = the first body's
+  gain_points: [[2, 0.5], [10, 1]]  # (distance in sun radii, factor) over the 1/d^2
+                                    # fall-off, log-log, clamped; [] = none
+  surface:                          # SunSurfaceLook: the disc the sky draws
+    limb_u: [0.45, 0.62, 0.78]      # limb darkening, per channel:
+    limb_v: [0.15, 0.13, 0.08]      #   I = 1 - u (1 - mu) - v (1 - mu)^2
+    glare: 1e-4                     # lens glare at the disc's edge, share of its light
+exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
+                                    # ExposureLook: with a positioned sun, every part's
+                                    # exposure times gain(d_camera)^-compensation, clamped,
+                                    # eased; absent or null = none
 sky: {stars: {...}, star_intensity, star_brightness, nebula: {...}, sun_radiance,
       exposure, star_hpr, star_adaptation}        # SkyLook; absent or null = no skybox
 space_ambient: [r, g, b]                          # sky light away from every body

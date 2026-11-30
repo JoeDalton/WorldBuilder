@@ -103,6 +103,8 @@ from world_builder.shadows import ECLIPSE_SKY_FLOOR, SUN_ANGULAR_RADIUS, Shadows
 from world_builder.shadows.casters import CasterMap
 from world_builder.sky import Sky
 from world_builder.sky.starfield import NebulaStyle, Starfield
+from world_builder.sky.sun import SunImpostor, SunSurfaceLook
+from world_builder.sun import SunGeometry
 from world_builder.terrain.collision import TerrainCollision
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS, PlanetSpec
 from world_builder.terrain.shadow_map import ShadowMap
@@ -120,6 +122,12 @@ COLLISION_RANGE_FIELDS_M = 20_000.0
 #: A gravity weaker than this (norm of the raw vector, in the units of the
 #: bodies' masses and the gravity constant) gives no "up" (:meth:`World.up_at`)
 MIN_GRAVITY_NORM = 0.1
+#: The auto-exposure's step: a factor this near 1 (in log) is 1, and the
+#: parts are given a new one only when it moved this much (every input
+#: written anew is a new render state)
+EXPOSURE_STEP = 1e-3
+#: The model shader's exposure in open space (no body's look)
+SPACE_MODEL_EXPOSURE = 0.9
 #: The stages the light at the camera and the tracked nodes is reckoned in
 #: (``World(light_period=...)`` spreads them over its frames): the air's
 #: light; the eclipses and the clouds' shadow; the rings' and the mountains'
@@ -141,18 +149,102 @@ def _run[T](stages: Generator[None, None, T]) -> T:
 
 @dataclass(frozen=True)
 class SunLook:
-    """The sun: one direction for the whole world.
+    """The sun: at infinity (one direction for the whole world), or a sphere
+    with a position and a radius (:class:`world_builder.sun.SunGeometry`
+    derives what each point sees of it). Give *direction* and
+    *angular_radius*, or *position* and *radius*, not both.
 
-    :ivar direction: toward the sun, world frame (any length)
-    :ivar color: sunlight above any air, linear (may exceed 1); the air
-        reddens it where it must
+    :ivar direction: toward the sun, world frame (any length); None for a
+        sun with a position
+    :ivar color: sunlight above any air, linear (may exceed 1), at the
+        reference distance; the air reddens it where it must
     :ivar angular_radius: its disc's angular radius, radians: as the sky
-        draws it, and every eclipse's penumbra
+        draws it, and every eclipse's penumbra; None for a sun with a
+        position (asin(radius / distance) there)
+    :ivar position: its centre, world frame, metres; None = at infinity
+    :ivar radius: its radius, metres (with a position)
+    :ivar reference_distance: the distance *color* (and every other tuned
+        brightness) is meant at, metres; None = the anchor's (the world's
+        first body, see :class:`SunGeometry`)
+    :ivar gain_points: the artist's curve over the inverse square:
+        (distance in sun radii, factor) pairs, distances increasing,
+        interpolated in log-log and clamped at both ends; () = none
+    :ivar surface: its disc's look (:class:`SunSurfaceLook`: limb
+        darkening, glare)
     """
 
-    direction: tuple[float, float, float] = (0.0, 0.0, 1.0)
+    direction: tuple[float, float, float] | None = (0.0, 0.0, 1.0)
     color: tuple[float, float, float] = (2.6, 2.5, 2.35)
-    angular_radius: float = SUN_ANGULAR_RADIUS
+    angular_radius: float | None = SUN_ANGULAR_RADIUS
+    position: tuple[float, float, float] | None = None
+    radius: float | None = None
+    reference_distance: float | None = None
+    gain_points: tuple[tuple[float, float], ...] = ()
+    surface: SunSurfaceLook = SunSurfaceLook()
+
+    def __post_init__(self) -> None:
+        if self.position is None:
+            for name in ("direction", "angular_radius"):
+                if getattr(self, name) is None:
+                    raise ValueError(f"a sun at infinity needs a {name}")
+            for name in ("radius", "reference_distance", "gain_points"):
+                if getattr(self, name):
+                    raise ValueError(f"{name} needs a position")
+            return
+        if self.direction is not None or self.angular_radius is not None:
+            raise ValueError(
+                "a sun has a direction and an angular_radius, or a position "
+                "and a radius, not both"
+            )
+        if self.radius is None or not self.radius > 0.0:
+            raise ValueError(f"radius: {self.radius!r} is not a positive length")
+        if self.reference_distance is not None and not self.reference_distance > 0.0:
+            raise ValueError(
+                f"reference_distance: {self.reference_distance!r} is not positive"
+            )
+        distances = [d for d, _ in self.gain_points]
+        if any(not v > 0.0 for pair in self.gain_points for v in pair):
+            raise ValueError("gain_points: distances and factors must be positive")
+        if any(b <= a for a, b in zip(distances, distances[1:])):
+            raise ValueError("gain_points: distances must be increasing")
+
+
+@dataclass(frozen=True)
+class ExposureLook:
+    """The world's auto-exposure, for a sun with a position: every part's
+    exposure (its look's own, an artistic bias: ``SkyLook.exposure``,
+    ``BodyLook.exposure``, ...) times one factor that follows the sun's
+    brightness at the camera::
+
+        factor = clamp(gain(d_camera) ** -compensation, minimum, maximum)
+
+    eased toward over *adaptation_s*. 1 at the reference distance (and for a
+    sun at infinity): the images are the looks'. With a compensation of 1 the
+    sun's distance is fully compensated; under 1, it gets brighter near the
+    sun. An exposure that follows the image itself (eclipses, night) needs an
+    HDR pipeline (BACKLOG.md, "Sun").
+
+    :ivar compensation: the share of the sun's gain taken back, k
+    :ivar adaptation_s: the eye's time constant, seconds (0: at once)
+    :ivar minimum: the factor's floor
+    :ivar maximum: the factor's ceiling
+    """
+
+    compensation: float = 0.8
+    adaptation_s: float = 0.5
+    minimum: float = 0.01
+    maximum: float = 100.0
+
+    def __post_init__(self) -> None:
+        if not 0.0 < self.minimum <= 1.0 <= self.maximum:
+            raise ValueError("needs 0 < minimum <= 1 <= maximum")
+        if self.adaptation_s < 0.0:
+            raise ValueError("adaptation_s: must not be negative")
+
+    def factor(self, gain: float) -> float:
+        """:returns: the exposure factor the sun's *gain* asks for (no
+        easing)"""
+        return float(np.clip(gain**-self.compensation, self.minimum, self.maximum))
 
 
 @dataclass(frozen=True)
@@ -330,6 +422,11 @@ class Body:
     :ivar cloud_light: its clouds' light volumes, or None
     :ivar models: the model shader's inputs near it (``track_light(...,
         shader=True)``)
+    :ivar sun_direction: toward the sun from its centre (its terrain's,
+        air's, clouds' and shadow maps' sun: a body is small against its
+        distance to the sun)
+    :ivar sun_gain: the sun's brightness at its centre against the
+        reference distance (:meth:`SunGeometry.gain_at`)
     """
 
     look: BodyLook
@@ -342,6 +439,8 @@ class Body:
     cloud_maps: CloudShadowMaps | None = None
     cloud_light: CloudLightVolumes | None = None
     models: ModelLighting | None = None
+    sun_direction: np.ndarray = field(default_factory=lambda: np.array([0.0, 0.0, 1.0]))
+    sun_gain: float = 1.0
 
     @property
     def name(self) -> str:
@@ -407,6 +506,7 @@ class World:
         fields: Sequence[FieldLook] = (),
         light_period: int = 1,
         collision_mask: BitMask32 | None = COLLISION_MASK,
+        exposure: ExposureLook | None = ExposureLook(),
     ) -> None:
         """
         :param app: the ShowBase: its render, camera, lens and window
@@ -415,6 +515,8 @@ class World:
         :param sun: the sun; None = none (no direct light, no disc in the
             sky, no shadow it casts: the world is lit by its ambient alone)
         :param sky: the sky; None = none (the game draws its own)
+        :param exposure: the auto-exposure for a sun with a position; None =
+            none (every part's exposure its look's)
         :param settings: what every part costs; None = HIGH
         :param lights: put Panda3D's sun and ambient lights on render, as the
             world's light at the camera, for the game's own models
@@ -488,6 +590,7 @@ class World:
         #: The frame-rate cap (``WorldSettings.display``, off by default):
         #: Panda3D's global clock, process-wide.
         self.frame_cap = FrameCap(self.settings.display)
+        has_sun = sun is not None
         if sun is None:
             # No sun: one that gives no light, and has no disc in the sky
             sun = SunLook(
@@ -497,14 +600,29 @@ class World:
             )
             if sky is not None:
                 sky = replace(sky, sun_radiance=(0.0, 0.0, 0.0))
-        self._sun = self._unit(sun.direction)
+        # The sun: a direction, or a sphere seen per body, per camera and
+        # per pixel (sun.py). Its reference distance defaults to the first
+        # body's; _sun is its direction from there (the infinite sun's).
+        anchor = np.asarray(bodies[0].position if bodies else (0.0, 0.0, 0.0))
+        #: The sun as a sphere or at infinity (:meth:`set_sun`,
+        #: :meth:`set_sun_position`)
+        self.sun_geometry = SunGeometry(sun, anchor)
+        self._sun = self._unit(self.sun_geometry.direction_at(anchor))
+        #: Sunlight above any air at the reference distance
         self._sun_color = np.asarray(sun.color, dtype=np.float64)
+        sun_angular_radius = float(self.sun_geometry.angular_radius_at(anchor))
         if space_ambient is None:
             space_ambient = (0.0, 0.0, 0.0)
         self._space_ambient = np.asarray(space_ambient, dtype=np.float64)
         if clock is None:
             frame_clock = ClockObject.get_global_clock()
             clock = frame_clock.get_frame_time
+        self._clock = clock
+        #: The auto-exposure (None: none), its factor now (:meth:`exposure`)
+        self.exposure_look = exposure
+        self._exposure: tuple[float, float] | None = None  # (factor, time)
+        self._exposure_applied = 1.0  # last given to the parts (their looks)
+        self._sky_exposure = None if sky is None else sky.exposure
         self.executor = ChunkExecutor(
             backend=backend, workers=self.settings.terrain.workers or None
         )
@@ -518,7 +636,7 @@ class World:
         # Every body's air and shadow first: the terrains and clouds bind
         # them all.
         self.atmospheres = Atmospheres(self.settings.atmosphere)
-        self.shadows = Shadows(sun.angular_radius, self.settings.shadows)
+        self.shadows = Shadows(sun_angular_radius, self.settings.shadows)
         indices = []
         for look in bodies:
             # What the body holds reaches its highest ground, or its air's top.
@@ -535,6 +653,7 @@ class World:
                 )
                 self.shadows.set_atmosphere(index, body_index)
             indices.append(index)
+        self.shadows.set_sun_geometry(self.sun_geometry)
         self.shadows.set_sun(self._sun)
 
         render = app.render
@@ -546,15 +665,19 @@ class World:
         self.bodies: list[Body] = []
         materials = None
         for look, index in zip(bodies, indices):
+            body_sun = self.sun_geometry.direction_at(look.position)
+            body_gain = float(self.sun_geometry.gain_at(look.position))
+            if index is not None:
+                self.atmospheres.set_sun_gain(index, body_gain)
             terrain = Terrain(
                 parent=render,
                 spec=look.spec,
                 executor=self.executor,
                 atmospheres=self.atmospheres,
                 atmosphere=index,
-                sun_direction=tuple(self._sun),
-                sun_color=tuple(self._sun_color),
-                ambient=look.ambient,
+                sun_direction=tuple(body_sun),
+                sun_color=tuple(self._sun_color * body_gain),
+                ambient=tuple(np.asarray(look.ambient) * body_gain),
                 exposure=look.exposure,
                 materials=materials,
                 position=look.position,
@@ -564,13 +687,19 @@ class World:
             self.shadows.bind(terrain.root, len(self.bodies))
             # One texture set for every body (they load once)
             materials = materials or terrain.materials
-            body = Body(look=look, terrain=terrain, atmosphere=index)
+            body = Body(
+                look=look,
+                terrain=terrain,
+                atmosphere=index,
+                sun_direction=body_sun,
+                sun_gain=body_gain,
+            )
             shadow_settings = self.settings.shadows
             body.shadow_map = ShadowMap(
                 terrain,
                 self.executor,
                 shadow_settings.terrain_map_size,
-                self._sun,
+                body_sun,
                 shadow_settings.local_map_size,
                 shadow_settings.local_map_spacing,
                 output=output,  # baked on its GPU (none: in the pool)
@@ -579,7 +708,7 @@ class World:
             if self.casters is not None:
                 self.casters.bind(terrain.root)
             if look.clouds is not None:
-                body.clouds = self._make_clouds(look, index)
+                body.clouds = self._make_clouds(look, index, body)
                 body.clouds.bind_shadow_inputs(terrain.root)  # their shadow
                 # What hides the sun from them: other bodies, the rings, the
                 # planet's mountains (the march's cloudSunAndSky, the deck's cloud.frag)
@@ -608,7 +737,7 @@ class World:
                     [functools.partial(self.shadows.bind, body=len(self.bodies))],
                 )
             body.models = self._model_lighting(
-                look.exposure, index, terrain, len(self.bodies), light_scale
+                look.exposure, index, terrain, len(self.bodies), light_scale, body_sun
             )
             body.shadow_map.bind(body.models.inputs)
             if body.clouds is not None:
@@ -658,6 +787,12 @@ class World:
                 )
             )
             built = self.fields[-1]
+            built.set_sun(
+                self.sun_geometry.direction_at(built.position),
+                self._sun_color,
+                ambient,
+                gain=float(self.sun_geometry.gain_at(built.position)),
+            )
             # The bodies' shadows across it (a planet's on its ring), and a
             # ring's own across the planet; the air it is seen through (a
             # ring from a planet's ground: its dark side under the day sky).
@@ -694,7 +829,6 @@ class World:
                 star_hpr=sky.star_hpr,
                 star_adaptation=sky.star_adaptation,
                 settings=self.settings.sky,
-                sun_angular_radius=sun.angular_radius,
             )
             self.shadows.bind(self.sky.node)
             if getattr(app, "win", None) is not None:
@@ -704,6 +838,10 @@ class World:
                 )
                 self._bind_god_rays()
             self.sky.set_sun(self._sun)
+        #: The sun drawn over the sky (None without a sky or a sun)
+        self.sun_disc: SunImpostor | None = None
+        if self.sky is not None and has_sun:
+            self.sun_disc = SunImpostor(self.sky, sun.surface, self.settings.sun)
 
         self.light_scale = float(light_scale)
         #: The game's models lit where they are (:meth:`track_light`)
@@ -712,7 +850,9 @@ class World:
         #: (:meth:`track_translucent`)
         self.cover = CloudCover()
         #: The model shader's inputs in open space (no body)
-        self.space_models = self._model_lighting(0.9, None, None, None, light_scale)
+        self.space_models = self._model_lighting(
+            SPACE_MODEL_EXPOSURE, None, None, None, light_scale, self._sun
+        )
         # The sky reflected in the models (ModelSettings' PBR_SKY): the
         # sky's own table, baked inside an air
         if self.sky is not None and self.sky.view is not None:
@@ -732,6 +872,8 @@ class World:
         self.camera_world = np.asarray(
             bodies[0].position if bodies else (0.0, 0.0, 0.0), dtype=np.float64
         )
+        self._sky_sun: tuple | None = None  # the sky's sun, last set
+        self._sun_at_camera(self.camera_world)
         if collision_mask is not None:
             try:
                 self.enable_collision(collision_mask)
@@ -746,6 +888,7 @@ class World:
         terrain: Terrain | None,
         body: int | None,
         light_scale: float,
+        sun_direction: np.ndarray,
     ) -> ModelLighting:
         """The model shader's inputs near a body (or none), with the air
         and the eclipses; its maps and clouds are bound by the caller."""
@@ -756,10 +899,10 @@ class World:
         self.shadows.bind(lighting.inputs, body)
         if self.casters is not None:
             self.casters.bind(lighting.inputs)
-        lighting.set_sun(self._sun, self._sun_color)
+        lighting.set_sun(sun_direction, self._sun_color)
         return lighting
 
-    def _make_clouds(self, look: BodyLook, atmosphere: int) -> PlanetClouds:
+    def _make_clouds(self, look: BodyLook, atmosphere: int, body: Body) -> PlanetClouds:
         cl = look.clouds
         clouds = PlanetClouds(
             self.app.render,
@@ -782,7 +925,7 @@ class World:
             exposure=cl.exposure,
             genera=cl.genera,
         )
-        clouds.set_sun(self._sun)
+        clouds.set_sun(body.sun_direction, sun_color=(body.sun_gain,) * 3)
         return clouds
 
     @staticmethod
@@ -810,8 +953,28 @@ class World:
 
     @property
     def sun(self) -> np.ndarray:
-        """Toward the sun, world frame (unit)."""
-        return self._sun.copy()
+        """Toward the sun from the camera (as of the last :meth:`update`),
+        world frame (unit)."""
+        return self._sun_toward(self.camera_world)
+
+    def _sun_toward(self, points: ArrayLike) -> np.ndarray:
+        """:returns: toward the sun from points ((n, 3) or (3,)): the one
+        direction of a sun at infinity, a sphere's centre from each"""
+        points = np.asarray(points, dtype=np.float64)
+        if not self.sun_geometry.positioned:
+            return np.broadcast_to(self._sun, points.shape).copy()
+        return self.sun_geometry.direction_at(points)
+
+    def _sun_gain(self, points: np.ndarray) -> np.ndarray:
+        """:returns: (n,) the sun's brightness at points against the
+        reference distance (1 at infinity)"""
+        if not self.sun_geometry.positioned:
+            return np.ones(len(points))
+        return self.sun_geometry.gain_at(points)
+
+    def _body_sun(self, body: Body) -> np.ndarray:
+        """:returns: toward the sun from *body* (its parts' sun)"""
+        return body.sun_direction if self.sun_geometry.positioned else self._sun
 
     @property
     def loading(self) -> bool:
@@ -977,7 +1140,7 @@ class World:
         if not self.bodies:
             shape = (len(points), 3)
             return (
-                np.broadcast_to(self._sun_color, shape).copy(),
+                self._sun_color * self._sun_gain(points)[:, None],
                 np.broadcast_to(self._space_ambient, shape).copy(),
             )
         shaded = np.broadcast_to(np.asarray(local, dtype=bool), (len(points),))
@@ -1045,13 +1208,18 @@ class World:
         """The light at points of body *index* before the shadows: its air's
         (or, airless, its own shadow's), (direct, ambient)."""
         body = self.bodies[index]
-        ambient = np.asarray(body.look.ambient, dtype=np.float64)
+        # The sun's brightness at each point, its direction the body's.
+        sun = self._body_sun(body)
+        sun_color, ambient = self._sun_color, np.asarray(body.look.ambient, float)
+        if self.sun_geometry.positioned:
+            gain = self._sun_gain(points)[:, None]
+            sun_color, ambient = sun_color * gain, ambient * gain
         if body.atmosphere is not None:
             return self.atmospheres.light_at(
-                body.atmosphere, points, self._sun, self._sun_color, ambient
+                body.atmosphere, points, sun, sun_color, ambient
             )
-        hidden = in_shadow(points - body.position, self._sun, body.radius)
-        direct = np.where(np.asarray(hidden)[..., None], 0.0, self._sun_color)
+        hidden = in_shadow(points - body.position, sun, body.radius)
+        direct = np.where(np.asarray(hidden)[..., None], 0.0, sun_color)
         return direct, ambient
 
     def _sun_visibility_first(
@@ -1060,13 +1228,15 @@ class World:
         """The sun's visibility at points of body *index*, first part: (the
         eclipses, the clouds' shadow where *local*), (n,) each; the shade is
         completed in place by :meth:`_sun_visibility_rest`."""
-        eclipse = self.shadows.eclipse(points, self._sun, index)
-        shade = np.ones(len(points))
         body = self.bodies[index]
+        eclipse = self.shadows.eclipse(points, self._body_sun(body), index)
+        shade = np.ones(len(points))
         shaded = np.broadcast_to(np.asarray(local, dtype=bool), (len(points),))
         steps = self.shadows.settings.cloud_shadow_steps
         if body.clouds is not None and steps > 0 and shaded.any():
-            shade[shaded] = body.clouds.sun_visibility(points[shaded], self._sun, steps)
+            shade[shaded] = body.clouds.sun_visibility(
+                points[shaded], self._body_sun(body), steps
+            )
         return eclipse, shade
 
     def _sun_visibility_rest(
@@ -1077,12 +1247,12 @@ class World:
         shaded = np.broadcast_to(np.asarray(local, dtype=bool), (len(points),))
         if not shaded.any():
             return
-        shade[shaded] *= self.shadows.ring_visibility(points[shaded], self._sun)
         body = self.bodies[index]
+        sun = self._body_sun(body)
+        shade[shaded] *= self.shadows.ring_visibility(points[shaded], sun)
         if body.shadow_map is not None:
-            shade[shaded] *= body.shadow_map.visibility(
-                points[shaded], self.shadows.sun_angular_radius
-            )
+            radius = float(self.shadows.sun_angular_radius_at(body.position))
+            shade[shaded] *= body.shadow_map.visibility(points[shaded], radius)
 
     # ── objects ─────────────────────────────────────────────────────────────
 
@@ -1137,27 +1307,164 @@ class World:
 
     # ── changes ─────────────────────────────────────────────────────────────
 
-    def set_sun(self, direction: ArrayLike) -> None:
+    def set_sun(self, direction: ArrayLike, about: str | None = None) -> None:
         """Move the sun (toward it, world frame, any length): every part
-        follows at once, the lights at the next :meth:`update`."""
-        self._sun = self._unit(direction)
+        follows at once, the lights at the next :meth:`update`.
+
+        A sun with a position is moved along *direction* from a body,
+        keeping its distance (and its brightness: the reference distance is
+        kept): the body named *about*, else the one nearest the camera (the
+        camera in open space). There it is seen in *direction*.
+        """
+        direction = self._unit(direction)
+        geometry = self.sun_geometry
+        look = geometry.look
+        if not geometry.positioned:
+            look = replace(look, direction=tuple(direction))
+            self._set_sun_geometry(SunGeometry(look), direction)
+            return
+        if about is not None:
+            anchor = self.body(about).position
+        elif self.bodies:
+            anchor = self.nearest(self.camera_world).position
+        else:
+            anchor = self.camera_world
+        distance = float(geometry.distance_at(anchor))
+        self.set_sun_position(np.asarray(anchor) + direction * distance)
+
+    def set_sun_position(self, position: ArrayLike) -> None:
+        """Move a sun with a position (its centre, world frame, metres),
+        keeping its reference distance: every part follows at once.
+
+        :raises ValueError: for a sun at infinity (it has no position)
+        """
+        geometry = self.sun_geometry
+        if not geometry.positioned:
+            raise ValueError("a sun at infinity has no position (set_sun)")
+        look = replace(
+            geometry.look,
+            position=tuple(float(x) for x in position),
+            reference_distance=geometry.reference_distance_m,
+        )
+        geometry = SunGeometry(look)
+        anchor = self.bodies[0].position if self.bodies else np.zeros(3)
+        self._set_sun_geometry(geometry, geometry.direction_at(anchor))
+
+    def _set_sun_geometry(self, geometry: SunGeometry, anchor_sun: np.ndarray) -> None:
+        """Give every part the sun *geometry*: each body its own direction
+        and gain, the fields theirs, the sky and the shadows the camera's.
+
+        :param anchor_sun: toward the sun from the first body (the shadows'
+            direction for a sun at infinity)"""
+        self.sun_geometry = geometry
+        self._sun = self._unit(anchor_sun)
+        self.shadows.set_sun_geometry(geometry)
         self.shadows.set_sun(self._sun)
-        if self.sky is not None:
-            self.sky.set_sun(self._sun)
         for body in self.bodies:
+            body.sun_direction = geometry.direction_at(body.position)
+            body.sun_gain = float(geometry.gain_at(body.position))
+            if body.atmosphere is not None:
+                self.atmospheres.set_sun_gain(body.atmosphere, body.sun_gain)
             body.terrain.set_sun(
-                tuple(self._sun), tuple(self._sun_color), body.look.ambient
+                tuple(body.sun_direction),
+                tuple(self._sun_color * body.sun_gain),
+                tuple(np.asarray(body.look.ambient) * body.sun_gain),
             )
             if body.clouds is not None:
-                body.clouds.set_sun(self._sun)
+                body.clouds.set_sun(body.sun_direction, sun_color=(body.sun_gain,) * 3)
             if body.shadow_map is not None:
-                body.shadow_map.set_sun(self._sun)  # baked again, in the pool
+                # baked again, in the pool
+                body.shadow_map.set_sun(body.sun_direction)
             if body.models is not None:
-                body.models.set_sun(self._sun, self._sun_color)
+                body.models.set_sun(body.sun_direction, self._sun_color)
         self.space_models.set_sun(self._sun, self._sun_color)
         for look, built in zip(self._field_looks, self.fields):
             ambient = self._space_ambient if look.ambient is None else look.ambient
-            built.set_sun(self._sun, self._sun_color, ambient)
+            built.set_sun(
+                geometry.direction_at(built.position),
+                self._sun_color,
+                ambient,
+                gain=float(geometry.gain_at(built.position)),
+            )
+        self._sky_sun = None
+        self._sun_at_camera(self.camera_world)
+
+    @property
+    def exposure(self) -> float:
+        """The auto-exposure's factor now (:class:`ExposureLook`): 1 at the
+        reference distance, for a sun at infinity, or without one."""
+        return 1.0 if self._exposure is None else self._exposure[0]
+
+    def _expose(self, camera: np.ndarray) -> None:
+        """Ease the exposure factor toward what the sun's gain at the camera
+        asks for, and give it to every part when it changes."""
+        look = self.exposure_look
+        if look is None or not self.sun_geometry.positioned:
+            return
+        target = look.factor(float(self.sun_geometry.gain_at(camera)))
+        if abs(math.log(target)) < EXPOSURE_STEP:
+            target = 1.0  # the looks' own, near the reference distance
+        now = float(self._clock())
+        factor = target
+        if self._exposure is not None and look.adaptation_s > 0.0:
+            before, then = self._exposure
+            ease = 1.0 - math.exp(-max(now - then, 0.0) / look.adaptation_s)
+            factor = before * (target / before) ** ease  # in log space
+            if abs(factor / target - 1.0) < 1e-4:
+                factor = target
+        self._exposure = (factor, now)
+        applied = self._exposure_applied
+        if abs(math.log(factor / applied)) >= EXPOSURE_STEP or (
+            factor == target != applied
+        ):
+            self._exposure_applied = factor
+            self._apply_exposure(factor)
+
+    def _apply_exposure(self, factor: float) -> None:
+        """Every part's exposure: its look's times *factor*."""
+        if self.sky is not None and self._sky_exposure is not None:
+            self.sky.set_exposure(self._sky_exposure * factor)
+        for body in self.bodies:
+            exposure = body.look.exposure * factor
+            body.terrain.set_exposure(exposure)
+            if body.ocean is not None:
+                body.ocean.set_exposure(exposure)
+            if body.models is not None:
+                body.models.set_exposure(exposure)
+            if body.clouds is not None:
+                body.clouds.set_exposure(body.look.clouds.exposure * factor)
+        self.space_models.set_exposure(SPACE_MODEL_EXPOSURE * factor)
+        for look, built in zip(self._field_looks, self.fields):
+            built.set_exposure(look.exposure * factor)
+
+    def _place_sun_disc(self, camera: np.ndarray, pixel_angle: float | None) -> None:
+        """The sun impostor as the camera sees it this frame."""
+        geometry = self.sun_geometry
+        if geometry.positioned:
+            radius = float(geometry.look.radius)
+            distance = float(geometry.distance_at(camera)) / radius
+            toward = geometry.direction_at(camera)
+        else:
+            radius = None
+            distance = 1.0 / math.sin(float(geometry.look.angular_radius))
+            toward = self._sun
+        self.sun_disc.update(toward, distance, radius, pixel_angle)
+
+    def _sun_at_camera(self, camera: np.ndarray) -> None:
+        """The sky's sun (its disc, its air's bakes) as the camera sees it:
+        set again only when it changes (never, for a sun at infinity)."""
+        if self.sky is None:
+            return
+        geometry = self.sun_geometry
+        if geometry.positioned:
+            direction = geometry.direction_at(camera)
+            radius = float(geometry.angular_radius_at(camera))
+        else:
+            direction, radius = self._sun, float(geometry.look.angular_radius)
+        key = (tuple(direction), radius)
+        if key != self._sky_sun:
+            self._sky_sun = key
+            self.sky.set_sun(direction)
 
     def set_settings(self, settings: WorldSettings) -> None:
         """Change what every part costs (see :meth:`WorldSettings.apply`)."""
@@ -1165,6 +1472,8 @@ class World:
         parts: list = [self.atmospheres, self.shadows, self.frame_cap]
         if self.sky is not None:
             parts.append(self.sky)
+        if self.sun_disc is not None:
+            parts.append(self.sun_disc)
         for body in self.bodies:
             parts += body.parts()
         parts += self.fields
@@ -1340,11 +1649,15 @@ class World:
             asteroids.update(camera, camera_render, cameras=cameras)
         self.atmospheres.update(camera)
         self.shadows.update(camera)
+        self._sun_at_camera(camera)
+        self._expose(camera)
         if self.sky is not None:
             if far is None:
                 far = self.far_distance(origin_world)
             self.sky.update(tuple(camera_render), far)
         pixel_angle = self._pixel_angle()
+        if self.sun_disc is not None:
+            self._place_sun_disc(camera, pixel_angle)
         for body in self.bodies:
             if pixel_angle is not None and body.terrain.trees is not None:
                 body.terrain.trees.set_pixel_angle(pixel_angle)
@@ -1354,9 +1667,9 @@ class World:
                 body.clouds.update(camera, camera_render)
                 if body.cloud_maps is not None:
                     steps = self.shadows.settings.cloud_shadow_steps
-                    body.cloud_maps.update(camera, self._sun, steps)
+                    body.cloud_maps.update(camera, self._body_sun(body), steps)
                 if body.cloud_light is not None:
-                    body.cloud_light.update(camera, self._sun)
+                    body.cloud_light.update(camera, self._body_sun(body))
         self._order_clouds_and_haze(camera)
         if self.cover.nodes:
             self.cover.update(self._cover_inputs(camera))
@@ -1376,7 +1689,10 @@ class World:
         self._shade_models(camera_render, tracked)
         if self.casters is not None:
             self.casters.update(
-                self.tracked.casting, self._sun, camera_render, pixel_angle
+                self.tracked.casting,
+                self._sun_toward(camera),
+                camera_render,
+                pixel_angle,
             )
 
     def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
@@ -1407,7 +1723,9 @@ class World:
         frame) finished every ``light_period`` frames, its stages spread
         over the frames before (one a frame at 3), so no frame takes it
         whole. At once when the sun or the tracked nodes changed."""
-        key = (tuple(self._sun), tuple(node.get_key() for node in self.tracked.nodes))
+        look = self.sun_geometry.look
+        sun = look.position if self.sun_geometry.positioned else tuple(self._sun)
+        key = (sun, tuple(node.get_key() for node in self.tracked.nodes))
         if key != self._light_key:
             self._light_key = key
             self._light_job = None
@@ -1474,12 +1792,15 @@ class World:
         scale = self.light_scale
         if self.sun_light is not None:
             self.sun_light.node().set_color((*(direct[0] * scale), 1.0))
-            self.sun_light.node().set_direction(Vec3(*(-self._sun)))
+            toward = self._sun_toward(camera)
+            self.sun_light.node().set_direction(Vec3(*(-toward)))
             self.ambient_light.node().set_color((*(ambient[0] * scale), 1.0))
         count = len(tracked)
         if count:
             self.tracked.apply(
-                direct[1 : 1 + count] * scale, ambient[1 : 1 + count] * scale, self._sun
+                direct[1 : 1 + count] * scale,
+                ambient[1 : 1 + count] * scale,
+                self._sun_toward(tracked),
             )
         for i, (body, up) in enumerate(zip(seas, ups), start=1 + count):
             self._light_ocean(body, up, direct[i], ambient[i])
@@ -1523,7 +1844,7 @@ class World:
         daylight its colour was tuned in (dark at night): the sun's share
         apart, which the clouds' shadow dims per pixel."""
         sea = body.position + up * body.radius
-        sun_light = direct * max(float(self._sun @ up), 0.0)
+        sun_light = direct * max(float(self._body_sun(body) @ up), 0.0)
         light = sun_light + ambient
         if body.ocean_reference is None:
             elevation = math.radians(body.look.ocean.tuned_elevation)
@@ -1532,7 +1853,7 @@ class World:
                 east = np.array([1.0, 0.0, 0.0])
             east /= np.linalg.norm(east)
             tuned = math.sin(elevation) * up + math.cos(elevation) * east
-            sun = self._sun_color
+            sun = self._sun_color  # at the reference distance
             if body.atmosphere is not None:
                 sun = sun * self.atmospheres.transmittance_to_sun(
                     body.atmosphere, sea, tuned
@@ -1562,6 +1883,9 @@ class World:
                 render.clear_light(light)
                 light.remove_node()
         self.sun_light = self.ambient_light = None
+        if self.sun_disc is not None:
+            self.sun_disc.remove()
+            self.sun_disc = None
         if self.sky is not None:
             self.sky.remove()
             self.sky = None

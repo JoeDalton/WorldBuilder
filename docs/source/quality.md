@@ -162,6 +162,16 @@ labels and ranges below are what the schema gives.
 | `star_fraction` | Stars | live | 0.05 to 1 x | 0.4 | 0.7 | 1 | 1 |
 | `glow_size` (advanced) | Milky Way detail | rebuild | 64, 128, 256, 512 | 128 | 256 | 256 | 512 |
 
+### `sun`: Sun (`SunSettings`)
+
+A choice, the same at every level (kept): the sun's glare costs a few
+operations a sky pixel (the sky draws it), the impostor's cap the sky again
+over the disc and a few pixels.
+
+| Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
+|---|---|---|---|---|---|---|---|
+| `glare` | Sun glare | live | on / off | on | on | on | on |
+
 ### `clouds`: Clouds (`CloudSettings`)
 
 The low clouds are raymarched at every preset: `march_steps` is its most

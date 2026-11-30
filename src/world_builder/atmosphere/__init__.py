@@ -195,6 +195,9 @@ class Atmospheres:
         :param settings: what the air costs; None = the HIGH preset
         """
         self._bodies: list[list] = []  # [radius, params, position]
+        #: Per atmosphere, its sun's brightness gain (World: the sun's
+        #: distance, SunGeometry.gain_at its centre): sun_intensity's factor
+        self._sun_gains: list[float] = []
         self._count = PTA_int.empty_array(1)
         self._steps = PTA_int.empty_array(1)
         self._vertex_steps = PTA_int.empty_array(1)
@@ -261,6 +264,7 @@ class Atmospheres:
         if len(self._bodies) >= MAX_ATMOSPHERES:
             raise ValueError(f"at most {MAX_ATMOSPHERES} atmospheres")
         self._bodies.append([float(radius), params, np.asarray(position, float)])
+        self._sun_gains.append(1.0)
         index = len(self._bodies) - 1
         p = params
         self._arrays["uAtmoShape"][index] = LVecBase4f(
@@ -279,6 +283,13 @@ class Atmospheres:
     def set_position(self, index: int, position: ArrayLike) -> None:
         """Move a planet (orbits): its centre in the world frame, float64."""
         self._bodies[index][2] = np.asarray(position, float)
+
+    def set_sun_gain(self, index: int, gain: float) -> None:
+        """Scale atmosphere *index*'s scattered sunlight (its
+        ``sun_intensity``) by *gain*: the sun's brightness there against the
+        reference distance's (:class:`world_builder.sun.SunGeometry`). The
+        shaders see it at the next :meth:`update`."""
+        self._sun_gains[index] = float(gain)
 
     def params(self, index: int) -> AtmosphereParams:
         """:returns: the air of atmosphere *index*"""
@@ -308,6 +319,7 @@ class Atmospheres:
         """
         camera = np.asarray(camera_world, dtype=np.float64)
         for index, (radius, params, position) in enumerate(self._bodies):
+            gain = self._sun_gains[index]
             offset = camera - position
             rho2 = float(offset @ offset)
             top = radius + params.height
@@ -315,7 +327,7 @@ class Atmospheres:
             self._arrays["uAtmoMie"][index] = LVecBase4f(
                 params.mie_extinction,
                 params.mie_g,
-                params.sun_intensity,
+                params.sun_intensity * gain,
                 rho2 - radius * radius,
             )
         if self.aerial is not None:

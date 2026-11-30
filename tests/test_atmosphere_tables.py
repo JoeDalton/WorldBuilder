@@ -204,10 +204,11 @@ def window(showbase):
     return showbase
 
 
-def _evaluate(window, tmp_path, atmospheres, expression, inputs, prelude=""):
+def _evaluate(window, tmp_path, atmospheres, expression, inputs, prelude="", bind=None):
     """*expression* (a vec3 GLSL expression of ``vec4 q``, an input) for each
     of *inputs* ((n, 4), n <= 256), drawn in a float target, read back.
-    *prelude*: GLSL put before ``main`` (helpers, uniforms)."""
+    *prelude*: GLSL put before ``main`` (helpers, uniforms); *bind*: gives the
+    card more inputs (``Shadows.bind``)."""
     import zlib
 
     n = len(inputs)
@@ -245,6 +246,8 @@ void main() { gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex; }
 
     shadow_defaults(card)
     atmospheres.bind(card)
+    if bind is not None:
+        bind(card)
     values = PTA_LVecBase4f.empty_array(n)
     for i, row in enumerate(inputs):
         values[i] = LVecBase4f(*(float(x) for x in row))

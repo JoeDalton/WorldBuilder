@@ -7,6 +7,8 @@
 // it. Positions are relative to the camera, render frame (its axes are the
 // world's), metres.
 
+#pragma include "../../shaders/sun.glsl"
+
 #define MAX_SHADOW_BODIES 8
 
 // Spherical bodies: xyz their centre minus the camera (float64 on the CPU),
@@ -16,8 +18,8 @@ uniform int   uShadowCount;
 // Per body, a bit per body whose penumbra can reach what it holds (its air,
 // its ground): set on the CPU for the current sun, mostly none.
 uniform int   uShadowCasters[MAX_SHADOW_BODIES];
-// The sun's angular radius, radians (the sky's disc is as wide).
-uniform float uSunAngularRadius;
+// The sun (sun.glsl): uSunAngularRadius is its disc's at the camera (the
+// mountains' penumbrae); sunAngularRadiusAt(rel) at a point.
 // The receiver's own body, which never eclipses it (-1: none).
 uniform int   uShadowSelf;
 // The mountains' shadow (world_builder.terrain.shadow_map.ShadowMap): by
@@ -110,7 +112,8 @@ float eclipseVisibility(vec3 rel, vec3 L, int self) {
         return 1.0;
     }
     float visible = 1.0;
-    float sunTan = tan(uSunAngularRadius);
+    float sunR = sunAngularRadiusAt(rel);
+    float sunTan = tan(sunR);
     for (int k = 0; k < uShadowCount; ++k) {
         if ((casters & (1 << k)) == 0) {
             continue;
@@ -132,7 +135,7 @@ float eclipseVisibility(vec3 rel, vec3 L, int self) {
             continue;
         }
         float occR = asin(min(R * inversesqrt(d2), 1.0));
-        visible *= 1.0 - discCoverage(uSunAngularRadius, occR, atan(across, along));
+        visible *= 1.0 - discCoverage(sunR, occR, atan(across, along));
     }
     return visible;
 }
@@ -153,7 +156,7 @@ float ownShadow(vec3 rel, vec3 L, int self) {
     float dip = atan(sqrt(max((d - R) * (d + R), 0.0)), R);
     // How deep the limb cuts into the sun's disc, in its radii: the
     // covered segment's share.
-    float x = clamp(-(elevation + dip) / uSunAngularRadius, -1.0, 1.0);
+    float x = clamp(-(elevation + dip) / sunAngularRadiusAt(rel), -1.0, 1.0);
     return 0.5 - (x * sqrt(1.0 - x * x) + asin(x)) / SHADOW_PI;
 }
 

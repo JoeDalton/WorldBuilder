@@ -403,6 +403,12 @@ class PlanetClouds:
         )
         self.volume.set_sun(direction, sun_color=sun_color, sky_color=sky_color)
 
+    def set_exposure(self, exposure: float) -> None:
+        """The clouds' pre-tonemap exposure (:class:`ExposureLook`'s factor
+        times the look's own), kept for a new volume."""
+        self._volume_args["exposure"] = float(exposure)
+        self.volume.set_exposure(exposure)
+
     def set_sky_light(self, strength: float) -> None:
         """The sky's (ambient) light on the clouds, as ``sky_strength``."""
         self._sky_light = strength

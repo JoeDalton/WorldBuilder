@@ -1,0 +1,226 @@
+"""The sun's geometry (``world_builder.sun``): a sphere with a position and a
+radius, or today's sun at infinity, and what every point sees of it."""
+
+import math
+
+import numpy as np
+import pytest
+
+from world_builder.shadows import SUN_ANGULAR_RADIUS
+from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
+from world_builder.world import SunLook
+
+R = SOLAR_RADIUS_M
+D_REF = R / math.sin(SUN_ANGULAR_RADIUS)
+
+
+def positioned(**kwargs) -> SunLook:
+    look = {
+        "direction": None,
+        "angular_radius": None,
+        "position": (D_REF, 0.0, 0.0),
+        "radius": R,
+    }
+    return SunLook(**(look | kwargs))
+
+
+# ── the look ─────────────────────────────────────────────────────────────────
+
+
+def test_the_default_sun_is_at_infinity():
+    look = SunLook()
+    assert look.position is None and look.radius is None
+    assert look.reference_distance is None and look.gain_points == ()
+
+
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        ({"direction": None}, "direction"),
+        ({"angular_radius": None}, "angular_radius"),
+        ({"radius": R}, "radius.*position"),
+        ({"reference_distance": 1.0}, "reference_distance.*position"),
+        ({"gain_points": ((1.0, 1.0),)}, "gain_points.*position"),
+        ({"position": (1.0, 0.0, 0.0), "radius": R}, "direction.*position"),
+    ],
+)
+def test_an_infinite_sun_has_a_direction_and_a_size_only(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        SunLook(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        ({"radius": None}, "radius"),
+        ({"radius": 0.0}, "radius"),
+        ({"reference_distance": -1.0}, "reference_distance"),
+        ({"gain_points": ((2.0, 1.0), (1.0, 1.0))}, "increasing"),
+        ({"gain_points": ((1.0, 0.0),)}, "positive"),
+        ({"gain_points": ((0.0, 1.0),)}, "positive"),
+    ],
+)
+def test_a_positioned_sun_is_checked(kwargs, message):
+    with pytest.raises(ValueError, match=message):
+        positioned(**kwargs)
+
+
+# ── the infinite sun: today's ───────────────────────────────────────────────
+
+
+def test_an_infinite_sun_is_the_same_everywhere():
+    look = SunLook(direction=(0.0, 3.0, 4.0), color=(2.0, 1.0, 0.5))
+    sun = SunGeometry(look)
+    points = np.array([[0.0, 0.0, 0.0], [1e9, -3e7, 5.0], [-1e11, 0.0, 2e10]])
+    assert not sun.positioned
+    np.testing.assert_allclose(sun.direction_at(points), [[0.0, 0.6, 0.8]] * 3)
+    np.testing.assert_allclose(sun.angular_radius_at(points), SUN_ANGULAR_RADIUS)
+    np.testing.assert_allclose(sun.gain_at(points), 1.0)
+    np.testing.assert_allclose(sun.colour_at(points), [[2.0, 1.0, 0.5]] * 3)
+
+
+def test_one_point_gives_one_value():
+    sun = SunGeometry(SunLook(direction=(0.0, 0.0, 2.0)))
+    np.testing.assert_allclose(sun.direction_at((5.0, 6.0, 7.0)), [0.0, 0.0, 1.0])
+    assert np.shape(sun.angular_radius_at((5.0, 6.0, 7.0))) == ()
+    assert np.shape(sun.colour_at((5.0, 6.0, 7.0))) == (3,)
+
+
+# ── the sun with a position ─────────────────────────────────────────────────
+
+
+def test_the_direction_points_at_the_sun_centre():
+    sun = SunGeometry(positioned(), anchor=(0.0, 0.0, 0.0))
+    points = np.array([[0.0, 0.0, 0.0], [D_REF, D_REF, 0.0], [2 * D_REF, 0.0, 0.0]])
+    expected = [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [-1.0, 0.0, 0.0]]
+    np.testing.assert_allclose(sun.direction_at(points), expected, atol=1e-12)
+
+
+def test_the_disc_shrinks_with_distance():
+    sun = SunGeometry(positioned(), anchor=(0.0, 0.0, 0.0))
+    d = np.array([D_REF, 10 * R, 3 * R, 1.2 * R])
+    points = np.stack([D_REF - d, np.zeros(4), np.zeros(4)], axis=1)
+    np.testing.assert_allclose(sun.angular_radius_at(points), np.arcsin(R / d))
+    assert sun.angular_radius_at((0.0, 0.0, 0.0)) == pytest.approx(SUN_ANGULAR_RADIUS)
+
+
+def test_inside_the_sun_the_disc_fills_half_the_sky():
+    sun = SunGeometry(positioned(), anchor=(0.0, 0.0, 0.0))
+    assert sun.angular_radius_at((D_REF - 0.5 * R, 0.0, 0.0)) == pytest.approx(
+        math.pi / 2
+    )
+    # at the centre the direction is any unit vector, not a NaN
+    assert np.isfinite(sun.direction_at((D_REF, 0.0, 0.0))).all()
+
+
+def test_the_light_falls_as_the_inverse_square_of_distance():
+    sun = SunGeometry(positioned(color=(2.0, 1.0, 0.5)), anchor=(0.0, 0.0, 0.0))
+    assert sun.reference_distance_m == pytest.approx(D_REF)
+    assert sun.gain_at((0.0, 0.0, 0.0)) == pytest.approx(1.0)
+    half = (D_REF / 2, 0.0, 0.0)
+    assert sun.gain_at(half) == pytest.approx(4.0)
+    np.testing.assert_allclose(sun.colour_at(half), [8.0, 4.0, 2.0])
+    assert sun.gain_at((-D_REF, 0.0, 0.0)) == pytest.approx(0.25)
+
+
+def test_the_reference_distance_is_given_or_the_anchor_s():
+    given = SunGeometry(positioned(reference_distance=3 * R))
+    assert given.reference_distance_m == 3 * R
+    assert given.gain_at((D_REF - 3 * R, 0.0, 0.0)) == pytest.approx(1.0)
+    anchored = SunGeometry(positioned(), anchor=(D_REF - 5 * R, 0.0, 0.0))
+    assert anchored.reference_distance_m == pytest.approx(5 * R)
+    with pytest.raises(ValueError, match="reference_distance"):
+        SunGeometry(positioned())
+
+
+def test_the_artist_curve_is_log_log_and_clamped():
+    points = ((2.0, 0.5), (8.0, 2.0))  # (distance in sun radii, factor)
+    sun = SunGeometry(positioned(gain_points=points, reference_distance=4 * R))
+
+    def artist(d_radii: float) -> float:
+        at = (D_REF - d_radii * R, 0.0, 0.0)
+        return float(sun.gain_at(at)) / (4.0 / d_radii) ** 2
+
+    assert artist(2.0) == pytest.approx(0.5)
+    assert artist(8.0) == pytest.approx(2.0)
+    assert artist(4.0) == pytest.approx(1.0)  # half way in log: sqrt(0.5 * 2)
+    assert artist(1.1) == pytest.approx(0.5)  # clamped at both ends
+    assert artist(100.0) == pytest.approx(2.0)
+
+
+def test_the_gain_table_holds_the_artist_curve():
+    points = ((2.0, 0.5), (8.0, 2.0), (50.0, 1.5))
+    sun = SunGeometry(positioned(gain_points=points, reference_distance=4 * R))
+    lut = sun.gain_lut(64)
+    assert lut.values.shape == (64,) and lut.values.dtype == np.float32
+    assert (lut.log_lo, lut.log_hi) == pytest.approx((math.log(2.0), math.log(50.0)))
+    # texel i at log distance lo + i / 63 * (hi - lo), the shader multiplies
+    # by (d_ref / d)^2
+    for i in (0, 21, 63):
+        d_radii = math.exp(lut.log_lo + i / 63 * (lut.log_hi - lut.log_lo))
+        at = (D_REF - d_radii * R, 0.0, 0.0)
+        expected = float(sun.gain_at(at)) * (d_radii / 4.0) ** 2
+        assert lut.values[i] == pytest.approx(expected, rel=1e-6)
+
+
+def test_no_artist_curve_is_a_table_of_ones():
+    for look in (SunLook(), positioned(reference_distance=R * 4)):
+        lut = SunGeometry(look).gain_lut()
+        np.testing.assert_array_equal(lut.values, 1.0)
+        assert lut.log_hi > lut.log_lo
+
+
+# ── the parts that take it ──────────────────────────────────────────────────
+
+
+def test_the_shadows_give_the_shaders_the_sun_from_the_camera():
+    from world_builder.shadows import Shadows
+
+    shadows = Shadows()
+    shadows.set_sun((0.0, 0.0, 1.0))
+    shadows.update(np.zeros(3))
+    assert tuple(shadows._sun_input[0]) == (0.0, 0.0, 1.0, 0.0)  # at infinity
+    sun = SunGeometry(positioned(), anchor=(0.0, 0.0, 0.0))
+    shadows.set_sun_geometry(sun)
+    camera = np.array([D_REF - 10 * R, 0.0, 0.0])
+    shadows.update(camera)
+    np.testing.assert_allclose(tuple(shadows._sun_input[0]), (10 * R, 0, 0, 1), 1e-6)
+    assert shadows.sun_angular_radius == pytest.approx(math.asin(0.1))
+    points = np.array([[0.0, 0.0, 0.0], [D_REF - 2 * R, 0.0, 0.0]])
+    np.testing.assert_allclose(
+        shadows.sun_angular_radius_at(points), sun.angular_radius_at(points)
+    )
+    shadows.set_sun_geometry(None)  # back to infinity
+    assert shadows._sun_input[0][3] == 0.0
+
+
+def test_a_near_sun_widens_an_eclipse_s_penumbra():
+    """The same moon, the same separation: seen 3 sun radii from a near sun
+    the disc is wider, so the moon covers less of it."""
+    from world_builder.shadows import Shadows
+
+    def coverage(sun_position):
+        shadows = Shadows()
+        shadows.add(1e6, (0.0, 0.0, 1e8))  # a moon 100,000 km up
+        look = positioned(position=sun_position)
+        shadows.set_sun_geometry(SunGeometry(look, anchor=(0.0, 0.0, 0.0)))
+        sun = np.asarray(sun_position) / np.linalg.norm(sun_position)
+        return 1.0 - float(shadows.eclipse(np.zeros((1, 3)), sun)[0])
+
+    far, near = coverage((0.0, 0.0, D_REF)), coverage((0.0, 0.0, 3 * R))
+    # a 0.57 degree moon on a 0.55 degree sun: total; on a 19.5 degree one,
+    # its area's share
+    assert far == pytest.approx(1.0)
+    assert near == pytest.approx((0.01 / math.asin(1 / 3)) ** 2, rel=0.01)
+
+
+def test_the_air_scatters_the_sun_by_its_gain():
+    from world_builder.atmosphere import AtmosphereParams, Atmospheres
+
+    air = Atmospheres()
+    index = air.add(6e5, AtmosphereParams())
+    air.update(np.array([0.0, 0.0, 7e5]))
+    assert air._arrays["uAtmoMie"][index][2] == pytest.approx(22.0)
+    air.set_sun_gain(index, 4.0)
+    air.update(np.array([0.0, 0.0, 7e5]))
+    assert air._arrays["uAtmoMie"][index][2] == pytest.approx(88.0)

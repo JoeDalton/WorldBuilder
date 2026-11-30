@@ -1,0 +1,294 @@
+"""
+The sun impostor: the sun drawn as a sphere, over the sky.
+
+A spherical cap of the sky sphere around the sun's direction, a few pixels
+wider than its disc, a child of the sky's node (it takes the sky's inputs:
+the air, the stars, the exposure), drawn just after the sky sphere and before
+the stars (``shaders/sun.vert``, ``shaders/sun.frag``). Under its cap it
+draws the sky again with the sun (``shaders/sun_surface.glsl``):
+
+- the disc as a sphere seen from the camera (``sun_surface.glsl``'s
+  ``sunDiscAlong``): a ray-sphere test in sun radii, antialiased by the
+  pixel's footprint at the sun, the cosine ``mu`` where the ray meets it;
+- limb darkening per channel, ``I = 1 - u (1 - mu) - v (1 - mu)^2``,
+  normalised so the disc gives the light of a uniform one;
+- the low sun's redder rim and glare (from the sky's former disc), and a
+  lens glare in space too, as the disc's solid angle: the sky draws the
+  glare over its own pixels (``sky.frag``, the same ``sunLightAlong``), so
+  it costs a few operations a sky pixel and the cap stays small;
+- the air in front, as the sky's (``sky_along.glsl``).
+
+The disc writes the depth of its hit on the sphere (a sun with a position),
+the rest of the cap the far plane's: a nearer planet hides the sun, a near
+sun hides a farther planet, and its stars. Its glare cannot bleed over what
+is in front (that needs an HDR pipeline, BACKLOG.md "Sun").
+
+:class:`World <world_builder.world.World>` builds it with the sky and sets it
+every frame (:meth:`SunImpostor.update`). The NumPy twins of the shaders'
+disc and limb are :func:`disc_along` and :func:`limb_darkening`.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar
+
+import numpy as np
+from numpy.typing import ArrayLike
+from panda3d.core import (
+    Geom,
+    GeomNode,
+    GeomTriangles,
+    GeomVertexData,
+    GeomVertexFormat,
+    GeomVertexWriter,
+    LVecBase3f,
+    LVecBase4f,
+    OmniBoundingVolume,
+    PTA_float,
+    PTA_LVecBase4f,
+    Shader,
+)
+
+from world_builder.quality import QualitySettings, knob
+
+if TYPE_CHECKING:
+    from world_builder.sky.sky import Sky
+
+SHADER_PATH = Path(__file__).parent / "shaders"
+#: The cap (the disc and a few pixels): rings from its centre out, segments
+#: round
+CAP_RINGS = 12
+CAP_SEGMENTS = 48
+#: The cap's angular radius is at least this many pixels past the disc
+# (a disc of a pixel or so)
+CAP_PIXELS = 8.0
+#: The cap's widest angular radius (a camera at the sun's surface sees it
+#: fill half the sky)
+CAP_MAX = 3.0
+#: Its draw order in the sky's bin: after the sphere (0), before the stars
+SUN_DRAW_ORDER = 1
+
+
+@dataclass(frozen=True)
+class SunSettings(QualitySettings):
+    """What the sun's look costs (:mod:`world_builder.quality`): a choice
+    only for now (the glare costs a few operations a sky pixel; the surface's
+    detail comes with SUN_PLAN.md part E).
+
+    :ivar glare: the lens glare round the disc. Live
+    """
+
+    glare: bool = knob(
+        True,
+        "Sun glare",
+        kept=True,
+        help="A glow round the sun, in space too, as wide as its disc. "
+        "It stops at what is in front of the sky.",
+    )
+
+    LABEL: ClassVar = "Sun"
+    PRESETS: ClassVar = {}  # a choice, the same at every level
+    LEVELLED: ClassVar = False
+
+
+@dataclass(frozen=True)
+class SunSurfaceLook:
+    """The sun's surface as the impostor draws it (world file
+    ``sun.surface``).
+
+    :ivar limb_u: limb darkening's linear term, per channel (r, g, b)
+    :ivar limb_v: its quadratic term: ``I = 1 - u (1 - mu) - v (1 - mu)^2``
+        (the limb redder with u larger in blue), normalised to a uniform
+        disc's light
+    :ivar glare: the lens glare's radiance at the disc's edge, as a share of
+        the disc's (its fall-off as the inverse square of the angle)
+    """
+
+    limb_u: tuple[float, float, float] = (0.45, 0.62, 0.78)
+    limb_v: tuple[float, float, float] = (0.15, 0.13, 0.08)
+    glare: float = 1e-4
+
+    def __post_init__(self) -> None:
+        mean = self.limb_mean()
+        if np.any(mean <= 0.0):
+            raise ValueError("limb_u, limb_v: the disc would give no light")
+        if self.glare < 0.0:
+            raise ValueError("glare: must not be negative")
+
+    def limb_mean(self) -> np.ndarray:
+        """:returns: (3,) the limb-darkened disc's mean intensity against its
+        centre's: 1 - u / 3 - v / 6 (the integral of I over the disc's area)"""
+        u, v = np.asarray(self.limb_u), np.asarray(self.limb_v)
+        return 1.0 - u / 3.0 - v / 6.0
+
+
+def disc_along(
+    dirs: ArrayLike, toward: ArrayLike, distance_radii: float, pixel_angle: float
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """``sun_surface.glsl``'s ``sunDiscAlong`` on the CPU.
+
+    :param dirs: (..., 3) view rays, unit
+    :param toward: toward the sun's centre, unit
+    :param distance_radii: the camera's distance to its centre, in its radii
+    :param pixel_angle: a pixel's angle, radians
+    :returns: (coverage, mu, impact), (...) each
+    """
+    dirs = np.asarray(dirs, dtype=np.float64)
+    toward = np.asarray(toward, dtype=np.float64)
+    if distance_radii <= 1.0:
+        shape = dirs.shape[:-1]
+        return np.ones(shape), np.ones(shape), np.zeros(shape)
+    along = dirs @ toward
+    h = distance_radii * np.linalg.norm(np.cross(dirs, toward), axis=-1)
+    footprint = max(distance_radii * pixel_angle, 1e-6)
+    coverage = np.where(along > 0.0, np.clip((1.0 - h) / footprint + 0.5, 0, 1), 0.0)
+    hit = np.minimum(h, 1.0)
+    return coverage, np.sqrt(np.maximum(1.0 - hit * hit, 0.0)), h
+
+
+def limb_darkening(mu: ArrayLike, u: ArrayLike, v: ArrayLike) -> np.ndarray:
+    """``sun_surface.glsl``'s ``limbDarkening``: (..., 3) per channel."""
+    x = 1.0 - np.asarray(mu, dtype=np.float64)[..., None]
+    return np.maximum(1.0 - np.asarray(u) * x - np.asarray(v) * x * x, 0.0)
+
+
+def cap_radius(angular_radius: float, pixel_angle: float) -> float:
+    """:returns: the cap's angular radius, radians: a few pixels past the
+    disc (its antialiased edge; the sky draws the glare beyond)"""
+    return min(angular_radius + CAP_PIXELS * pixel_angle, CAP_MAX)
+
+
+def _cap_mesh() -> GeomNode:
+    """The cap: vertices (share of its angular radius, azimuth), a fan of
+    rings from its centre."""
+    vdata = GeomVertexData("sun_cap", GeomVertexFormat.get_v3(), Geom.UH_static)
+    writer = GeomVertexWriter(vdata, "vertex")
+    writer.add_data3f(0.0, 0.0, 0.0)
+    for ring in range(1, CAP_RINGS + 1):
+        share = ring / CAP_RINGS
+        for segment in range(CAP_SEGMENTS):
+            writer.add_data3f(share, 2.0 * math.pi * segment / CAP_SEGMENTS, 0.0)
+    triangles = GeomTriangles(Geom.UH_static)
+
+    def index(ring: int, segment: int) -> int:
+        return 1 + (ring - 1) * CAP_SEGMENTS + segment % CAP_SEGMENTS
+
+    for segment in range(CAP_SEGMENTS):
+        triangles.add_vertices(0, index(1, segment), index(1, segment + 1))
+    for ring in range(1, CAP_RINGS):
+        for segment in range(CAP_SEGMENTS):
+            a, b = index(ring, segment), index(ring, segment + 1)
+            c, d = index(ring + 1, segment), index(ring + 1, segment + 1)
+            triangles.add_vertices(a, c, d)
+            triangles.add_vertices(a, d, b)
+    geom = Geom(vdata)
+    geom.add_primitive(triangles)
+    node = GeomNode("sun_impostor")
+    node.add_geom(geom)
+    node.set_bounds(OmniBoundingVolume())
+    node.set_final(True)
+    return node
+
+
+class SunImpostor:
+    """The sun drawn as a sphere over the sky (see the module).
+
+    :ivar node: the cap, a child of the sky's node
+    """
+
+    #: The settings it takes (``WorldSettings.apply``, ``settings_for``).
+    SETTINGS_TYPE: ClassVar = SunSettings
+
+    def __init__(
+        self,
+        sky: Sky,
+        surface: SunSurfaceLook | None = None,
+        settings: SunSettings | None = None,
+    ) -> None:
+        """
+        :param sky: the sky it is drawn over (its node's inputs, its bin)
+        :param surface: its look; None = the default
+        :param settings: what it costs; None = the HIGH preset
+        """
+        from world_builder.sky.sky import SKY_BIN
+
+        self._sky = sky
+        self.node = sky.node.attach_new_node(_cap_mesh())
+        self.node.set_shader(
+            Shader.load(
+                Shader.SL_GLSL,
+                vertex=SHADER_PATH / "sun.vert",
+                fragment=SHADER_PATH / "sun.frag",
+            )
+        )
+        self.node.set_bin(SKY_BIN, SUN_DRAW_ORDER)
+        # The disc's depth hides the stars behind it, and what is beyond it.
+        self.node.set_depth_write(True)
+        self._disc = PTA_LVecBase4f.empty_array(1)
+        self._disc[0] = LVecBase4f(0.0, 0.0, 1.0, 1e9)
+        self._floats = {
+            name: PTA_float.empty_array(1)
+            for name in ("uSunCap", "uSunModelRadius", "uSunPixelAngle")
+        }
+        # The sky's too: it draws the glare (sun_surface.glsl's sunLightAlong).
+        sky.node.set_shader_input("uSunDisc", self._disc)
+        sky.node.set_shader_input("uSunPixelAngle", self._floats["uSunPixelAngle"])
+        for name in ("uSunCap", "uSunModelRadius"):
+            self.node.set_shader_input(name, self._floats[name])
+        self._floats["uSunPixelAngle"][0] = 1e-3
+        self._settings = settings or SunSettings()
+        self.set_surface(surface or SunSurfaceLook())
+
+    @property
+    def settings(self) -> SunSettings:
+        """What it costs (:meth:`set_settings`)."""
+        return self._settings
+
+    def set_settings(self, settings: SunSettings) -> None:
+        """Change what it costs (live)."""
+        self._settings = settings
+        self.set_surface(self.surface)
+
+    def set_surface(self, surface: SunSurfaceLook) -> None:
+        """Its look (live)."""
+        self.surface = surface
+        # Normalised: the darkened disc gives a uniform one's light.
+        self.node.set_shader_inputs(
+            uLimbU=LVecBase3f(*surface.limb_u),
+            uLimbV=LVecBase3f(*surface.limb_v),
+            uSunLimbScale=LVecBase3f(*(1.0 / surface.limb_mean())),
+        )
+        glare = float(surface.glare) if self._settings.glare else 0.0
+        self._sky.node.set_shader_input("uSunGlare", glare)
+
+    def update(
+        self,
+        toward: ArrayLike,
+        distance_radii: float,
+        radius_m: float | None,
+        pixel_angle: float | None,
+    ) -> None:
+        """Per frame, after the sky's :meth:`~Sky.update` (its node's scale).
+
+        :param toward: toward the sun's centre from the camera, unit
+        :param distance_radii: the camera's distance to it in its radii (a
+            sun at infinity: 1 / sin of its angular radius)
+        :param radius_m: its radius, metres; None at infinity (no depth of
+            its own: on the far plane)
+        :param pixel_angle: a pixel's angle, radians; None: unknown (no window)
+        """
+        if pixel_angle is not None:
+            self._floats["uSunPixelAngle"][0] = float(pixel_angle)
+        pixel = float(self._floats["uSunPixelAngle"][0])
+        self._disc[0] = LVecBase4f(*toward, float(distance_radii))
+        angular = math.asin(min(1.0 / distance_radii, 1.0))
+        self._floats["uSunCap"][0] = cap_radius(angular, pixel)
+        scale = self._sky.node.get_sx()
+        model = 0.0 if radius_m is None else float(radius_m) / max(scale, 1e-9)
+        self._floats["uSunModelRadius"][0] = model
+
+    def remove(self) -> None:
+        self.node.remove_node()

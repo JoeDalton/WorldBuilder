@@ -110,11 +110,14 @@ void main() {
                         albedo, surfaceN, roughness, ao);
     }
 
-    vec3 L = normalize(uSunDir);
+    // The sun at this pixel (sun.glsl): a near sun's direction and
+    // brightness change across a field.
+    SunAt sunHere = sunAt(vRelPos);
+    vec3 L = uSunCentre.w == 0.0 ? normalize(uSunDir) : sunHere.L;
     vec3 V = normalize(-vRelPos);
     // A rock has no "up" for the sky light: it lights every face alike. The
     // bodies' shadows (a planet's across its ring) hide its sun.
-    vec3 sunlight = uSunColor * eclipseVisibility(vRelPos, L, -1);
+    vec3 sunlight = uSunColor * (eclipseVisibility(vRelPos, L, -1) * sunHere.gain);
     vec3 C;
     if (uPbr == 1) {
         // The sky light from every side alike: the environment too.

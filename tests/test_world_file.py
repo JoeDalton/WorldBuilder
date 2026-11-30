@@ -17,9 +17,11 @@ import world_builder
 from world_builder.asteroids.spec import KeepOut
 from world_builder.config import ConfigError
 from world_builder.shadows import SUN_ANGULAR_RADIUS
-from world_builder.world import SunLook
+from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
+from world_builder.world import ExposureLook, SunLook
 from world_builder.world_file import (
     GameWorld,
+    WorldSpec,
     load_field,
     load_planet,
     load_world,
@@ -111,21 +113,57 @@ def test_deep_space_is_the_cube_of_asteroids():
     assert world.bodies == ()
     (cube,) = world.fields
     assert cube.spec == load_field("asteroid_cube")
-    assert world.sun == SunLook(
-        direction=(-0.45, -0.85, 0.3),
-        color=(2.6, 2.5, 2.35),
-        angular_radius=SUN_ANGULAR_RADIUS,
-    )
+    assert world.sun.color == (2.6, 2.5, 2.35)
+    assert world.sun.radius == SOLAR_RADIUS_M
     assert world.space_ambient == (0.03, 0.03, 0.04)
+
+
+@pytest.mark.parametrize(
+    "path,direction",
+    [
+        (THREE, (0.887774, 0.045991, -0.457976)),
+        (WORLDS / "tiny_world.yaml", (0.887774, 0.045991, -0.457976)),
+        (DEEP, (-0.45, -0.85, 0.3)),
+    ],
+)
+def test_the_shipped_suns_are_seen_from_the_first_body_as_before(path, direction):
+    """A real sphere, placed so its anchor (the first body, or the origin)
+    sees the sun at infinity they had: same direction, 0.55 degrees, gain 1."""
+    world = parse_world(path)
+    anchor = world.bodies[0].position if world.bodies else (0.0, 0.0, 0.0)
+    sun = SunGeometry(world.sun, anchor)
+    assert sun.positioned
+    expected = np.asarray(direction) / np.linalg.norm(direction)
+    np.testing.assert_allclose(sun.direction_at(anchor), expected, atol=1e-12)
+    assert sun.angular_radius_at(anchor) == pytest.approx(SUN_ANGULAR_RADIUS, 1e-10)
+    assert sun.gain_at(anchor) == pytest.approx(1.0, 1e-10)
+
+
+def test_a_sun_is_written_and_read_back():
+    for sun in (
+        SunLook(direction=(0.0, 0.6, 0.8), angular_radius=0.01),
+        SunLook(
+            direction=None,
+            angular_radius=None,
+            position=(1e11, 2e10, -3e9),
+            radius=7e8,
+            reference_distance=1.5e11,
+            gain_points=((2.0, 0.5), (10.0, 1.0)),
+        ),
+    ):
+        spec = WorldSpec(sun=sun, exposure=ExposureLook(compensation=0.5))
+        again = parse_world(yaml.safe_load(world_to_yaml(spec)))
+        assert again.sun == sun and again.exposure == spec.exposure
 
 
 def test_a_file_has_no_defaults_for_its_world():
     """No sun, no sky, no ambient in a file: none in the world."""
     world = parse_world(moon_world(mass=1.0))
     assert world.sun is None and world.sky is None and world.space_ambient is None
+    assert world.exposure is None
     assert parse_world({"sun": None, "sky": None}).sun is None
     text = yaml.safe_load(world_to_yaml(world))
-    assert not set(text) & {"sun", "sky", "space_ambient"}
+    assert not set(text) & {"sun", "exposure", "sky", "space_ambient"}
 
 
 def test_a_world_file_has_no_run_time_values():
@@ -176,6 +214,27 @@ def test_a_body_has_a_mass_or_a_density():
             parse_world(moon_world(**given))
 
 
+#: A sun at infinity as a file writes it
+FILE_SUN = {
+    "direction": [0, 0, 1],
+    "color": [1, 1, 1],
+    "angular_radius": 0.01,
+    "position": None,
+    "radius": None,
+    "reference_distance": None,
+    "gain_points": [],
+    "surface": {"limb_u": [0.5, 0.6, 0.7], "limb_v": [0.1, 0.1, 0.1], "glare": 0.0},
+}
+#: A positioned sun with a gain point of three values
+BAD_GAIN = {
+    "direction": None,
+    "angular_radius": None,
+    "position": [1e11, 0, 0],
+    "radius": 7e8,
+    "gain_points": [[1, 1, 1]],
+}
+
+
 @pytest.mark.parametrize(
     "world,message",
     [
@@ -183,6 +242,15 @@ def test_a_body_has_a_mass_or_a_density():
         ({"bodies": [{"name": "a", "mass": 1.0}]}, "planet: is required"),
         (moon_world(mass=1, x=1), "unknown keys.*x"),
         (moon_world(mass=1, exposure=None) | {"sun": {}}, "sun.direction: is required"),
+        ({"sun": FILE_SUN | {"radius": 7e8}}, "sun: radius needs a position"),
+        (
+            {"sun": FILE_SUN | {"position": [1, 0, 0], "radius": 1.0}},
+            "sun: a sun has a direction.*not both",
+        ),
+        (
+            {"sun": FILE_SUN | BAD_GAIN},
+            r"sun.gain_points\[0\]: needs 2 values",
+        ),
         (
             moon_world(mass=1) | {"sky": {"stars": None}},
             "sky.star_intensity: is required",

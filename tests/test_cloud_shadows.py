@@ -47,6 +47,10 @@ from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.chart import TangentFrame
 from world_builder.world_file import load_planet
 
+#: sun.glsl, which shadows.glsl includes
+SUN = Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
+
+
 R = 600e3
 RAW = replace(PRESETS[CloudType.CUMULUS].field, slab=(2200.0, 1000.0))
 OPTICS = PRESETS[CloudType.CUMULUS].optics
@@ -338,7 +342,7 @@ def test_the_shader_cloud_shadow_is_the_cpus(window, field, table, convective, g
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -746,7 +750,7 @@ def test_the_shader_far_segment_is_the_cpus(window, field, table):
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -1054,7 +1058,7 @@ def test_the_ground_shadow_is_the_genera_product_as_on_the_cpu(window):
         shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
         include = "\n".join(
             line
-            for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+            for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
             for line in path.read_text().splitlines()
             if not line.startswith("#pragma")
         )
