@@ -218,6 +218,8 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world._sky_sun = None
     world.exposure_look = None  # no auto-exposure
     world.sun_disc = None
+    world.sun_body = None
+    world._sun_collision = None
     world._sun_color = np.array([2.0, 2.0, 2.0])
     world._space_ambient = np.array([0.1, 0.2, 0.3])
     world.fields = []
@@ -1099,6 +1101,81 @@ def test_a_sun_with_a_position_is_seen_where_it_is_and_moved(window):
         world.set_sun_position((0.0, 0.0, 2.5e11))
         np.testing.assert_allclose(world.sun, [0.0, 0.0, 1.0])
         np.testing.assert_allclose(world.light_at((0.0, 0.0, 0.0))[0], [2.0, 1.0, 0.5])
+    finally:
+        world.destroy()
+
+
+def test_a_sun_with_a_mass_is_a_body(window):
+    """A sun with a position and a mass pulls (gravity_field, up_at), is the
+    nearest body near it, has an altitude over its surface, is within the
+    far distance, and is solid: a plane tangent to it under the camera."""
+    from panda3d.core import (
+        CollisionHandlerQueue,
+        CollisionNode,
+        CollisionSphere,
+        CollisionTraverser,
+    )
+
+    from world_builder.world import SunBody
+
+    radius = 7e8
+    centre = np.array([0.0, 0.0, -radius])  # its surface through the origin
+    sun = SunLook(
+        direction=None,
+        angular_radius=None,
+        position=tuple(centre),
+        radius=radius,
+        reference_distance=radius,
+        density=1400.0,
+    )
+    world = World(
+        window,
+        bodies=[],
+        sun=sun,
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        collision_mask=BitMask32.bit(5),
+    )
+    window.camera.set_pos(0.0, 0.0, 0.0)
+    try:
+        body = world.sun_body
+        assert isinstance(body, SunBody)
+        assert body.mass == pytest.approx(1400.0 * 4 / 3 * math.pi * radius**3)
+        point = np.array([0.0, 0.0, 300.0])
+        g = world.gravity_field(1e-9).acceleration(point[None])[0]
+        np.testing.assert_allclose(
+            g, [0, 0, -1e-9 * body.mass / (radius + 300.0) ** 2], rtol=1e-9
+        )
+        np.testing.assert_allclose(world.up_at(point, 1e-9, minimum=0.0), [0, 0, 1])
+        assert world.nearest(point) is body
+        assert world.altitude_at(point) == pytest.approx(300.0)
+        assert world.far_distance(point) >= 2 * radius
+
+        origin = np.array([0.0, 0.0, 50.0])  # the camera 50 m over it
+        world.update(origin)
+        queue = CollisionHandlerQueue()
+        traverser = CollisionTraverser()
+        ball = CollisionNode("ball")
+        ball.add_solid(CollisionSphere(0.0, 0.0, 0.0, 1.0))
+        ball.set_from_collide_mask(BitMask32.bit(5))
+        ball_np = window.render.attach_new_node(ball)
+        traverser.add_collider(ball_np, queue)
+        try:
+            for height, hit in ((-49.5, True), (-48.0, False)):  # render frame
+                ball_np.set_pos(0.0, 0.0, height)
+                traverser.traverse(window.render)
+                assert (queue.get_num_entries() > 0) is hit, height
+            # Out of range, 1000 km up: the sphere, whole
+            world.update(np.array([0.0, 0.0, 1e6]))
+            for height, hit in ((-1e6 - 500.0, True), (-5e5, False)):
+                ball_np.set_pos(0.0, 0.0, height)
+                traverser.traverse(window.render)
+                assert (queue.get_num_entries() > 0) is hit, height
+            ball_np.set_pos(0.0, 2e9, 0.0)  # far round it: clear
+            traverser.traverse(window.render)
+            assert queue.get_num_entries() == 0
+        finally:
+            ball_np.remove_node()
     finally:
         world.destroy()
 

@@ -73,8 +73,13 @@ from panda3d.core import (
     AmbientLight,
     BitMask32,
     ClockObject,
+    CollisionNode,
+    CollisionPlane,
+    CollisionSphere,
     DirectionalLight,
     NodePath,
+    Plane,
+    Point3,
     Texture,
     Vec3,
 )
@@ -171,6 +176,10 @@ class SunLook:
         interpolated in log-log and clamped at both ends; () = none
     :ivar surface: its disc's look (:class:`SunSurfaceLook`: limb
         darkening, glare)
+    :ivar mass: a sun with a position: its mass (in the game's gravity
+        units, as a body's), for :meth:`World.gravity_field`; or
+    :ivar density: kg/m^3, the mass of that sphere. At most one; neither: it
+        is solid and has an altitude, but does not pull
     """
 
     direction: tuple[float, float, float] | None = (0.0, 0.0, 1.0)
@@ -181,13 +190,21 @@ class SunLook:
     reference_distance: float | None = None
     gain_points: tuple[tuple[float, float], ...] = ()
     surface: SunSurfaceLook = SunSurfaceLook()
+    mass: float | None = None
+    density: float | None = None
 
     def __post_init__(self) -> None:
         if self.position is None:
             for name in ("direction", "angular_radius"):
                 if getattr(self, name) is None:
                     raise ValueError(f"a sun at infinity needs a {name}")
-            for name in ("radius", "reference_distance", "gain_points"):
+            for name in (
+                "radius",
+                "reference_distance",
+                "gain_points",
+                "mass",
+                "density",
+            ):
                 if getattr(self, name):
                     raise ValueError(f"{name} needs a position")
             return
@@ -207,6 +224,21 @@ class SunLook:
             raise ValueError("gain_points: distances and factors must be positive")
         if any(b <= a for a, b in zip(distances, distances[1:])):
             raise ValueError("gain_points: distances must be increasing")
+        if self.mass is not None and self.density is not None:
+            raise ValueError("a sun has a mass or a density, not both")
+        for name in ("mass", "density"):
+            value = getattr(self, name)
+            if value is not None and value < 0.0:
+                raise ValueError(f"{name}: must not be negative")
+
+    @property
+    def body_mass(self) -> float:
+        """Its mass (from its density, if given that); 0 without either."""
+        if self.mass is not None:
+            return float(self.mass)
+        if self.density is not None and self.radius is not None:
+            return float(self.density) * 4.0 / 3.0 * math.pi * float(self.radius) ** 3
+        return 0.0
 
 
 @dataclass(frozen=True)
@@ -399,10 +431,13 @@ class Collisions:
 
     :ivar bodies: the bodies' terrain collisions
     :ivar fields: the fields' collision nodes
+    :ivar sun: the sun's (a plane tangent to it under the camera, within
+        range), or None
     """
 
     bodies: list[TerrainCollision]
     fields: list[NodePath]
+    sun: NodePath | None = None
 
 
 @dataclass
@@ -466,6 +501,23 @@ class Body:
         if self.ocean is not None:
             parts.append(self.ocean)
         return parts
+
+
+@dataclass
+class SunBody:
+    """A sun with a position as a body (:attr:`World.sun_body`): what pulls,
+    what is solid and what an altitude is measured from, as a planet; not lit,
+    shaded or drawn as one (the sky draws it).
+
+    :ivar position: its centre, world frame, metres
+    :ivar radius: metres
+    :ivar mass: in the game's gravity units; 0 = it does not pull
+    """
+
+    position: np.ndarray
+    radius: float
+    mass: float = 0.0
+    name: str = "sun"
 
 
 # ── the world ────────────────────────────────────────────────────────────────
@@ -591,6 +643,7 @@ class World:
         #: Panda3D's global clock, process-wide.
         self.frame_cap = FrameCap(self.settings.display)
         has_sun = sun is not None
+        self._no_sun = not has_sun
         if sun is None:
             # No sun: one that gives no light, and has no disc in the sky
             sun = SunLook(
@@ -662,6 +715,7 @@ class World:
         self.casters = None
         if output is not None:
             self.casters = CasterMap(output, render, self.settings.shadows.caster_size)
+            self.casters.soft_samples = self.settings.shadows.caster_soft_samples
         self.bodies: list[Body] = []
         materials = None
         for look, index in zip(bodies, indices):
@@ -838,6 +892,11 @@ class World:
                 )
                 self._bind_god_rays()
             self.sky.set_sun(self._sun)
+        #: A sun with a position as a body (gravity, altitude, collision);
+        #: None at infinity
+        self.sun_body: SunBody | None = None
+        self._sun_collision: NodePath | None = None
+        self._place_sun_body()
         #: The sun drawn over the sky (None without a sky or a sun)
         self.sun_disc: SunImpostor | None = None
         if self.sky is not None and has_sun:
@@ -1014,10 +1073,16 @@ class World:
         they met the haze).
 
         :param origin_world: render's origin in the world frame (float64)
-        :returns: metres; in open space (no body) at least :data:`SPACE_FAR_M`
+        :returns: metres, past a sun with a position; in open space (no body)
+            at least :data:`SPACE_FAR_M`
         """
         camera = np.asarray(origin_world, dtype=np.float64) + self.camera_render()
         reach = max((f.reach(camera) for f in self.fields), default=0.0)
+        if self.sun_body is not None:  # as far as the sun's far side
+            sun = self.sun_body
+            reach = max(
+                reach, float(np.linalg.norm(camera - sun.position)) + sun.radius
+            )
         if not self.bodies:
             return max(SPACE_FAR_M, reach)
         far = system_far(
@@ -1040,19 +1105,29 @@ class World:
         return max(far, reach)
 
     def gravity_field(self, g_constant: float = 1.0) -> Gravity:
-        """The bodies' gravity as point masses (see :mod:`world_builder.gravity`).
-        Build it once and evaluate it for many points: the bodies do not move.
+        """The bodies' gravity as point masses (see :mod:`world_builder.gravity`),
+        a sun with a mass among them. Build it once and evaluate it for many
+        points: the bodies do not move (build it again when the sun does).
 
         :param g_constant: G, in the units of the bodies' masses
         :returns: the field; ``acceleration(points)`` is the raw gravity vector
         """
-        return Gravity.from_bodies(self.bodies, g_constant)
+        bodies: list = list(self.bodies)
+        if self.sun_body is not None and self.sun_body.mass > 0.0:
+            bodies.append(self.sun_body)
+        return Gravity.from_bodies(bodies, g_constant)
 
-    def nearest(self, camera_world: ArrayLike) -> Body:
-        """:returns: the body whose sea level is nearest a point"""
+    def nearest(self, camera_world: ArrayLike, sun: bool = True) -> Body | SunBody:
+        """:returns: the body whose sea level is nearest a point; or the sun
+        (:attr:`sun_body`), when its surface is nearer and *sun*
+        :raises ValueError: no body (and no sun)
+        """
         point = np.asarray(camera_world, dtype=np.float64)
+        candidates: list = list(self.bodies)
+        if sun and self.sun_body is not None:
+            candidates.append(self.sun_body)
         return min(
-            self.bodies,
+            candidates,
             key=lambda b: float(np.linalg.norm(point - b.position)) - b.radius,
         )
 
@@ -1063,14 +1138,17 @@ class World:
         :param generate: build the ground chunks the query needs rather than
             answer from what is already generated (a query must not stall a
             frame)
-        :returns: the height, metres (0 under the ground); infinite in open
-            space (no body)
+        :returns: the height, metres (0 under the ground); over the sun's
+            surface where that is nearest; infinite in open space (no body,
+            no sun with a position)
         """
-        if not self.bodies:
+        if not self.bodies and self.sun_body is None:
             return math.inf
         point = np.asarray(point_world, dtype=np.float64)
         body = self.nearest(point)
         relative = point - body.position
+        if isinstance(body, SunBody):  # a smooth sphere
+            return max(float(np.linalg.norm(relative)) - body.radius, 0.0)
         ground = float(body.terrain.query.height_at(relative, generate=generate))
         return max(float(np.linalg.norm(relative)) - body.radius - ground, 0.0)
 
@@ -1087,10 +1165,11 @@ class World:
         :param g_constant: G, in the units of the bodies' masses
         :param minimum: a gravity weaker than this (norm of the raw vector)
             gives no "up" (:data:`MIN_GRAVITY_NORM`)
-        :returns: a unit vector; None in open space (no body) or where
-            gravity is negligible, for the game to choose
+        :returns: a unit vector; None in open space (no body, no sun with a
+            mass) or where gravity is negligible, for the game to choose
         """
-        if not self.bodies:
+        pulls = self.sun_body is not None and self.sun_body.mass > 0.0
+        if not self.bodies and not pulls:
             return None
         fields = self.__dict__.setdefault("_gravity_fields", {})
         if g_constant not in fields:
@@ -1216,7 +1295,12 @@ class World:
             sun_color, ambient = sun_color * gain, ambient * gain
         if body.atmosphere is not None:
             return self.atmospheres.light_at(
-                body.atmosphere, points, sun, sun_color, ambient
+                body.atmosphere,
+                points,
+                sun,
+                sun_color,
+                ambient,
+                self.shadows.sun_angular_radius,  # the shaders' uSunAngularRadius
             )
         hidden = in_shadow(points - body.position, sun, body.radius)
         direct = np.where(np.asarray(hidden)[..., None], 0.0, sun_color)
@@ -1326,7 +1410,7 @@ class World:
         if about is not None:
             anchor = self.body(about).position
         elif self.bodies:
-            anchor = self.nearest(self.camera_world).position
+            anchor = self.nearest(self.camera_world, sun=False).position
         else:
             anchor = self.camera_world
         distance = float(geometry.distance_at(anchor))
@@ -1388,6 +1472,21 @@ class World:
             )
         self._sky_sun = None
         self._sun_at_camera(self.camera_world)
+        self._place_sun_body()
+
+    def _place_sun_body(self) -> None:
+        """:attr:`sun_body` as the sun is now (its gravity built again)."""
+        geometry = self.sun_geometry
+        self.__dict__.pop("_gravity_fields", None)
+        if not geometry.positioned or getattr(self, "_no_sun", False):
+            self.sun_body = None
+            return
+        look = geometry.look
+        self.sun_body = SunBody(
+            np.asarray(look.position, dtype=np.float64),
+            float(look.radius),
+            look.body_mass,
+        )
 
     @property
     def exposure(self) -> float:
@@ -1499,6 +1598,7 @@ class World:
                 body.cloud_light.per_frame = settings.shadows.cloud_light_slices
         if self.casters is not None:
             self.casters.set_size(settings.shadows.caster_size)
+            self.casters.soft_samples = settings.shadows.caster_soft_samples
 
     def _model_lightings(self) -> list[ModelLighting]:
         """The model shader's inputs: every body's, and open space's."""
@@ -1547,6 +1647,7 @@ class World:
         into_mask: Any,
         bodies: Iterable[str] | None = None,
         fields: Iterable[str] | None = None,
+        sun: bool = True,
         **kwargs: Any,
     ) -> Collisions:
         """Make the drawn terrain of bodies and the rocks of fields solid to
@@ -1560,6 +1661,12 @@ class World:
         :param bodies: the names of the bodies; None = every body, () = none
         :param fields: the names of the fields and rings; None = every field,
             () = none
+        :param sun: a sun with a position solid too: a plane tangent to its
+            surface under the camera while the camera is within
+            ``max_distance`` of it (a 700 Mm sphere in float32 is off by tens
+            of metres; the plane is right to centimetres over kilometres),
+            its sphere farther (whole: a fast mover meets it). Its node's
+            owner tag holds :attr:`sun_body`
         :param kwargs: what both take, given to both: ``name`` (the nodes'
             name, for the game's event patterns; "terrain"), ``owner_tag``,
             ``max_distance`` (:data:`COLLISION_RANGE_BODIES_M` and
@@ -1602,13 +1709,54 @@ class World:
             for look, built in zip(self._field_looks, self.fields)
             if chosen_fields is None or look.name in chosen_fields
         ]
-        return Collisions(made_bodies, made_fields)
+        self._remove_sun_collision()
+        if sun and self.sun_body is not None:
+            node = CollisionNode(kwargs["name"])
+            node.add_solid(CollisionPlane(Plane(Vec3(0, 0, 1), Point3(0, 0, -1e9))))
+            node.set_into_collide_mask(into_mask)
+            node.set_from_collide_mask(BitMask32.all_off())
+            self._sun_collision = self.app.render.attach_new_node(node)
+            self._sun_collision.set_python_tag(
+                kwargs.get("owner_tag", "owner"), self.sun_body
+            )
+            self._sun_collision_range = body_args["max_distance"]
+            self._sun_collision.stash()
+        return Collisions(made_bodies, made_fields, self._sun_collision)
+
+    def _remove_sun_collision(self) -> None:
+        if self._sun_collision is not None:
+            self._sun_collision.remove_node()
+            self._sun_collision = None
+
+    def _place_sun_collision(self, camera: np.ndarray, origin: np.ndarray) -> None:
+        """The sun's collision solid (render frame): a plane tangent to it
+        under the camera within range of it, its sphere beyond."""
+        node, sun = self._sun_collision, self.sun_body
+        if node is None or sun is None:
+            return
+        offset = camera - sun.position
+        distance = float(np.linalg.norm(offset))
+        if distance <= 0.0 or distance - sun.radius > self._sun_collision_range:
+            # Farther: the sphere itself (its centre in float32, off by tens of
+            # metres, but whole: a fast mover still meets it, as a game's
+            # fluid collisions sweep through it)
+            centre = sun.position - origin
+            solid = CollisionSphere(Point3(*centre), sun.radius)
+        else:
+            normal = offset / distance
+            point = sun.position + normal * sun.radius - origin
+            solid = CollisionPlane(Plane(Vec3(*normal), Point3(*point)))
+        node.node().set_solid(0, solid)
+        if node.is_stashed():
+            node.unstash()
 
     _BODY_COLLISION = frozenset({"name", "owner_tag", "max_distance", "include_ocean"})
     _FIELD_COLLISION = frozenset({"name", "owner_tag", "max_distance", "samples"})
 
     def disable_collision(self) -> None:
-        """Remove every body's and every field's collision node."""
+        """Remove every body's and every field's collision node, and the
+        sun's."""
+        self._remove_sun_collision()
         for body in self.bodies:
             body.terrain.disable_collision()
         for built in self.fields:
@@ -1686,6 +1834,7 @@ class World:
             if body.ocean is not None:
                 body.ocean.update(camera)
         origin = np.asarray(origin_world, dtype=np.float64)
+        self._place_sun_collision(camera, origin)
         tracked = origin + self.tracked.positions()
         self._step_lights(camera, tracked)
         self._shade_models(camera_render, tracked)
@@ -1695,6 +1844,7 @@ class World:
                 self._sun_toward(camera),
                 camera_render,
                 pixel_angle,
+                sun_angular_radius=self.shadows.sun_angular_radius,
             )
 
     def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
@@ -1910,4 +2060,5 @@ class World:
             asteroids.destroy()
         self.fields = []
         self._field_looks = []
+        self._remove_sun_collision()
         self.executor.shutdown()

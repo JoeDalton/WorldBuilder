@@ -116,7 +116,7 @@ void surfaceLight(vec3 relPos, vec3 planetPos, float height, vec3 N, vec3 surfac
     float eclipse = eclipseVisibility(relPos, L, uShadowSelf);
     // The clouds' shadow only where the sun can light this pixel at all
     // (objectLight's terms go as N.L): the march is the dear part.
-    shade = dot(surfaceN, L) > 0.0 && dot(up, L) > -0.05
+    shade = dot(surfaceN, L) > -sunSinRadius() && dot(up, L) > -0.05
           ? cloudShade(L, footprint, relPos, mirror) : 1.0;
     // The mountains' (one fetch): what the sun clears from this height.
     shade *= terrainShadow(normalize(planetPos), height);

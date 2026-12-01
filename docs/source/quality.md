@@ -250,6 +250,7 @@ the old key, so an old save keeps its value.
 | `cloud_far_reach` | Clouds' long shadows | live | 0 to 10000 m | 0 | 2000 | 4000 | 8000 |
 | `object_shadows` | Objects' shadows | live | on / off | off | on | on | on |
 | `caster_map_size` | Objects' shadow detail | rebuild | 512, 1024, 2048, 4096 px | 512 | 1024 | 2048 | 4096 |
+| `caster_soft_samples` (advanced) | Objects' soft shadows | live | 0 to 8 samples | 0 | 3 | 4 | 6 |
 
 ### `render`: Render (`RenderSettings`)
 

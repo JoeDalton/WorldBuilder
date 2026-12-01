@@ -288,6 +288,9 @@ vec3 aces_inverse(vec3 display) {
     vec3 qb = 0.0245786 - 0.4329510 * w;
     vec3 qc = -(0.000090537 + 0.238081 * w);
     vec3 v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa);
+    // Under the toe (display.glsl's ACES_TOE): its power undone
+    vec3 toe = ACES_TOE * pow(max(w, vec3(0.0)) / ACES_TOE_VALUE, vec3(1.0 / ACES_TOE_POWER));
+    v = mix(v, toe, lessThan(w, vec3(ACES_TOE_VALUE)));
     return max(m1i * v, vec3(0.0));
 }
 

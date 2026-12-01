@@ -264,6 +264,37 @@ Status:
   Cost at 2560 x 1440 (`frame_profile.py`, near world at 3 R): the
   impostor 0.16-0.38 ms; the corona and prominences in the sky ~0.8-0.9 ms
   with all the view inside the corona's reach; today's sun 0.02-0.04 ms.
+- **G done.** `sun_light.glsl` (included by `pbr_light.glsl`,
+  `object_light.glsl`; the camera's `uSunAngularRadius`): `sphereLightCosine`
+  returns `max(N.L, 0)` itself while the disc is up (bit-exact there),
+  `sunRepresentativeL` (Karis: offset by sin, not tan: the sphere a unit
+  away), `sunWidenedA` (a + sin / 2; energy (a / a')^2). The lit-at-all
+  gates (model_main, terrain_light's cloud march) open at -sin. Eclipse:
+  `capCoverage` when both radii pass 0.05 rad (a small disc sees a straight
+  edge: the flat form is right and float32-safe); the closed forms with acos
+  were float32 noise on the GPU, so: two sectors (half-angle tangents) less
+  twice L'Huilier's excess. `_cull`: true penumbra cone. Not done: the
+  haze's Lambert-sphere phase (`haze.glsl`) keeps a point sun (see the
+  questions).
+- **H done.** PCSS-lite in `casterShadow` (`uCasterDepth`: the map through
+  a non-comparing sampler; `uCasterSoft`: span tan a / side, the widest
+  share 0.25, n). The penumbra's depth uses s.z unclamped (receivers past
+  the casters' far side). The first clamp (24 texels, lightened as kept^2)
+  was wrong: clamping is sampling, the filter's average already fades a
+  shadow past its umbra; now only past a quarter of the map. Penumbra vs the
+  exact disc coverage: mean error < 0.06 (`test_casters.py`).
+- **J done** (before I: I's world needs it). `SunBody` and
+  `World.sun_body`; mass or density, at most one (neither: solid, an
+  altitude, no pull). Collision: a `CollisionPlane` tangent under the
+  camera, stashed beyond `max_distance` (the bodies' 10 km). `nearest(...,
+  sun=False)` for the planet-only uses (`set_sun`'s anchor).
+- **I done.** `worlds/near_sun.yaml`: kerbin and the moon 3 R from the Sun,
+  `reference_distance: null` (gain 1 at the planet: its light as on the
+  other worlds; the exposure takes the rest), the Sun's mass, the
+  `asteroid_cube` field beside them as its "belt" (see the questions; no
+  ship: world files have none). The sun poses come off the line to the
+  home planet by 20 degrees (`tools.sun_view_pose`): on it, 3 R is the
+  planet's centre in near_sun.yaml and 10 R puts it in the way.
 
 | Part | Content | Invariant to check |
 |---|---|---|
@@ -326,3 +357,99 @@ Conventions (as the shadows plan):
   aliasing on the granulation while flying.
 - Cost numbers from `frame_profile.py` and `flight_bench.py`, reported in
   `docs/source/performance.md`.
+
+## Questions for the review (logged while doing G to J)
+
+1. **G, highlights at 0.55 degrees.** The sun's size now widens every PBR
+   highlight a little (GGX a + sin(0.55 deg)/2 = a + 0.0048) and moves it to
+   the disc's nearest point: very smooth metal (roughness 0.045) loses ~17 %
+   of its peak, rough surfaces nothing visible. Keep it, or apply the
+   widening only past some size (a near sun)?
+2. **G, the terminator at 0.55 degrees.** The last half degree of daylight
+   is softer (the disc setting) on the terrain, models and in the air's
+   transmittance (`atmoSunlight`): a few pixels at the terminator change.
+   Fine, or should a small sun stay a point?
+3. **G, the asteroid haze** (`haze.glsl`'s Lambert-sphere phase) keeps a
+   point sun: its rocks are seen in aggregate, the sphere term would not
+   show. Do it anyway?
+4. **H, ship shadows under today's sun.** The plan said "far-sun ship shadow
+   unchanged", but the 0.55 degree sun does give a penumbra: a ship 30 m up
+   now casts a 0.3 m soft edge (a few texels to tens at 2048), where it was
+   sharp. Keep the physical edge, or keep today's sun sharp (the soft path
+   only past some size)?
+5. **J, the shipped worlds' sun mass.** I left `mass: null` in the shipped
+   worlds (solid, with an altitude, no pull). With the real Sun's mass
+   (1.989e30 kg at 7.2e10 m) a ship near the home planet would feel
+   0.025 m/s^2 (with G = 6.674e-11) toward the sun while the planet stays
+   put (the bodies do not orbit): it would drift. Give them a mass anyway,
+   or only once bodies orbit? `near_sun.yaml` (part I) has the real mass.
+6. **I, the belt and the ship.** `near_sun.yaml`'s "belt" is the shipped
+   15 km `asteroid_cube` beside the planet, not a belt round the sun (an
+   annulus of 2.8-3.5e9 m would hold billions of rocks at any of the
+   shipped densities: the memory risk of `jupiter_rocky`). World files have
+   no ships, so none is in it: the soft ship shadows are checked by
+   `test_casters.py` (a ball over a plane under a 0.1 rad sun). Want a real
+   belt (a sparse spec of its own), or a ship placed by a script pose?
+7. **I, `reference_distance` of near_sun.yaml.** Null: the planet gets the
+   other worlds' light, the sky and terrain look as tuned, the auto-exposure
+   only darkens further in. With the reference at 1 AU (or the shipped
+   worlds' 7.25e10 m) the planet would get 580 times the light, the
+   exposure clamped at 0.01 would not take it back: blown out. Keep null?
+8. **I, a faint square round the far sun's eclipse** (`eclipse_corona` on
+   three_planets, in space): a slightly lighter rectangle a few disc widths
+   round the moon. Not traced yet (the impostor's cap is a circle; the sky's
+   glare is smooth); possibly the asteroid ring's haze or the sky-view
+   table's texels behind it. Worth a look when you review the shots.
+
+### Answers (2026-12-01)
+
+1. Fine. 2. Fine. 3. Keep the haze's point sun. 4. The penumbra was physical
+for our sun, which was twice too big: the shipped suns now sit 1 AU from the
+first body with the Sun's radius (0.267 degrees of radius, as the real one;
+their light at the first body unchanged), so a ship 30 m up gets a 0.14 m
+penumbra. (The default `SUN_ANGULAR_RADIUS` of a sun at infinity stays 0.55.)
+5. The shipped suns (and near_sun.yaml) have the Sun's mean density, 1408
+kg/m^3 (`density: 1408.0`): they pull as the Sun. 6. Not an issue. 7.
+near_sun.yaml is loaded by its world-file test and from the command line
+(terrain_shots.py, flight_bench.py, demo_world.py); nothing loads it by
+default. 8. Found (near_sun.yaml given the old 0.55 degree sun to bring it
+back): the tonemap's black floor. Hill's ACES fit crushes v < 0.00325 to black
+and rises almost vertically above it, so the glare's slow fall-off ended in a
+hard edge 14 disc radii out (round, stretched to a rounded square by the red
+nebula over it). Fixed in the tonemap, not the glare (it would come back with
+any dim gradient): a power toe under v = 0.01, value and slope matched
+(`display.glsl`, `ocean.py`, `sea.glsl`'s inverse). Likely the "faint red
+circle looking away from the sun" of the look remarks too (the same edge in
+the red channel): to check.
+
+Also fixed: flying through the sun (the demo's floor only saw where a fast
+frame ended: now the move stops at the surface; the world's collision holds
+the sun's sphere beyond the tangent plane's range, so a game's fluid
+collisions meet it from any distance).
+
+Bug fixed: the demo's altitude (HUD, the flight's speed and floor) did not
+switch to the sun: it kept the nearest planet for its terrain
+(`nearest(..., sun=False)`). It now takes the sun when its surface is nearer
+(the planet still for the terrain).
+
+## Look remarks (2026-12-01, to treat later)
+
+- The prominences ("eruptions") are ugly.
+- The surface's noises (granulation, the network: small and large scales)
+  are ugly.
+- Looking away from the sun: a faint red circle artifact (likely the
+  tonemap's black floor, fixed 2026-12-01: check again).
+- The sunspots look good.
+- The flare (glare) round it looks good.
+- From very close to the sun, the nebula and the Milky Way are extremely
+  saturated; looking toward the sun, everything round it gets dark. Not HDR
+  (none: the exposure follows the sun's distance from the camera, not what
+  is on screen or where it looks). To find: the auto-exposure's factor
+  (near_sun.yaml's reference is the planet's distance: farther out the
+  factor rises past 1 and brightens the sky; nearer it falls), the stars'
+  adaptation to the sky's light (`starAdaptation`), the glare's veil and
+  the display's kept hue over a bright sky.
+- The ice planet is lit far too much (three_planets): to find which change
+  (its per-body gain is 1.002; the ring's field gain, the sphere-light
+  terms, the exposure).
+

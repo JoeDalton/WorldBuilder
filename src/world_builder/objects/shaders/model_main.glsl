@@ -164,7 +164,7 @@ void main() {
     // The shadows only where the sun can light the pixel at all (the
     // terms go as N.L): the world's, and the objects' (its own parts' too).
     vec3 sunlight = vec3(0.0);
-    if (dot(N, L) > 0.0) {
+    if (dot(N, L) > -sunSinRadius()) {  // the sun's disc partly up
         sunlight = modelSunlight(vRelPos, L, footprint)
                    * (casterShadow(vRelPos, Ng, L) * sunHere.gain);
     }

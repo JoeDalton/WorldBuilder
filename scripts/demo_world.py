@@ -141,6 +141,28 @@ def _next_level(level: QualityLevel | None) -> QualityLevel:
     return levels[(levels.index(level) + 1) % len(levels)]
 
 
+def _short_of(sun, start: np.ndarray, step: np.ndarray) -> np.ndarray:
+    """:returns: start + step, or where that move first meets the sun's
+    surface (MIN_CLEARANCE above it): a fast frame's step can cross the whole
+    sun, and the floor alone sees only where it ends."""
+    end = start + step
+    if sun is None:
+        return end
+    length = float(np.linalg.norm(step))
+    if length == 0.0:
+        return end
+    d = step / length
+    oc = start - sun.position
+    radius = sun.radius + MIN_CLEARANCE
+    b = float(oc @ d)
+    c = float(oc @ oc) - radius * radius
+    disc = b * b - c
+    if c <= 0.0 or disc < 0.0:  # inside already (the floor's), or a miss
+        return end
+    t = -b - disc**0.5  # the nearer crossing
+    return start + d * t if 0.0 <= t <= length else end
+
+
 class WorldDemo(ShowBase):
     """A free-flying camera in a world file's world.
 
@@ -292,7 +314,20 @@ class WorldDemo(ShowBase):
     def _update(self, task) -> int:
         dt = min(self._clock.get_dt(), 0.1)
         if self.bodies:
-            self.body = self.world.world.nearest(self.cam_world)
+            self.body = self.world.world.nearest(self.cam_world, sun=False)
+        # The nearest body counting a sun with a position (its altitude,
+        # the flight's speed and floor): None, or the sun when nearer
+        self._sun_near = None
+        sun = self.world.world.sun_body
+        if sun is not None:
+            gap = float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius
+            planet = (
+                float(np.linalg.norm(self._relative())) - self.body.radius
+                if self.body is not None
+                else math.inf
+            )
+            if gap < planet:
+                self._sun_near = sun
         self._fly(dt)
         self.camera.set_pos(0.0, 0.0, 0.0)
         self.camera.set_quat(self.render, self._orientation)
@@ -327,7 +362,12 @@ class WorldDemo(ShowBase):
         body = self.body
         above = 1.0e3
         ground = 0.0
-        if body is not None:
+        sun = getattr(self, "_sun_near", None)
+        if sun is not None:  # over the sun: its surface is the ground
+            above = max(
+                float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius, 0
+            )
+        elif body is not None:
             relative = self._relative(body)
             ground = float(body.terrain.query.height_at(relative, generate=False))
             above = max(float(np.linalg.norm(relative)) - body.radius - ground, 0.0)
@@ -343,8 +383,15 @@ class WorldDemo(ShowBase):
             move[axis] = self._keys[plus] - self._keys[minus]
         if move.any():
             moved = self._orientation.xform(Vec3(*move))
-            self.cam_world = self.cam_world + np.array(moved) * speed * dt
-        if body is not None:  # stay above the nearest ground
+            step = np.array(moved) * speed * dt
+            self.cam_world = _short_of(self.world.world.sun_body, self.cam_world, step)
+        if sun is not None:  # stay above the sun's surface
+            relative = self.cam_world - sun.position
+            rho = float(np.linalg.norm(relative))
+            low = sun.radius + MIN_CLEARANCE
+            if rho < low:
+                self.cam_world = sun.position + relative * (low / rho)
+        elif body is not None:  # stay above the nearest ground
             relative = self._relative(body)
             rho = float(np.linalg.norm(relative))
             low = body.radius + ground + MIN_CLEARANCE
@@ -393,7 +440,16 @@ class WorldDemo(ShowBase):
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
         body = self.body
-        if body is not None:
+        sun = getattr(self, "_sun_near", None)
+        if sun is not None:
+            over = float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius
+            planet = body.name if body is not None else "no planet"
+            lines.insert(
+                0,
+                f"sun: radius {sun.radius / 1e3:,.0f} km   altitude {over:,.0f} m"
+                f"   (nearest; {planet} below for the terrain)",
+            )
+        elif body is not None:
             relative = self._relative()
             altitude = float(np.linalg.norm(relative)) - body.radius
             lat, lon = latlon(self._up()[None, :])

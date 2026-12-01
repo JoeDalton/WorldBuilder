@@ -32,6 +32,17 @@ For example, [terrain.frag](../../src/world_builder/terrain/shaders/terrain.frag
 ends with `aces_tonemap(C * uExposure)`. Over the ground, they also add the
 air between the camera and the surface (aerial perspective, `applyAtmospheres`).
 
+### Under a big sun
+
+The sun can be a sphere ([The sun](sun.md)): the model shader takes its
+direction and brightness per pixel (`sun.glsl`'s `sunAt`; at infinity the
+model's own `uSunDir`), its light as the disc sets below a surface's horizon
+(`sun_light.glsl`'s `sphereLightCosine`, N.L exactly while it is wholly up),
+and at the PBR tiers its highlight from the disc's point nearest the
+reflected ray, the lobe widened by the disc (Karis' representative point).
+Its shadows from other models have the disc's penumbra
+(`ShadowSettings.caster_soft_samples`).
+
 ## What models get without it
 
 A model the world does not draw has no shader. OpenGL's built-in lighting computes

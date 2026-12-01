@@ -1,11 +1,11 @@
 # The tiny planet alone with its sun: a small ground for looking at trees and
 # rocks (scripts/tree_gallery.py, scripts/vegetation_bench.py).
 sun:
-  # the Sun's radius, 0.55 degrees across from the first body (at the origin)
+  # the Sun, 1 AU from the first body (at the origin): its real size, 0.53 degrees
   direction: null
   color: [2.6, 2.5, 2.35]
   angular_radius: null
-  position: [64341483119.872, 3333200961.242, -33191842826.335]
+  position: [132809109111.572, 6880156140.133, -68512239099.682]
   radius: 695700000.0
   reference_distance: null      # the first body's
   gain_points: []
@@ -31,6 +31,8 @@ sun:
     corona_falloff: 4.0
     streamers: 0.5
     corona_reach: 6.0
+  mass: null
+  density: 1408.0                # the Sun's mean: it pulls as the Sun
 # the auto-exposure: 1 at the reference distance, where these stay
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}

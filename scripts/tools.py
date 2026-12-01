@@ -205,6 +205,39 @@ def set_local_sun(demo, azimuth: float, elevation: float) -> None:
     demo.world.world.set_sun(local_sun(azimuth, elevation, frame))
 
 
+#: A sun pose's line off the one from the home planet to the sun, degrees
+#: (so no planet stands between the camera and the sun)
+SUN_VIEW_OFF_LINE = 20.0
+
+
+def sun_view_pose(demo, radii: float) -> tuple:
+    """A pose *radii* of a positioned sun's radii from its centre, looking at
+    it: on a line from it 20 degrees off the one to the home planet (round
+    the world's z, or x when that line is along z), as (lat, lon, altitude,
+    heading, pitch) over the home planet (``demo.place_camera``).
+
+    :param demo: a ``demo_world.WorldDemo``, its sun with a position
+    """
+    look = demo.world.world.sun_geometry.look
+    centre = np.asarray(look.position, dtype=np.float64)
+    home = demo.bodies[0]
+    out = (home.position - centre) / np.linalg.norm(home.position - centre)
+    axis = np.array([0.0, 0.0, 1.0]) if abs(out[2]) < 0.9 else np.array([1, 0, 0.0])
+    side = np.cross(axis, out)
+    side /= np.linalg.norm(side)
+    angle = math.radians(SUN_VIEW_OFF_LINE)
+    line = math.cos(angle) * out + math.sin(angle) * side
+    eye = centre + line * radii * float(look.radius)
+    up = (eye - home.position) / np.linalg.norm(eye - home.position)
+    lat, lon = (float(v[0]) for v in latlon(up[None, :]))
+    altitude = float(np.linalg.norm(eye - home.position)) - home.radius
+    frame = TangentFrame.at(lat, lon)
+    forward = (centre - eye) / np.linalg.norm(centre - eye)
+    heading = math.degrees(math.atan2(-(forward @ frame.east), forward @ frame.north))
+    pitch = math.degrees(math.asin(float(np.clip(forward @ frame.up, -1.0, 1.0))))
+    return lat, lon, altitude, heading, pitch
+
+
 def settle(demo, timeout: float) -> bool:
     """Step frames until the world is loaded and nothing is wanted or
     generating for 10 frames.

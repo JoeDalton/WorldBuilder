@@ -41,6 +41,7 @@ def test_the_default_sun_is_at_infinity():
         ({"radius": R}, "radius.*position"),
         ({"reference_distance": 1.0}, "reference_distance.*position"),
         ({"gain_points": ((1.0, 1.0),)}, "gain_points.*position"),
+        ({"mass": 1.0}, "mass.*position"),
         ({"position": (1.0, 0.0, 0.0), "radius": R}, "direction.*position"),
     ],
 )
@@ -58,6 +59,8 @@ def test_an_infinite_sun_has_a_direction_and_a_size_only(kwargs, message):
         ({"gain_points": ((2.0, 1.0), (1.0, 1.0))}, "increasing"),
         ({"gain_points": ((1.0, 0.0),)}, "positive"),
         ({"gain_points": ((0.0, 1.0),)}, "positive"),
+        ({"mass": 1.0, "density": 2.0}, "mass or a density"),
+        ({"density": -1.0}, "density"),
     ],
 )
 def test_a_positioned_sun_is_checked(kwargs, message):
@@ -224,3 +227,21 @@ def test_the_air_scatters_the_sun_by_its_gain():
     air.set_sun_gain(index, 4.0)
     air.update(np.array([0.0, 0.0, 7e5]))
     assert air._arrays["uAtmoMie"][index][2] == pytest.approx(88.0)
+
+
+def test_a_near_sun_s_shadow_cone_is_the_true_one():
+    """The bodies whose shadow can reach another, for a sun with a position:
+    the caster's penumbra cone lit by a sphere (apex between them,
+    R d / (R_sun + R) from it, half-angle asin((R_sun + R) / d)) is wider
+    than the one of a point sun of the same angular size, which missed a
+    body near its edge."""
+    from world_builder.shadows import Shadows
+
+    shadows = Shadows()
+    caster = shadows.add(7e7, (0.0, 0.0, 0.0))
+    edge = shadows.add(1e6, (4.5e8, 0.0, -1e9), reach=1e6)
+    outside = shadows.add(1e6, (6e8, 0.0, -1e9), reach=1e6)
+    look = positioned(position=(0.0, 0.0, 3 * R), reference_distance=3 * R)
+    shadows.set_sun_geometry(SunGeometry(look))
+    assert shadows.casters(edge) == [caster]
+    assert shadows.casters(outside) == []

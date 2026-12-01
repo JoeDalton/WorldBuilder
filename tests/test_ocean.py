@@ -23,31 +23,53 @@ from world_builder.ocean.ocean import (
 )
 from world_builder.quality import QualityLevel
 
-# sea.glsl's aces_inverse, row-major (its GLSL literals are column-major).
-_M1_INV = np.array(
-    [
-        [1.764741, -0.675778, -0.088963],
-        [-0.147028, 1.160252, -0.013224],
-        [-0.036337, -0.162436, 1.198773],
-    ]
-)
-_M2_INV = np.array(
-    [
-        [0.643038, 0.311187, 0.045775],
-        [0.059269, 0.931436, 0.009295],
-        [0.005962, 0.063929, 0.930118],
-    ]
-)
-
 
 def _aces_inverse(display):
-    """A port of sea.glsl's aces_inverse: display colour to linear light."""
-    w = np.minimum(_M2_INV @ np.clip(display, 0.0, 1.0) ** 2.2, 1.0)
-    qa = 1.0 - 0.983729 * w
-    qb = 0.0245786 - 0.4329510 * w
-    qc = -(0.000090537 + 0.238081 * w)
-    v = (-qb + np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa)
-    return np.maximum(_M1_INV @ v, 0.0)
+    """sea.glsl's aces_inverse: display colour to linear light (its twin,
+    toe and all)."""
+    from world_builder.ocean.ocean import aces_inverse
+
+    return aces_inverse(display)
+
+
+def test_the_tonemap_has_no_hard_edge_near_black():
+    """The ACES fit crushed v < 0.00325 to black and rose almost vertically
+    above it: a dim gradient (a glare's edge, a nebula's) showed a hard edge
+    there (SUN_PLAN.md, the square round the eclipse). Under its toe the
+    curve is a power of v, of the fit's value and slope there: from 0, no
+    step; above it, as before."""
+    from world_builder.ocean.ocean import ACES_TOE
+
+    grey = np.linspace(0.0, 0.03, 30001)[:, None] * np.ones(3)
+    display = np.array([aces_tonemap(c, 1.0) for c in grey[::10]])[:, 1]
+    assert display[0] == 0.0 and np.all(np.diff(display) >= 0.0)
+    assert np.max(np.diff(display)) < 0.6 / 255  # no step a 1e-5 apart
+    assert aces_tonemap(np.full(3, 0.0033), 1.0)[1] > 2 / 255  # not crushed
+    # above the toe (v past ACES_TOE in every channel), the fit itself
+    bright = np.array([0.3, 0.2, 0.1])
+    v = (
+        np.array(
+            [
+                [0.59719, 0.35458, 0.04823],
+                [0.07600, 0.90834, 0.01566],
+                [0.02840, 0.13383, 0.83777],
+            ]
+        )
+        @ bright
+    )
+    assert v.min() > ACES_TOE
+    a = v * (v + 0.0245786) - 0.000090537
+    b = v * (0.983729 * v + 0.4329510) + 0.238081
+    m2 = np.array(
+        [
+            [1.60475, -0.53108, -0.07367],
+            [-0.10208, 1.10813, -0.00605],
+            [-0.00327, -0.07276, 1.07602],
+        ]
+    )
+    np.testing.assert_allclose(
+        aces_tonemap(bright, 1.0), np.clip(m2 @ (a / b), 0, 1) ** (1 / 2.2), rtol=1e-12
+    )
 
 
 @pytest.mark.parametrize("level", [0.01, 0.05, 0.13, 0.3, 0.6, 0.9])

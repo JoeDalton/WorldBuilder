@@ -7,12 +7,12 @@ the sea's near look). Issues #11 and #13; the plan is `SHADOWS_PLAN.md`.
 
 | Term | Casters | Receivers | Status |
 |---|---|---|---|
-| Eclipse | spherical bodies (planets, moons) | terrain, far water, clouds, air, CPU light | done |
+| Eclipse | spherical bodies (planets, moons) | terrain, far water, clouds, air, CPU light | done (large discs: caps of the sphere, SUN_PLAN.md part G) |
 | Cloud shadow | the planet's clouds | terrain, sea, objects | done |
 | Terrain shadow, global | mountains | terrain, sea, clouds, objects | done |
 | Terrain shadow, local | nearby ridges | terrain, sea, clouds, objects | done |
-| Ring shadow | rings | planet, clouds, air, objects | planned (I) |
-| Object shadow | tracked models | terrain, sea, models | planned (H) |
+| Ring shadow | rings | planet, clouds, air, objects | done |
+| Object shadow | tracked models | terrain, sea, models | done (a penumbra from the sun's size: SUN_PLAN.md part H) |
 
 The planet's own shadow is not one of them: it is the air's
 (`atmoSunlight`, `atmoShadow`, see [the atmosphere](atmosphere.md)) or an
@@ -20,11 +20,16 @@ airless body's day/night line, as before.
 
 ## The sun
 
-The sun is a direction plus an angular radius, so the disc the sky draws is
-its physical size: one value, `SunLook.angular_radius`
-(`shadows.SUN_ANGULAR_RADIUS`, 0.55°, about twice the real sun's so that the
-disc reads at any resolution). `Sky(sun_angular_radius=)` draws it and
-`Shadows(sun_angular_radius)` shapes every penumbra with it.
+At infinity the sun is a direction plus an angular radius
+(`SunLook.angular_radius`, `shadows.SUN_ANGULAR_RADIUS`, 0.55°, about twice
+the real sun's so that the disc reads at any resolution), shaping every
+penumbra. A sun with a position ([The sun](sun.md)) is a sphere: its angular
+radius is asin(R / d) at each point (`sun.glsl`'s `sunAngularRadiusAt`,
+`Shadows.sun_angular_radius_at`), `Shadows.set_sun_geometry` gives it to the
+shaders, and `Shadows._cull` takes the true penumbra cone of a sphere lit by a
+sphere. Two large discs (both past 0.05 rad) eclipse as caps of the sphere
+(`cap_coverage`); the objects' shadows have its penumbra
+(`ShadowSettings.caster_soft_samples`).
 
 ## `Shadows` and `shadows.glsl`
 

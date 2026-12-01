@@ -89,6 +89,12 @@ shadows, near and far), mesa_above (straight down on a mesa from
 dusk_above_clouds (2.7 km, in the deck, and 4.5 km, over it, looking north,
 the sun 4 degrees up in the west). A world with a field (a ring) also has
 ring_orbit: 6 radii over the body nearest the first field, looking down.
+The sun with a position (SunView, skipped at infinity): sun_far (400 km
+over the point under it, looking up at it), sun_10r, sun_3r, sun_1_2r (that
+many of its radii from its centre, on a line 20 degrees off the one to the
+home planet, looking at it), eclipse_corona (in the moon's shadow in space,
+where it looks 5 % wider than the sun, looking at it: the corona round it).
+
 Every other pose has the sun at azimuth 210, elevation 35, as seen there.
 """
 
@@ -131,8 +137,24 @@ class AimedSun:
     offset: float = 0.0
 
 
-#: Sun per pose: (azimuth, elevation) as seen there, or an :class:`AimedSun`;
-#: default (210, 35).
+@dataclass(frozen=True)
+class SunView:
+    """A pose toward a sun with a position (SUN_PLAN.md part I), placed once
+    the sun is (at 210, 35 from the reference point): *radii* of its radii
+    from its centre, on a line 20 degrees off the one to the home planet
+    (``tools.sun_view_pose``: no planet in the way), looking at it (None:
+    400 km over the point under it, looking up); *eclipse*: in the moon's shadow
+    in space instead, behind it, looking at it, the sun behind
+    it (its corona round it): where the moon looks 5 % wider than the sun.
+    Skipped for a sun at infinity.
+    """
+
+    radii: float | None = None
+    eclipse: bool = False
+
+
+#: Sun per pose: (azimuth, elevation) as seen there, an :class:`AimedSun`,
+#: or a :class:`SunView` (the pose placed from the sun); default (210, 35).
 SUNS = {
     "sunset": (270.0, 3.0),
     "night_orbit": (90.0, -60.0),
@@ -152,6 +174,11 @@ SUNS = {
     "mesa_above": (270.0, 8.0),
     "dusk_in_clouds": (270.0, 4.0),
     "dusk_above_clouds": (270.0, 4.0),
+    "sun_far": SunView(),
+    "sun_10r": SunView(10.0),
+    "sun_3r": SunView(3.0),
+    "sun_1_2r": SunView(1.2),
+    "eclipse_corona": SunView(eclipse=True),
 }
 
 
@@ -252,6 +279,12 @@ def _poses(demo: WorldDemo) -> dict:
     beach = _beach_pose(home)
     if beach is not None:
         poses["beach"] = beach
+    # The sun with a position (SunView: placed from it, in main)
+    reference = (ref_lat, ref_lon, 3000.0, 0.0, 0.0, 0, 0)
+    for name in ("sun_far", "sun_10r", "sun_3r", "sun_1_2r"):
+        poses[name] = reference
+    if len(demo.bodies) > 1:
+        poses["eclipse_corona"] = reference
     if demo.world.spec.fields and len(demo.bodies) > 0:
         field = np.array(demo.world.spec.fields[0].position)
         index = min(
@@ -287,6 +320,35 @@ def _aim_sun(demo: WorldDemo, sun: AimedSun) -> None:
     side /= np.linalg.norm(side)
     angle = math.radians(sun.offset)
     demo.world.world.set_sun(math.cos(angle) * toward + math.sin(angle) * side)
+
+
+def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
+    """:returns: a :class:`SunView`'s pose (as :func:`_poses`'), the sun
+    placed; None for a sun at infinity"""
+    geometry = demo.world.world.sun_geometry
+    if not geometry.positioned:
+        return None
+    centre = np.asarray(geometry.look.position, dtype=np.float64)
+    if view.eclipse:
+        moon = demo.bodies[1]
+        demo.world.world.set_sun(  # the moon between the home planet and it
+            moon.position - demo.bodies[0].position, about=demo.bodies[0].name
+        )
+        geometry = demo.world.world.sun_geometry
+        centre = np.asarray(geometry.look.position)
+        away = (moon.position - centre) / np.linalg.norm(moon.position - centre)
+        lat, lon = (float(v[0]) for v in latlon(away[None, :]))
+        # Where the moon looks 5 % wider than the sun: a total eclipse, its
+        # corona all round.
+        alpha = float(geometry.angular_radius_at(moon.position))
+        distance = moon.radius / math.sin(min(1.05 * alpha, 1.5))
+        return (lat, lon, distance - moon.radius, 0.0, -89.9, 0, 1)
+    if view.radii is None:  # 400 km over the point under it, looking up
+        home = demo.bodies[0]
+        toward = (centre - home.position) / np.linalg.norm(centre - home.position)
+        lat, lon = (float(v[0]) for v in latlon(toward[None, :]))
+        return (lat, lon, 400e3, 0.0, 89.9, 0, 0)
+    return (*tools.sun_view_pose(demo, view.radii), 0, 0)
 
 
 def _beach_pose(home) -> tuple | None:
@@ -427,7 +489,15 @@ def main() -> None:
         sun = SUNS.get(name, (210.0, 35.0))
         if name == "at" and args.sun is not None:
             sun = tuple(args.sun)
-        if isinstance(sun, AimedSun):
+        if isinstance(sun, SunView):
+            tools.set_local_sun(demo, 210.0, 35.0)
+            pose = _sun_view(demo, sun)
+            if pose is None:
+                print(f"{name:<13} skipped: the sun is at infinity")
+                continue
+            lat, lon, alt, heading, pitch, view, body = pose
+            demo.place_camera(lat, lon, alt, heading, pitch, demo.bodies[body])
+        elif isinstance(sun, AimedSun):
             _aim_sun(demo, sun)
         else:
             tools.set_local_sun(demo, *sun)

@@ -29,6 +29,7 @@ Usage::
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -38,7 +39,15 @@ from numpy.typing import ArrayLike, NDArray
 if TYPE_CHECKING:
     from world_builder.world import SunLook
 
-__all__ = ["GAIN_LUT_SIZE", "SOLAR_RADIUS_M", "GainLut", "SunGeometry"]
+__all__ = [
+    "GAIN_LUT_SIZE",
+    "SOLAR_RADIUS_M",
+    "GainLut",
+    "SunGeometry",
+    "representative_point",
+    "sphere_light_cosine",
+    "widened_a",
+]
 
 #: The Sun's radius, metres (IAU nominal): the shipped worlds' sun
 SOLAR_RADIUS_M = 6.957e8
@@ -185,3 +194,42 @@ class SunGeometry:
             f"SunGeometry(position={tuple(self._position)}, "
             f"radius={self._radius:g}, d_ref={self.reference_distance_m:g})"
         )
+
+
+# ── a surface lit by a sphere (shaders/sun_light.glsl's twins) ───────────────
+
+
+def sphere_light_cosine(n_dot_l: ArrayLike, sin_radius: float) -> np.ndarray:
+    """``sphereLightCosine``: a uniform sphere's light on a surface, against
+    a point's at normal incidence (max(N.L, 0) while the disc is wholly up)."""
+    c = np.asarray(n_dot_l, dtype=np.float64)
+    s2 = float(sin_radius) ** 2
+    if s2 <= 0.0:
+        return np.maximum(c, 0.0)
+    sin_theta = np.sqrt(np.maximum(1.0 - c * c, 1e-12))
+    x = math.sqrt(1.0 / s2 - 1.0)
+    y = -x * (c / sin_theta)
+    sty = sin_theta * np.sqrt(np.maximum(1.0 - y * y, 0.0))
+    e = (c * np.arccos(np.clip(y, -1.0, 1.0)) - x * sty) * s2 + np.arctan(sty / x)
+    cut = np.maximum(e, 0.0) / (math.pi * s2)
+    return np.where(c * c > s2, np.maximum(c, 0.0), cut)
+
+
+def representative_point(
+    r: ArrayLike, toward: ArrayLike, sin_radius: float
+) -> np.ndarray:
+    """``sunRepresentativeL``: toward the disc's point nearest the ray r, the
+    disc's centre *toward*."""
+    r = np.asarray(r, dtype=np.float64)
+    centre = np.asarray(toward, dtype=np.float64)
+    to_ray = np.sum(centre * r, axis=-1, keepdims=True) * r - centre
+    length = np.linalg.norm(to_ray, axis=-1, keepdims=True)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        share = np.where(length > 0.0, np.clip(sin_radius / length, 0.0, 1.0), 0.0)
+    p = centre + to_ray * share
+    return p / np.linalg.norm(p, axis=-1, keepdims=True)
+
+
+def widened_a(a: ArrayLike, sin_radius: float) -> np.ndarray:
+    """``sunWidenedA``: the GGX a a sphere widens a lobe to."""
+    return np.clip(np.asarray(a, dtype=np.float64) + 0.5 * sin_radius, 0.0, 1.0)

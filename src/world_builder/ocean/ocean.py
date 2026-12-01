@@ -188,6 +188,14 @@ _ACES_M2 = np.array(
 )
 
 
+#: display.glsl's toe: under ACES_TOE (the input matrix's v) the curve is
+#: ACES_TOE_VALUE * (v / ACES_TOE) ** ACES_TOE_POWER, the fit's value and
+#: slope there (the fit alone crushed v < 0.00325 to black, with a hard edge)
+ACES_TOE = 0.01
+ACES_TOE_VALUE = 0.0010525346409898456
+ACES_TOE_POWER = 1.7278107219872314
+
+
 def aces_tonemap(color: ArrayLike, exposure: float = DEFAULT_EXPOSURE) -> np.ndarray:
     """The shaders' ``aces_tonemap(color * exposure)``: linear light to the
     display colour (gamma 1/2.2) that the sky and terrain write.
@@ -199,7 +207,9 @@ def aces_tonemap(color: ArrayLike, exposure: float = DEFAULT_EXPOSURE) -> np.nda
     v = _ACES_M1 @ (np.asarray(color, dtype=np.float64) * exposure)
     a = v * (v + 0.0245786) - 0.000090537
     b = v * (0.983729 * v + 0.4329510) + 0.238081
-    return np.clip(_ACES_M2 @ (a / b), 0.0, 1.0) ** (1.0 / 2.2)
+    toe = ACES_TOE_VALUE * (np.maximum(v, 0.0) / ACES_TOE) ** ACES_TOE_POWER
+    f = np.where(v < ACES_TOE, toe, a / b)
+    return np.clip(_ACES_M2 @ f, 0.0, 1.0) ** (1.0 / 2.2)
 
 
 #: display.glsl's KEEP_HUE_FROM and KEEP_HUE_TO: where displayColour starts
@@ -240,6 +250,8 @@ def aces_inverse(display: ArrayLike) -> np.ndarray:
     qb = 0.0245786 - 0.4329510 * w
     qc = -(0.000090537 + 0.238081 * w)
     v = (-qb + np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa)
+    toe = ACES_TOE * (np.maximum(w, 0.0) / ACES_TOE_VALUE) ** (1.0 / ACES_TOE_POWER)
+    v = np.where(w < ACES_TOE_VALUE, toe, v)
     return np.maximum(_ACES_M1_INV @ v, 0.0)
 
 

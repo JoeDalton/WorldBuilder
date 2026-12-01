@@ -94,10 +94,18 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   `space_ambient`. Given as `World(fields=[...])`; it takes the world's pool,
   `asteroids` settings, sun, clock (the rocks turn with the game's time) and
   the bodies' textures. Its rocks are massless.
-- **`SunLook`**: the direction toward the sun, its colour above any air,
-  and its `angular_radius` (radians): the disc the sky draws and every
-  eclipse's penumbra ([Shadows](shadows.md)).
-- **`SkyLook`**: `Sky`'s arguments: stars, nebula, sun disc, exposure.
+- **`SunLook`**: at infinity, the direction toward the sun and its
+  `angular_radius` (radians): the disc the sky draws and every eclipse's
+  penumbra ([Shadows](shadows.md)); or a sphere, its `position` and
+  `radius`, its brightness by the inverse square from `reference_distance`
+  (`gain_points` over it), a `mass` or `density` (it pulls, and is solid:
+  `World.sun_body`). Its colour above any air; its `surface`
+  (`SunSurfaceLook`: the disc, its surface, the corona). See [The sun](sun.md).
+- **`ExposureLook`** (`World(exposure=)`): one factor over every part's
+  exposure, following a positioned sun's brightness at the camera
+  (`World.exposure`).
+- **`SkyLook`**: `Sky`'s arguments: stars, nebula, the sun's radiance, exposure (the
+  disc is the sun impostor's, `World.sun_disc`).
 
 Quality is not part of the look. It comes in as `settings=`, a
 `WorldSettings` (see [Quality settings](quality.md)), and

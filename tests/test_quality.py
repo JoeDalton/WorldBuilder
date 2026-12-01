@@ -70,6 +70,7 @@ COST_FIELDS = {
         "cloud_far_reach",
         "object_shadows",
         "caster_map_size",
+        "caster_soft_samples",
     ],
 }
 

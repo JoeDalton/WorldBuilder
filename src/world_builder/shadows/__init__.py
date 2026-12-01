@@ -110,6 +110,9 @@ class ShadowSettings(QualitySettings):
     :ivar object_shadows: whether the game's casting models shadow the
         terrain, the sea and the models (:mod:`world_builder.shadows.casters`)
     :ivar caster_map_size: their shadow map's texels per side
+    :ivar caster_soft_samples: their penumbra from the sun's size: samples a
+        side of its blocker search and filter (n x n each); 0 = none (a
+        sharp edge, 3 x 3)
     """
 
     cloud_shadow_steps: int = knob(
@@ -216,6 +219,16 @@ class ShadowSettings(QualitySettings):
         help="Their shadow map, fitted to them: finer draws sharper shadows "
         "of their smaller parts.",
     )
+    caster_soft_samples: int = knob(
+        4,
+        "Objects' soft shadows",
+        unit="samples",
+        range=(0, 8),
+        advanced=True,
+        help="Their shadows' penumbra as wide as the sun makes it (wide near "
+        "a big sun): samples a side of its search and filter; 0 keeps them "
+        "sharp.",
+    )
 
     LABEL: ClassVar = "Shadows"
     PRESETS: ClassVar = {
@@ -228,6 +241,7 @@ class ShadowSettings(QualitySettings):
             "cloud_far_reach": 0.0,
             "object_shadows": False,
             "caster_map_size": 512,
+            "caster_soft_samples": 0,
         },
         QualityLevel.MID: {
             "cloud_shadow_steps": 4,
@@ -238,6 +252,7 @@ class ShadowSettings(QualitySettings):
             "cloud_light_slices": 2,
             "cloud_far_reach": 2000.0,
             "caster_map_size": 1024,
+            "caster_soft_samples": 3,
         },
         QualityLevel.ULTRA: {
             "cloud_shadow_steps": 12,
@@ -247,6 +262,7 @@ class ShadowSettings(QualitySettings):
             "cloud_far_reach": 8000.0,
             "cloud_light_slices": 2,
             "caster_map_size": 4096,
+            "caster_soft_samples": 6,
         },
     }
 
@@ -410,18 +426,26 @@ class Shadows:
         half-angle the sun's radius a. A sphere meets it when its centre is
         nearer the cone than its radius (the apex, for a centre behind it),
         unless it lies wholly more than R sunward of the body's centre (the
-        cone's sunward part, where nothing is hidden). A sun with a position
-        is seen from each caster's centre (its direction and size there)."""
+        cone's sunward part, where nothing is hidden). A sun with a position:
+        the true cone from each caster toward it (apex between them, its
+        half-angle from both radii), not parallel rays."""
         for index, (_, centre, reach) in enumerate(self._bodies):
             mask = 0
             for k, (radius, position, _) in enumerate(self._bodies):
                 sun, a = self._sun, self._sun_angular_radius
+                apex_distance = radius / math.sin(a)
                 if self._geometry is not None:
+                    # The true penumbra cone of a sphere lit by a sphere: its
+                    # apex between them, R d / (R_sun + R) from the caster,
+                    # its half-angle asin((R_sun + R) / d).
                     sun = self._geometry.direction_at(position)
-                    a = float(self._geometry.angular_radius_at(position))
+                    d = float(self._geometry.distance_at(position))
+                    both = float(self._geometry.look.radius) + radius
+                    a = math.asin(min(both / d, 1.0))
+                    apex_distance = radius * d / both
                 if k == index or (centre - position) @ sun - reach > radius:
                     continue
-                apex = position + sun * (radius / math.sin(a))
+                apex = position + sun * apex_distance
                 offset = centre - apex
                 behind = float(offset @ -sun)
                 aside = float(np.linalg.norm(offset + sun * behind))
@@ -643,10 +667,50 @@ def _body_coverage(
     return np.where(distance <= radius, 1.0, coverage)  # inside it: no sun
 
 
+#: shadows.glsl's SHADOW_SPHERICAL_FROM: both angular radii past it, the
+#: coverage is the caps' overlap on the sphere of directions
+SPHERICAL_FROM = 0.05
+
+
+def cap_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.ndarray:
+    """shadows.glsl's capCoverage: the share of the sun's cap of the sphere of
+    directions another cap covers, exact at any size (Tovchigrechko and
+    Vakser 2001)."""
+    a, b, s = np.broadcast_arrays(
+        *(np.asarray(v, dtype=np.float64) for v in (sun, body, separation))
+    )
+    sun_cap = 2.0 * np.sin(0.5 * a) ** 2
+    body_cap = 2.0 * np.sin(0.5 * b) ** 2
+    # Two cap sectors less the quadrilateral of the centres and the circles'
+    # crossings (L'Huilier's excess), as the shader: well conditioned.
+    h = 0.5 * (a + b + s)
+    sh, sa, sb, sd = np.sin(h), np.sin(h - a), np.sin(h - b), np.sin(h - s)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at_sun = 2.0 * np.arctan(np.sqrt(np.maximum(sa * sd / (sh * sb), 0.0)))
+        at_body = 2.0 * np.arctan(np.sqrt(np.maximum(sb * sd / (sh * sa), 0.0)))
+        excess = 4.0 * np.arctan(
+            np.sqrt(
+                np.maximum(
+                    np.tan(0.5 * h)
+                    * np.tan(0.5 * (h - a))
+                    * np.tan(0.5 * (h - b))
+                    * np.tan(0.5 * (h - s)),
+                    0.0,
+                )
+            )
+        )
+        area = 2.0 * at_sun * sun_cap + 2.0 * at_body * body_cap - 2.0 * excess
+        lens = np.clip(area / (2.0 * math.pi * sun_cap), 0.0, 1.0)
+        inside = np.where(b >= a, 1.0, body_cap / sun_cap)
+    coverage = np.where(s <= np.abs(a - b), inside, lens)
+    return np.where(s >= a + b, 0.0, coverage)
+
+
 def disc_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.ndarray:
     """The share of a uniform disc (the sun) another disc covers: their
     overlap's area over the sun's (shadows.glsl's discCoverage). Angles are
-    taken as flat (small) lengths.
+    taken as flat lengths, unless both radii pass :data:`SPHERICAL_FROM`:
+    then the caps' exact overlap (:func:`cap_coverage`).
 
     :param sun: the sun's angular radius, radians
     :param body: the occluder's angular radius, radians
@@ -669,7 +733,11 @@ def disc_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.
         ) / (math.pi * a * a)
         inside = np.where(b >= a, 1.0, (b * b) / (a * a))
     coverage = np.where(s <= np.abs(a - b), inside, np.clip(lens, 0.0, 1.0))
-    return np.where(s >= a + b, 0.0, coverage)
+    flat = np.where(s >= a + b, 0.0, coverage)
+    spherical = np.minimum(a, b) > SPHERICAL_FROM
+    if not np.any(spherical):
+        return flat
+    return np.where(spherical, cap_coverage(a, b, s), flat)
 
 
 _DEFAULTS: dict | None = None
@@ -786,6 +854,10 @@ def bind_defaults(node: NodePath) -> None:
             "uCasterOn": 0,
             "uCasterMatrix": LMatrix4f.ident_mat(),
             "uCasterBias": LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            "uCasterSoft": LVecBase4f(0.0, 0.0, 0.0, 0.0),
         }
     for name, value in _DEFAULTS.items():
         node.set_shader_input(name, value)
+    from world_builder.shadows.casters import raw_sampler
+
+    node.set_shader_input("uCasterDepth", _DEFAULTS["uCasterMap"], raw_sampler())

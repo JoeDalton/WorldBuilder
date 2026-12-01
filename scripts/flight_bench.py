@@ -38,6 +38,10 @@ Flights (boosted, from the first body's reference point, heading west):
     cruise   camera level, 3 km up, ~15 km/s
     descent  nose straight down from 3 planet radii, until 400 m above the
              ground
+    sun      toward a sun with a position (not run by default; skipped at
+             infinity): from 10 of its radii (terrain_shots.py's sun_10r),
+             nose at it, until 1.5 radii from its centre
+             (worlds/near_sun.yaml: SUN_PLAN.md part I)
 
 Each starts from a settled view, so it measures flying, not the initial fill.
 Per flight it prints the frame count, mean fps, frame time (mean, median,
@@ -187,6 +191,14 @@ def _start(demo: WorldDemo, flight: str) -> None:
         demo._keys["a"] = True
         tools.set_local_sun(demo, *TURN_SUN)
         return
+    if flight == "sun":
+        # 10 of its radii from its centre, looking at it (terrain_shots.py's
+        # sun_10r: off the line to the first body, none in the way).
+        tools.set_local_sun(demo, 210.0, 35.0)
+        demo.place_camera(*tools.sun_view_pose(demo, 10.0))
+        demo._keys["arrow_up"] = True
+        demo._keys["shift"] = True
+        return
     if flight == "descent":
         # Nose straight down, flying forward: the camera's own "down" would
         # point backwards at any other pitch, and climb away.
@@ -259,6 +271,11 @@ def run(
         backlog.append(sum(body.terrain.stats["wanted"] for body in demo.bodies))
         finest.append(demo.body.terrain.stats["finest"])
         last = now
+        if flight == "sun":
+            look = demo.world.world.sun_geometry.look
+            gap = np.linalg.norm(demo.cam_world - np.asarray(look.position))
+            if gap < 1.5 * look.radius:
+                break
         if flight == "descent" and (
             float(np.linalg.norm(demo._relative())) - demo.body.radius - demo._ground
             < 400.0
@@ -308,7 +325,8 @@ def main() -> None:
         "--flight",
         nargs="*",
         default=list(FLIGHTS),
-        help="low, cruise, descent; turn (A held at --at)",
+        help="low, cruise, descent; turn (A held at --at); sun (toward a sun "
+        "with a position)",
     )
     parser.add_argument(
         "--at",
@@ -365,6 +383,9 @@ def main() -> None:
     )
     try:
         for flight in args.flight:
+            if flight == "sun" and not demo.world.world.sun_geometry.positioned:
+                print("sun      skipped: the sun is at infinity")
+                continue
             run(demo, flight, args.seconds, args.profile, trace)
     finally:
         demo.destroy_world()

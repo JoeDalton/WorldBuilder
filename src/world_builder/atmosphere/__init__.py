@@ -400,7 +400,11 @@ class Atmospheres:
         return -1
 
     def transmittance_to_sun(
-        self, index: int, point_world: ArrayLike, sun_direction: ArrayLike
+        self,
+        index: int,
+        point_world: ArrayLike,
+        sun_direction: ArrayLike,
+        sun_radius: float = 0.0,
     ) -> np.ndarray:
         """Sunlight reaching points through atmosphere *index*: the GLSL's
         atmoSunlight on the CPU (the same formula, :func:`depth_toward`, with
@@ -409,6 +413,10 @@ class Atmospheres:
 
         :param point_world: (..., 3) points in the world frame, metres
         :param sun_direction: toward the sun, world frame (any length)
+        :param sun_radius: the sun's angular radius, radians (the shaders'
+            uSunAngularRadius): within it of the geometric horizon, the
+            disc's share above, through the air along that part's middle;
+            0 = a point
         :returns: (..., 3) factors in [0, 1]: 1 above the air, 0 in the
             planet's shadow
         """
@@ -416,12 +424,26 @@ class Atmospheres:
         p = np.asarray(point_world, float) - position
         d = np.asarray(sun_direction, float)
         d = d / np.sqrt(d @ d)
-        if p.ndim == 1:  # one point: in floats, 3x faster than numpy's arrays
-            return self._transmittance_one(index, p, d)
+        if p.ndim == 1:
+            if sun_radius <= 0.0:  # one point: in floats, 3x faster
+                return self._transmittance_one(index, p, d)
+            return self.transmittance_to_sun(index, p[None], d, sun_radius)[0] * 1.0
         rho = np.sqrt(np.sum(p * p, axis=-1))
         r = np.maximum(rho, radius)
         along = p @ d
         cos_sun = along / np.maximum(rho, 1e-9)
+        share = np.ones_like(rho)
+        if sun_radius > 0.0:
+            # atmoSunlight's disc: its share over the geometric horizon, seen
+            # along the middle of that part
+            dip = np.arccos(np.minimum(radius / r, 1.0))
+            above = np.arcsin(np.clip(along / np.maximum(r, 1e-9), -1.0, 1.0)) + dip
+            low = above < sun_radius
+            x = np.clip(-above / sun_radius, -1.0, 1.0)
+            share = np.where(
+                low, 0.5 - (x * np.sqrt(1.0 - x * x) + np.arcsin(x)) / math.pi, 1.0
+            )
+            cos_sun = np.where(low, np.sin(0.5 * (above + sun_radius) - dip), cos_sun)
         # Rayleigh and Mie at once: their scale heights on a last axis.
         heights = np.array([params.rayleigh_height, params.mie_height])
         depth = depth_toward(
@@ -436,6 +458,7 @@ class Atmospheres:
             )
         )
         through = np.where(depth[..., :1] >= 1e9, 0.0, through)  # planet in the way
+        through = through * np.maximum(share, 0.0)[..., None]
         above = (r >= radius + params.height) & (along >= 0.0)
         return np.where(above[..., None], 1.0, through)  # above the air, sun ahead
 
@@ -470,6 +493,7 @@ class Atmospheres:
         sun_direction: ArrayLike,
         sun_color: ArrayLike,
         sky_light: ArrayLike,
+        sun_radius: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray]:
         """The light at points in atmosphere *index*, as the terrain's
         shader lights its ground: for lighting anything else there (Panda3D
@@ -479,6 +503,7 @@ class Atmospheres:
         :param sun_direction: toward the sun, world frame
         :param sun_color: sunlight above the air, linear RGB
         :param sky_light: the sky's light by day, linear RGB
+        :param sun_radius: the sun's angular radius (:meth:`transmittance_to_sun`)
         :returns: (direct, ambient), (..., 3) each: the sunlight through the
             air (0 in the planet's shadow), and the sky light, fading through
             twilight (:func:`twilight`)
@@ -488,7 +513,7 @@ class Atmospheres:
         d = np.asarray(sun_direction, float)
         d = d / np.sqrt(d @ d)
         direct = np.asarray(sun_color, float) * self.transmittance_to_sun(
-            index, point_world, d
+            index, point_world, d, sun_radius
         )
         cos_sun = (p @ d) / np.maximum(np.sqrt(np.sum(p * p, axis=-1)), 1e-9)
         ambient = (

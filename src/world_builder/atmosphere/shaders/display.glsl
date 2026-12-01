@@ -1,6 +1,16 @@
 // Linear radiance to display colour: the tonemap the terrain, the sky, the
 // stars and the clouds share. Include once per shader with #pragma include.
 
+// The ACES fit's toe (Hill's RRT + ODT) crushes everything under v = 0.00325
+// to black, and the 1/2.2 gamma makes the curve all but vertical just above:
+// a dim gradient (a glare's edge, a nebula's) showed a hard edge where it
+// crossed it. Under ACES_TOE the curve is a power of v instead, of the same
+// value and slope there: from 0, with no step (ocean.py's twin; sea.glsl's
+// aces_inverse undoes it).
+const float ACES_TOE = 0.01;
+const float ACES_TOE_VALUE = 0.0010525346409898456;  // the fit's a / b at ACES_TOE
+const float ACES_TOE_POWER = 1.7278107219872314;     // its slope there, matched
+
 vec3 aces_tonemap(vec3 color) {
     mat3 m1 = mat3(
         0.59719, 0.07600, 0.02840,
@@ -15,7 +25,9 @@ vec3 aces_tonemap(vec3 color) {
     vec3 v = m1 * color;
     vec3 a = v * (v + 0.0245786) - 0.000090537;
     vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
-    return pow(clamp(m2 * (a / b), 0.0, 1.0), vec3(1.0 / 2.2));
+    vec3 toe = ACES_TOE_VALUE * pow(max(v, vec3(0.0)) / ACES_TOE, vec3(ACES_TOE_POWER));
+    vec3 f = mix(a / b, toe, lessThan(v, vec3(ACES_TOE)));
+    return pow(clamp(m2 * f, 0.0, 1.0), vec3(1.0 / 2.2));
 }
 
 // The brightest channel of a linear colour (never 0: it divides).

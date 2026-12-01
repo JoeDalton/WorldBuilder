@@ -126,16 +126,21 @@ def test_deep_space_is_the_cube_of_asteroids():
         (DEEP, (-0.45, -0.85, 0.3)),
     ],
 )
-def test_the_shipped_suns_are_seen_from_the_first_body_as_before(path, direction):
-    """A real sphere, placed so its anchor (the first body, or the origin)
-    sees the sun at infinity they had: same direction, 0.55 degrees, gain 1."""
+def test_the_shipped_suns_are_the_sun_at_1_au(path, direction):
+    """The Sun (its radius and mean density) 1 AU from the first body (or the
+    origin), in the direction of the sun at infinity they had: its real size
+    (0.27 degrees of radius), gain 1 there."""
     world = parse_world(path)
     anchor = world.bodies[0].position if world.bodies else (0.0, 0.0, 0.0)
     sun = SunGeometry(world.sun, anchor)
     assert sun.positioned
     expected = np.asarray(direction) / np.linalg.norm(direction)
     np.testing.assert_allclose(sun.direction_at(anchor), expected, atol=1e-12)
-    assert sun.angular_radius_at(anchor) == pytest.approx(SUN_ANGULAR_RADIUS, 1e-10)
+    assert sun.distance_at(anchor) == pytest.approx(1.495978707e11, rel=1e-12)
+    assert sun.angular_radius_at(anchor) == pytest.approx(
+        math.asin(SOLAR_RADIUS_M / 1.495978707e11), 1e-10
+    )
+    assert world.sun.density == 1408.0
     assert sun.gain_at(anchor) == pytest.approx(1.0, 1e-10)
 
 
@@ -246,6 +251,8 @@ FILE_SUN = {
         "streamers": 0.5,
         "corona_reach": 6.0,
     },
+    "mass": None,
+    "density": None,
 }
 #: A positioned sun with a gain point of three values
 BAD_GAIN = {
@@ -560,3 +567,17 @@ def test_float_depth_props_ask_for_a_float_buffer():
 
     props = float_depth_fbprops()
     assert props.get_float_depth() and props.get_depth_bits() == 32
+
+
+def test_the_near_sun_world_has_the_old_shipped_sun():
+    """near_sun.yaml (SUN_PLAN.md part I): the Sun's radius and density,
+    0.55 degrees of radius from the home planet (the shipped worlds' before
+    they took the real size), its light there as on the other worlds."""
+    world = parse_world(WORLDS / "near_sun.yaml")
+    home = world.bodies[0]
+    sun = SunGeometry(world.sun, home.position)
+    assert world.sun.radius == SOLAR_RADIUS_M and world.sun.density == 1408.0
+    assert world.sun.body_mass == pytest.approx(1.989e30, rel=0.01)  # the Sun's
+    assert sun.angular_radius_at(home.position) == pytest.approx(SUN_ANGULAR_RADIUS)
+    assert sun.gain_at(home.position) == pytest.approx(1.0)
+    assert [f.name for f in world.fields] == ["rocks"]

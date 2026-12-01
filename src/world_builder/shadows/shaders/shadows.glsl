@@ -59,6 +59,12 @@ uniform sampler2DShadow uCasterMap;
 uniform int   uCasterOn;
 uniform mat4  uCasterMatrix;
 uniform vec4  uCasterBias;
+// The sun's size (CasterMap, ShadowSettings.caster_soft_samples): the same
+// map read raw (the blockers' depth), and the penumbra: its uv a unit of map
+// depth behind a blocker (span tan(a) / side), its widest uv, n (samples a
+// side, 0: none).
+uniform sampler2D uCasterDepth;
+uniform vec4  uCasterSoft;
 // How far along the sun's ray a cloud billboard looks for the clouds that
 // shade it, past its own march (cloud_field.glsl's cloudFarDepth), metres;
 // 0 = no farther (ShadowSettings.cloud_far_reach).
@@ -72,7 +78,42 @@ const float ECLIPSE_SKY_FLOOR = 0.15;
 // The share of a uniform disc of radius sunR that a disc of radius occR
 // covers, their centres sep apart (angles, taken as flat lengths): the
 // overlap's area over the first disc's.
+// The same for caps of the sphere of directions (exact for any size; the
+// two caps' overlap, Tovchigrechko and Vakser 2001): what discCoverage
+// switches to when both are wider than SHADOW_SPHERICAL_FROM. Flat discs
+// are then off by more than 1e-4, and float32 still holds the caps'
+// 1 - cos; a small disc sees a nearly straight edge of the other, which the
+// flat form has right.
+const float SHADOW_SPHERICAL_FROM = 0.05;
+float capCoverage(float sunR, float occR, float sep) {
+    if (sep >= sunR + occR) {
+        return 0.0;
+    }
+    float sunCap = 2.0 * sin(0.5 * sunR) * sin(0.5 * sunR);  // 1 - cos
+    if (sep <= abs(sunR - occR)) {
+        float occCap = 2.0 * sin(0.5 * occR) * sin(0.5 * occR);
+        return occR >= sunR ? 1.0 : occCap / sunCap;
+    }
+    // The lens: two cap sectors (their angles at the centres, between the
+    // circles' crossings) less the quadrilateral of the centres and the
+    // crossings, twice the excess of triangle (sun, crossing, occluder):
+    // half-angle tangents and L'Huilier's formula, every term small and
+    // well conditioned in float32 (the closed forms with acos lose it).
+    float s = 0.5 * (sunR + occR + sep);
+    float ss = sin(s), sa = sin(s - sunR), sb = sin(s - occR), sd = sin(s - sep);
+    float atSun = 2.0 * atan(sqrt(max(sa * sd / (ss * sb), 0.0)));  // opposite occR
+    float atOcc = 2.0 * atan(sqrt(max(sb * sd / (ss * sa), 0.0)));  // opposite sunR
+    float excess = 4.0 * atan(sqrt(max(tan(0.5 * s) * tan(0.5 * (s - sunR))
+                                       * tan(0.5 * (s - occR)) * tan(0.5 * (s - sep)), 0.0)));
+    float occCap = 2.0 * sin(0.5 * occR) * sin(0.5 * occR);
+    float area = 2.0 * atSun * sunCap + 2.0 * atOcc * occCap - 2.0 * excess;
+    return clamp(area / (2.0 * SHADOW_PI * sunCap), 0.0, 1.0);
+}
+
 float discCoverage(float sunR, float occR, float sep) {
+    if (min(sunR, occR) > SHADOW_SPHERICAL_FROM) {
+        return capCoverage(sunR, occR, sep);
+    }
     if (sep >= sunR + occR) {
         return 0.0;
     }
@@ -242,10 +283,50 @@ float casterShadow(vec3 rel, vec3 N, vec3 L) {
     if (ref <= 0.0) {
         return 1.0;
     }
+    float texel = uCasterBias.z;
+    int n = int(uCasterSoft.z);
+    // The sun's size: a penumbra as wide as the depth behind the blockers
+    // (PCSS): their mean depth over the widest it could be, then n x n
+    // comparisons over it. Under a texel and a half, the plain 3 x 3 below.
+    float search = min((s.z - uCasterBias.y) * uCasterSoft.x, uCasterSoft.y);
+    if (n >= 2 && search > 1.5 * texel) {
+        float sum = 0.0;
+        float found = 0.0;
+        for (int y = 0; y < n; ++y) {
+            for (int x = 0; x < n; ++x) {
+                vec2 at = (vec2(x, y) + 0.5) / float(n) * 2.0 - 1.0;
+                float d = texture(uCasterDepth, s.xy + at * search).r;
+                if (d < ref) {
+                    sum += d;
+                    found += 1.0;
+                }
+            }
+        }
+        if (found == 0.0) {
+            return 1.0;
+        }
+        float penumbra = (s.z - uCasterBias.y - sum / found) * uCasterSoft.x;
+        if (penumbra > 1.5 * texel) {
+            float width = min(penumbra, uCasterSoft.y);
+            float lit = 0.0;
+            for (int y = 0; y < n; ++y) {
+                for (int x = 0; x < n; ++x) {
+                    vec2 at = (vec2(x, y) + 0.5) / float(n) * 2.0 - 1.0;
+                    lit += texture(uCasterMap, vec3(s.xy + at * width, ref));
+                }
+            }
+            lit /= float(n * n);
+            // Wider than the map lets it be: the true penumbra's shadow is
+            // lighter (the average over it fades a shadow past its umbra's
+            // tip, up to that).
+            float kept = width / penumbra;
+            return 1.0 - (1.0 - lit) * kept * kept;
+        }
+    }
     float lit = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            lit += texture(uCasterMap, vec3(s.xy + vec2(x, y) * uCasterBias.z, ref));
+            lit += texture(uCasterMap, vec3(s.xy + vec2(x, y) * texel, ref));
         }
     }
     return lit / 9.0;

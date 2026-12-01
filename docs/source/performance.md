@@ -3077,6 +3077,37 @@ shader and the fix interleaved:
 Within noise. At noon (the window rising more than three slices) the frame
 is the same to 0.1/255 on average.
 
+## 45. The sun as a sphere (#61, SUN_PLAN.md parts D to J, 2026-11-30)
+
+The sun impostor, its surface, the corona and prominences, the sphere-light
+terms and the objects' penumbra. `frame_profile.py --offscreen --size "2560
+1440"` (its `sun` column: the impostor shown less hidden; the corona and
+prominences are in the `sky` column, the sky draws them), median frames:
+
+| pose | frame | sky | sun |
+|---|---|---|---|
+| three_planets, ground | 9.46 | 0.37 | 0.04 |
+| looking at the sun from the ground | 5.55 | 0.45 | 0.03 |
+| looking at it from 400 km | 3.70 | 0.32 | 0.04 |
+| near_sun (3 radii), from the ground | 6.84 | 1.60 | 0.36 |
+| near_sun, from 400 km | 4.90 | 1.45 | 0.38 |
+| 1.3 radii from it (the surface fills the view) | 4.17 | 0.75 | 0.16 |
+
+Today's sun costs nothing measurable. Near it, the impostor is under 0.4 ms
+and the corona and prominences add ~0.8-0.9 ms to the sky with all the view
+inside the corona's reach (6 radii): over the plan's 0.5 ms; the step counts
+(`SunSettings.prominence_steps`, `corona_steps`) are the knobs. On the way
+there: the corona's streamers sampled once a ray instead of every step, the
+cells searched over 8 instead of 27, the granules' second pattern only while
+crossfading, and the corona drawn by the sky rather than over a cap as wide
+as it (the sky drawn twice there): 2.8 ms to the figures above.
+
+`terrain_shots.py` (1600 x 900, 30 frames): near_sun's `sun_far` 2.50 ms,
+`sun_3r` 2.54, `eclipse_corona` 2.64; three_planets' `sun_far` 2.73,
+`sun_3r` 3.60, `eclipse_corona` 2.77. `flight_bench.py near_sun.yaml
+--flight sun --size "2560 1440"`: from 10 radii to 1.5, mean 2.6 ms, p99
+3.5, max 4.3 (283 frames: the boost follows the altitude over the sun).
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the
