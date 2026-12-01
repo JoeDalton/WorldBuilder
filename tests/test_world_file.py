@@ -581,3 +581,17 @@ def test_the_near_sun_world_has_the_old_shipped_sun():
     assert sun.angular_radius_at(home.position) == pytest.approx(SUN_ANGULAR_RADIUS)
     assert sun.gain_at(home.position) == pytest.approx(1.0)
     assert [f.name for f in world.fields] == ["rocks"]
+
+
+def test_a_key_given_twice_is_refused(tmp_path):
+    """YAML keeps the last of two equal keys without a word: a world file
+    with one twice (near_sun.yaml's exposure, once) is refused, naming the
+    file, the key and its line, in the world file and in a linked one."""
+    world = tmp_path / "world.yaml"
+    world.write_text("bodies: []\nfields: []\nbodies: []\n")
+    with pytest.raises(ConfigError, match=r"world\.yaml.*'bodies'.*line 3"):
+        parse_world(world)
+    (tmp_path / "body.yaml").write_text("a: {x: 1, x: 2}\n")
+    world.write_text("bodies: [{file: body.yaml}]\nfields: []\n")
+    with pytest.raises(ConfigError, match=r"body\.yaml.*'x'.*line 1"):
+        parse_world(world)

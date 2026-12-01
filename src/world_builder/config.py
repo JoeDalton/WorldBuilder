@@ -138,7 +138,7 @@ def expand(data: Any, base_dir: Path | None, stack: tuple[str, ...] = ()) -> Any
             if name in stack:
                 raise ConfigError(f"files link in a circle: {[*stack, name]}")
             try:
-                loaded = yaml.safe_load((base_dir / name).read_text())
+                loaded = _load_yaml(base_dir / name)
             except OSError as error:
                 raise ConfigError(f"file: {name}: {error.strerror}") from None
             if not isinstance(loaded, Mapping):
@@ -151,10 +151,39 @@ def expand(data: Any, base_dir: Path | None, stack: tuple[str, ...] = ()) -> Any
     return data
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """YAML's safe loader, refusing a key given twice in a mapping (YAML
+    keeps the last one without a word: a world file's exposure given twice
+    went unseen)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen: set = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                line = key_node.start_mark.line + 1
+                raise ConfigError(
+                    f"{self.name}: key {key!r} given twice (again on line {line})"
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def _load_yaml(path: Path) -> Any:
+    """:returns: the YAML document in *path* (:class:`_StrictLoader`)
+    :raises OSError: the file cannot be read"""
+    loader = _StrictLoader(path.read_text())
+    loader.name = str(path.name)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
 def load_document(path: Path | str) -> dict:
     """:returns: the YAML mapping in *path*, its links expanded"""
     path = Path(path)
-    data = yaml.safe_load(path.read_text())
+    data = _load_yaml(path)
     if not isinstance(data, Mapping):
         raise ConfigError(f"{path}: must hold a mapping")
     return expand(data, path.parent, (path.name,))
