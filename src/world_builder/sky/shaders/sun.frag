@@ -2,7 +2,7 @@
 
 // The sun impostor (world_builder.sky.sun): its disc as a sphere
 // (antialiased by the pixel's footprint, limb-darkened per channel, its
-// surface: granulation, supergranules, spots, faculae) and the sky round its
+// surface: its magma's granules and supergranules, spots, faculae) and the sky round its
 // edge (as sky.frag, glare, corona and all), seen through every atmosphere.
 // Drawn just after the sky sphere, before the stars, over a cap a few pixels
 // wider than the disc. The disc writes its own depth (the ray's
@@ -25,9 +25,8 @@ uniform vec3  uLimbU;            // limb darkening (SunSurfaceLook.limb_u, limb_
 uniform vec3  uLimbV;
 uniform vec3  uSunLimbScale;     // 1 / the darkened disc's mean: a uniform one's light
 // The surface (sun_surface.glsl's sunSurface; SunSurfaceLook, SunSettings)
-uniform int   uSunDetail;        // 1 to 3
-uniform vec4  uGranules;         // granules: frequency, contrast; network: the same
-uniform vec2  uGranuleTime;      // the first seed of the two, their crossfade
+uniform int   uSunDetail;        // the magma's scales drawn, 1 to 3
+uniform float uSunTime;          // its flow's clock, seconds
 uniform vec4  uSpots;            // threshold, faculae, cover
 
 // The disc's radius on screen (pixels) over which its relief comes in
@@ -50,12 +49,12 @@ void main() {
         float tc = D * dot(dir, L);
         uint seed = uint(uSunSeed);
         vec3 limb = limbDarkening(disc.y, uLimbU, uLimbV);
-        float surface = 1.0;
+        vec3 surface = vec3(1.0);
         if (disc.x > 0.0 && D > 1.0) {
             float hit = tc - disc.y;  // radii to the surface
             vec3 p = normalize(o + ds * hit);
             surface = sunSurface(p, disc.y, max(hit, 1e-3) * uSunPixelAngle, uSunDetail,
-                                 uGranules, uGranuleTime, uSpots, seed);
+                                 uSunTime, uSpots, seed);
         }
         // Its light: a uniform disc's on the whole (uSunLimbScale).
         colour += sunLightAlong(dir, transmittance, disc, limb * uSunLimbScale * surface);

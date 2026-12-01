@@ -28,11 +28,16 @@ bodies:
         pole: [0.0, 0.0, 1.0]
         rotation_period_s: 2190000.0
         seed: 7
-        granule_size: 0.0015
-        granulation: 0.15
-        granule_lifetime_s: 600.0
-        supergranule_size: 0.045
-        supergranulation: 0.02
+        magma:                    # its surface (MagmaLook): physical, a narrow range
+          t_min: 5550.0           # kelvin: the coolest lanes
+          t_max: 6300.0           # the hottest granules
+          scales:                 # in priority order (SunSettings.detail draws the first n)
+            - {size: 0.0015, weight: 1.0, period_s: 600.0}    # granules, ~1 Mm
+            - {size: 0.045, weight: 0.2, period_s: 86400.0}   # supergranules, ~30 Mm
+            - {size: 0.0007, weight: 0.4, period_s: 300.0}    # finer granules
+          flow: 0.6               # how far the flow slides it (texels)
+          flow_scale: 10.0        # its steering noise this many times larger
+          seed: 7
         spot_cover: 0.02
         faculae: 0.3
         chromosphere: 0.0003

@@ -117,12 +117,17 @@ bodies:
         glare: 1e-4                 # lens glare at the disc's edge, share of its light
         pole: [0, 0, 1]             # its rotation axis
         rotation_period_s: 2.19e6   # 0: none
-        seed: 7                     # its noises'
-        granule_size: 0.0015        # sizes: shares of its radius (granules ~1 Mm)
-        granulation: 0.15           # contrasts
-        granule_lifetime_s: 600     # one pattern fades into the next over it
-        supergranule_size: 0.045    # the network's cells (~30 Mm)
-        supergranulation: 0.02
+        seed: 7                     # its spots', prominences' and corona's noises
+        magma:                      # MagmaLook, every key required (docs: sun.md)
+          t_min: 5550.0             # kelvin: the coolest lanes
+          t_max: 6300.0             # the hottest granules
+          scales:                   # 1 to 4, in priority order (detail draws the first n)
+            - {size: 0.0015, weight: 1.0, period_s: 600.0}   # size: a feature's width, in its radii
+            - {size: 0.045, weight: 0.2, period_s: 86400.0}
+            - {size: 0.0007, weight: 0.4, period_s: 300.0}
+          flow: 0.6                 # how far the flow slides it (texels)
+          flow_scale: 10.0          # its steering noise this many times larger
+          seed: 7                   # the scales' rotations
         spot_cover: 0.02            # share of the 5-35 degree bands
         faculae: 0.3                # brightening near the limb, round the spots
         chromosphere: 3e-4          # gains: shares of the disc's light

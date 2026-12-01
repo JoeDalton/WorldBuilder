@@ -107,6 +107,10 @@ SUNS = {
     "clouds_low": (210.0, 20.0),
 }
 DEFAULT_SUN = (210.0, 35.0)
+#: Poses toward the star, that many of its radii from its centre
+#: (``tools.sun_view_pose``, terrain_shots.py's of the same names); not
+#: default: ``--pose sun_3r`` on a world with a star (near_sun.yaml)
+SUN_VIEWS = {"sun_10r": 10.0, "sun_3r": 3.0, "sun_1_2r": 1.2}
 
 
 def _poses(demo: WorldDemo) -> dict:
@@ -353,9 +357,14 @@ def main() -> None:
     default = list(BENCH_POSES if args.scene else POSES)
     try:
         for name in (args.pose or default) + extra:
-            lat, lon, alt, heading, pitch, body = poses[name]
-            demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
-            tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
+            if name in SUN_VIEWS:
+                tools.set_local_sun(demo, *DEFAULT_SUN)
+                pose = tools.sun_view_pose(demo, SUN_VIEWS[name])
+                demo.place_camera(*pose, demo.home)
+            else:
+                lat, lon, alt, heading, pitch, body = poses[name]
+                demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
+                tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
             settled = tools.settle(demo, args.timeout)
             frame, p95, step = timer(demo, probe, frames)
             row = {"frame": frame, "p95": p95, "step": step}

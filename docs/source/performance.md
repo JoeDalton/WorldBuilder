@@ -3108,6 +3108,27 @@ as it (the sky drawn twice there): 2.8 ms to the figures above.
 --flight sun --size "2560 1440"`: from 10 radii to 1.5, mean 2.6 ms, p99
 3.5, max 4.3 (283 frames: the boost follows the altitude over the sun).
 
+## 46. The sun's magma (#61, 2026-12-01)
+
+The sun's surface as the magma material (granules and supergranules
+flowing, two scales at the HIGH preset's `SunSettings.detail` 2; design:
+`docs/superpowers/specs/2026-12-01-magma-material-design.md`), against the
+cellular granulation before it. `frame_profile.py near_sun.yaml --offscreen
+--size "2560 1440" --pose sun_1_2r sun_3r` (its new sun poses), median
+frames, ms:
+
+| pose | frame before | after | `sun` before | after |
+|---|---|---|---|---|
+| `sun_1_2r` (the surface fills the view) | 3.66 | 3.85 | 1.01 | 1.17 |
+| `sun_3r` | 3.71 | 3.71 | 0.38 | 0.37 |
+
++0.16 ms at most, under the design's 0.3 ms (+0.28 before the final review's fixes put the repeat breakers on the granules). (The `sky` column rose by about
+as much: the impostor is a child of the sky's node, so hiding the sky hides
+it too.) Per pixel and scale: three reads of the 128^3 RGBA8 volume (the
+flow's, two of height), two more and four value noises for the heaviest
+scale (the repeat breakers). Making the volume takes 0.21 s once a
+process, measuring a look (`MagmaInputs`) 0.4 s once a look.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

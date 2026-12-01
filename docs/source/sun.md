@@ -99,10 +99,10 @@ as tuned.
   and it hides a farther one and the stars behind it.
 - **Limb darkening** per channel, `I = 1 - u (1 - mu) - v (1 - mu)^2`,
   normalised to a uniform disc's light.
-- **The surface** (`sunSurface`, part E): granulation (cellular noise on the
-  turning sphere, a pattern held most of a granule's life then crossfaded),
-  the supergranules' network, sunspots in their latitude bands, faculae
-  toward the limb. Each layer fades to its mean under ~2 pixels: no shimmer.
+- **The surface** (`sunSurface`): its **magma** (below: granules,
+  supergranules, finer granules, flowing, coloured by their temperature),
+  sunspots in their latitude bands, faculae toward the limb. Each layer
+  fades to its mean under ~2 pixels: no shimmer.
 - **Shown through a filter** once the disc is large on screen (16 to 96
   pixels of radius): its relief darkens its kept hue, or a disc thousands of
   times brighter than white would show no surface. A small disc stays the
@@ -123,11 +123,53 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
 They stop at what is in front of the sky (a bloom over foreground edges needs
 the HDR pipeline). The corona shows round the moon in a total eclipse.
 
-`SunSurfaceLook` holds every artist value (limb terms, glare, granule size,
-contrast and life, network, spot cover, faculae, rotation, the chromosphere,
-prominences and corona gains, the corona's falloff, streamers and reach);
+`SunSurfaceLook` holds every artist value (its magma, limb terms, glare,
+spot cover, faculae, rotation, the chromosphere, prominences and corona
+gains, the corona's falloff, streamers and reach);
 `SunSettings` what it costs (`glare`, `detail`, `prominence_steps`,
 `corona_steps`; [Quality settings](quality.md)).
+
+## The magma
+
+The surface is a material of its own, `world_builder.magma` and
+`shaders/magma.glsl`, made for lava planets too (design:
+`docs/superpowers/specs/2026-12-01-magma-material-design.md`). It is a
+rewrite of the idea of al-ro's "Magma elemental"
+(<https://www.shadertoy.com/view/sdBGWh>; the original in
+`sources/magma_shaders/`):
+
+- **One noise, several scales.** A 128^3 tiling volume of 1/f^3 noise (its
+  main band 8 texels: 32 features of 4 texels a period) and its gradient, RGBA8,
+  made once (0.2 s). Each scale of the look (`MagmaScale`: `size`, a
+  feature's width in the surface's units, the sun's radii; `weight`;
+  `period_s`) reads it at its own size and rotation.
+- **The flow** (al-ro's texture distortion, in 3D): a read 10 times
+  coarser (`flow_scale`) gives a slope, laid flat on the surface; two reads
+  slide along it (`flow`), each restarting in turn, crossfaded so no jump
+  shows. Each patch takes its phase from that coarse read, staggered 8
+  cycles over its height's range: they switch at their own moments, the
+  surface's contrast steady within 1 % through a period (nothing pulses).
+- **No repeat.** The scales' sizes and rotations differ; the heaviest
+  scale (the granules) is read twice (a quarter turn apart) and blended by a
+  slow value noise, which also warps it, whatever the detail drawn. The heat's autocorrelation at the volume's
+  period is 0.03 (a plain read's, above 0.8).
+- **Colour.** The heat (low height is hot) maps to a temperature between
+  `t_min` and `t_max` (kelvin, required: the sun's are 5550 and 6300, a
+  physical granulation; a lava field would span ~800 to 1500), then to
+  colour through a blackbody table (Planck's law against the CIE 1931
+  observer, linear Rec. 709). Divided by its mean colour for the scales
+  drawn and the pixel's footprint (a table per look, measured over the
+  sphere), its mean is 1 per channel near and far: the disc's light and hue
+  stay its radiance's (within 1 %; a lava field's wide range within a few
+  percent, a channel without light, its blue, staying 0).
+- **Under its pixels**, a scale is its mean height (the fade-in rule of the
+  other layers). `SunSettings.detail` draws the look's first 1, 2 or 3
+  scales.
+- A planet will pass per-scale read origins (`MagmaInputs.bind(node)`
+  returns the node's `MagmaBinding`; its `set_origins`: camera-relative,
+  wrapped in float64, written in place each frame), so its metre-scale
+  coordinates stay exact in float32; the sun's are zeros. A look's measured
+  inputs are shared (`magma_inputs`), each node's origins its own.
 
 ## Receivers under a big sun (part G)
 
@@ -180,3 +222,5 @@ radii to 1.5, nose at it.
 Measured at 2560 x 1440 (RTX 3070): today's sun 0.02-0.04 ms; 3 radii away
 (39 degrees across, near_sun.yaml as it was then), the impostor 0.16-0.38 ms and the corona and prominences
 ~0.8-0.9 ms more in the sky with all the view inside the corona's reach.
+The magma surface: the impostor 1.17 ms at 1.2 radii (1.01 with the cellular
+surface before it), 0.37 ms at 3 radii (0.38): performance.md section 46.

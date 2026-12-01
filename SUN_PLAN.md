@@ -443,7 +443,8 @@ switch to the sun: it kept the nearest planet for its terrain
 
 - The prominences ("eruptions") are ugly.
 - The surface's noises (granulation, the network: small and large scales)
-  are ugly.
+  are ugly. **Replaced 2026-12-01** by the magma material
+  (`docs/superpowers/specs/2026-12-01-magma-material-design.md`).
 - Looking away from the sun: a faint red circle artifact. **Fixed
   2026-12-01**: not the tonemap; rays leaving the sun pass its axis behind
   the camera, and `sunAboveAlong` cut the corona at h <= 1 and drew the

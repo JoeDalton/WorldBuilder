@@ -1,6 +1,6 @@
 # Sources
 
-The references behind [VEGETATION_PLAN.md](../VEGETATION_PLAN.md), kept as downloaded (November 2026).
+The references behind [VEGETATION_PLAN.md](../VEGETATION_PLAN.md) and the sun's magma, kept as downloaded (November-December 2026).
 Third-party material, for reading only (their own licences apply): nothing here is shipped or built.
 
 ## Papers and presentations
@@ -42,3 +42,9 @@ Outerra's tree distribution and densities (<https://forum.outerra.com/index.php?
 "bubble" against its forest texture (<https://forum.il2sturmovik.com/topic/61283-improved-forest-settings>);
 Ghost of Tsushima's far foliage as an authored texture (secondary sources; talk:
 <https://gdcvault.com/play/1027214/contactUs>).
+
+## Shaders (`magma_shaders/`)
+
+| Files | Reference | What it gives us |
+|---|---|---|
+| [magma_shaders/](magma_shaders/) (`Common`, `Buffer A` to `D`, `Image`) | al-ro, *Magma elemental*, Shadertoy, 2021, MIT (its notice in `Common`). <https://www.shadertoy.com/view/sdBGWh> | The magma material's ideas (`world_builder.magma`, a rewrite, not a copy): a tiling height field slid along its own slope by two reads crossfaded (texture distortion), each patch at its own phase; emission from a blackbody table (Planck's law against the CIE 1931 observer); several scales of one noise |

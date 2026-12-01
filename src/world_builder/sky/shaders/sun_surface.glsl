@@ -7,6 +7,9 @@
 #ifndef SUN_SURFACE_GLSL
 #define SUN_SURFACE_GLSL
 
+#pragma include "../../shaders/hash_noise.glsl"
+#pragma include "../../shaders/magma.glsl"
+
 uniform vec3  uSunRadiance;     // the disc's linear radiance (before the air)
 uniform vec4  uSunDisc;         // toward the sun (unit), its distance in its radii
 uniform float uSunGlare;        // the lens glare (SunSurfaceLook.glare; 0: off)
@@ -78,95 +81,11 @@ vec3 sunLightAlong(vec3 dir, vec3 transmittance, vec3 disc, vec3 limb) {
 // twins are world_builder.sky.sun_surface's of the same names. Points are in
 // the sun's own frame (turned with it), in its radii.
 
-// pcg3d (Jarzynski & Olano 2020): three 32-bit hashes of three integers.
-uvec3 sunHash(uvec3 v) {
-    v = v * 1664525u + 1013904223u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    v ^= v >> 16u;
-    v.x += v.y * v.z;
-    v.y += v.z * v.x;
-    v.z += v.x * v.y;
-    return v;
-}
-
-// Three numbers in [0, 1) for an integer cell and a seed.
-vec3 sunHash01(vec3 cell, uint seed) {
-    uvec3 v = uvec3(ivec3(cell)) + seed * uvec3(1u, 7919u, 104729u);
-    return vec3(sunHash(v) >> 8u) * (1.0 / 16777216.0);
-}
-
-// Cellular noise: (F1, F2), the distances to the nearest two feature points
-// (one a unit cell, kept to its middle half: the 2 x 2 x 2 cells nearest p
-// then hold the nearest, 8 hashes instead of 27).
-vec2 sunCells(vec3 p, uint seed) {
-    vec3 c = floor(p - 0.5);
-    vec3 f = p - c;
-    float f1 = 8.0;
-    float f2 = 8.0;
-    for (int z = 0; z <= 1; ++z) {
-        for (int y = 0; y <= 1; ++y) {
-            for (int x = 0; x <= 1; ++x) {
-                vec3 o = vec3(x, y, z);
-                vec3 q = o + 0.25 + 0.5 * sunHash01(c + o, seed) - f;
-                float d = dot(q, q);
-                if (d < f1) {
-                    f2 = f1;
-                    f1 = d;
-                } else if (d < f2) {
-                    f2 = d;
-                }
-            }
-        }
-    }
-    return sqrt(vec2(f1, f2));
-}
-
-// Value noise in [0, 1], quintic between the lattice's hashes.
-float sunValueNoise(vec3 p, uint seed) {
-    vec3 c = floor(p);
-    vec3 f = p - c;
-    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
-    float x00 = mix(sunHash01(c, seed).x, sunHash01(c + vec3(1, 0, 0), seed).x, u.x);
-    float x10 = mix(sunHash01(c + vec3(0, 1, 0), seed).x, sunHash01(c + vec3(1, 1, 0), seed).x, u.x);
-    float x01 = mix(sunHash01(c + vec3(0, 0, 1), seed).x, sunHash01(c + vec3(1, 0, 1), seed).x, u.x);
-    float x11 = mix(sunHash01(c + vec3(0, 1, 1), seed).x, sunHash01(c + vec3(1, 1, 1), seed).x, u.x);
-    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
-}
-
-// Octaves of value noise, each twice the frequency and half the weight,
-// normalised to [0, 1].
-float sunFbm(vec3 p, uint seed, int octaves) {
-    float sum = 0.0;
-    float weight = 0.5;
-    float total = 0.0;
-    for (int i = 0; i < octaves; ++i) {
-        sum += weight * sunValueNoise(p, seed + uint(i));
-        total += weight;
-        p *= 2.0;
-        weight *= 0.5;
-    }
-    return sum / total;
-}
-
 // A layer's share kept: its features cellRadii across against a pixel's
 // footprint at the surface (radii): 0 under 1.5 pixels (drawn as its mean,
 // no shimmer), all over 4.
 float sunFadeIn(float cellRadii, float footprint) {
     return smoothstep(1.5, 4.0, cellRadii / max(footprint, 1e-9));
-}
-
-// A granule's brightness from its cells: bright centres, dark lanes.
-const float SUN_GRANULE_MEAN = 0.4970;
-float sunGranuleShape(vec2 cells) {
-    return clamp((cells.y - cells.x) * 2.5, 0.0, 1.0);
-}
-
-// The supergranules' network: bright along their edges.
-const float SUN_NETWORK_MEAN = 0.5630;
-float sunNetworkShape(vec2 cells) {
-    return 1.0 - smoothstep(0.0, 0.45, cells.y - cells.x);
 }
 
 // Sunspots and faculae: an fbm of the sphere's point, its spots where it
@@ -186,48 +105,18 @@ float sunSpotBand(vec3 p) {
 
 // The surface's light at point p (its frame, unit), mu the cosine to the
 // view, footprint a pixel's width at the disc's centre (radii; wider by 1 /
-// mu toward the limb), against a smooth disc's: granulation (granules:
-// frequency, contrast; time: the two seeds' first, and the crossfade),
-// supergranules (network: frequency, contrast), spots (spots: threshold, in
-// [0, 1], faculae gain, cover), detail 1 to 3 (2: the network and faculae,
-// 3: a finer granulation octave).
-float sunSurface(vec3 p, float mu, float footprint, int detail, vec4 granules,
-                 vec2 time, vec4 spots, uint seed) {
+// mu toward the limb), against a smooth disc's, per channel: its magma (the
+// first detail scales: granules, supergranules, finer granules; at time,
+// seconds; 1 on average however many are faded) and its spots (spots:
+// threshold, in [0, 1], faculae gain, cover; the faculae from detail 2).
+vec3 sunSurface(vec3 p, float mu, float footprint, int detail, float time, vec4 spots,
+                uint seed) {
     float wide = footprint / max(mu, 0.05);
-    float light = 1.0;
-    // Granulation: a pattern held most of a granule's life, then
-    // crossfaded into the next seed's (time.y: 0 held, to 1).
-    float fade = sunFadeIn(1.0 / granules.x, wide);
-    if (fade > 0.0) {
-        uint a = uint(time.x) + seed * 131u;
-        vec3 q = p * granules.x;
-        float g = sunGranuleShape(sunCells(q, a));
-        if (time.y > 0.0) {
-            g = mix(g, sunGranuleShape(sunCells(q, a + 1u)), time.y);
-        }
-        light *= 1.0 + granules.y * fade * (g / SUN_GRANULE_MEAN - 1.0);
-        if (detail >= 3) {
-            float fine = sunFadeIn(0.5 / granules.x, wide);
-            if (fine > 0.0) {
-                float h = sunGranuleShape(sunCells(2.0 * q, a + 7u));
-                if (time.y > 0.0) {
-                    h = mix(h, sunGranuleShape(sunCells(2.0 * q, a + 8u)), time.y);
-                }
-                light *= 1.0 + 0.5 * granules.y * fine * (h / SUN_GRANULE_MEAN - 1.0);
-            }
-        }
-    }
-    if (detail >= 2) {
-        float net = sunFadeIn(1.0 / granules.z, wide);
-        if (net > 0.0) {
-            float n = sunNetworkShape(sunCells(p * granules.z, seed + 17u));
-            light *= 1.0 + granules.w * net * (n / SUN_NETWORK_MEAN - 1.0);
-        }
-    }
+    vec3 light = magmaLight(magmaHeat(p, p, wide, detail, time), detail);
     // Spots in their bands; faculae round them, bright toward the limb.
     float band = sunSpotBand(p);
     if (band > 0.0 && spots.z > 0.0) {
-        float n = sunFbm(p * SUN_SPOT_FREQUENCY, seed + 31u, SUN_SPOT_OCTAVES);
+        float n = valueFbm(p * SUN_SPOT_FREQUENCY, seed + 31u, SUN_SPOT_OCTAVES);
         float threshold = spots.x;
         float penumbra = smoothstep(threshold, threshold + 0.015, n) * band;
         float umbra = smoothstep(threshold + 0.03, threshold + 0.045, n) * band;
@@ -296,7 +185,7 @@ float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, int steps, uint 
     }
     vec3 q = o + d * max(tc, 0.0);
     vec3 dirq = normalize(q);
-    float n = sunFbm(dirq * 4.0 + vec3(0.0, 0.0, 0.3 * length(q)), seed + 53u, 2);
+    float n = valueFbm(dirq * 4.0 + vec3(0.0, 0.0, 0.3 * length(q)), seed + 53u, 2);
     float equator = 1.0 - abs(dirq.z);
     float streamer = max(1.0 + corona.z * (2.0 * n - 1.0 + 0.5 * (equator - 0.5)), 0.0);
     float light = pow(h, 1.0 - k) * sum * span / corona.y * streamer;
@@ -332,7 +221,7 @@ float sunProminences(vec3 o, vec3 d, float h, float tc, float threshold, float m
         float thinning = 1.0 - smoothstep(0.0, top - 1.0, above);
         float density = mean * thinning;
         if (kept > 0.0) {
-            float n = sunFbm(q / r * SUN_PROMINENCE_FREQUENCY, seed + 71u, 2);
+            float n = valueFbm(q / r * SUN_PROMINENCE_FREQUENCY, seed + 71u, 2);
             float at = threshold + above * SUN_PROMINENCE_TAPER;
             density = mix(density, smoothstep(at, at + 0.1, n), kept);
         }

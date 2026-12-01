@@ -51,11 +51,11 @@ from panda3d.core import (
     OmniBoundingVolume,
     PTA_float,
     PTA_LMatrix4f,
-    PTA_LVecBase2f,
     PTA_LVecBase4f,
     Shader,
 )
 
+from world_builder.magma import MagmaLook, magma_inputs
 from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.sky import sun_surface
 
@@ -73,8 +73,6 @@ CAP_PIXELS = 8.0
 #: The cap's widest angular radius (a camera at the sun's surface sees it
 #: fill half the sky)
 CAP_MAX = 3.0
-#: The share of a granule's life its pattern is held (then crossfaded)
-GRANULE_HOLD = 0.8
 #: Its draw order in the sky's bin: after the sphere (0), before the stars
 SUN_DRAW_ORDER = 1
 
@@ -87,8 +85,9 @@ class SunSettings(QualitySettings):
     draws it, as the glare).
 
     :ivar glare: the lens glare round the disc. Live
-    :ivar detail: the surface's layers: 1 granulation and spots, 2 with the
-        supergranules' network and faculae, 3 with a finer granulation. Live
+    :ivar detail: the surface's layers: the first n scales of its magma
+        (the shipped sun's: 1 granules and spots, 2 with the supergranules
+        and faculae, 3 with finer granules). Live
     :ivar prominence_steps: the prominences' march, samples a ray (0: none).
         Live
     :ivar corona_steps: the corona's integral, samples a ray (its
@@ -106,8 +105,8 @@ class SunSettings(QualitySettings):
         2,
         "Sun surface",
         choices={"Granules": 1, "Network": 2, "Fine": 3},
-        help="The sun's surface seen near: granules and spots; with the "
-        "supergranules' network and bright faculae; with finer granules.",
+        help="The sun's surface seen near: its granules and spots; with "
+        "the supergranules and bright faculae; with finer granules.",
     )
     prominence_steps: int = knob(
         12,
@@ -149,13 +148,10 @@ class SunSurfaceLook:
         the disc's (its fall-off as the inverse square of the angle)
     :ivar pole: its rotation axis, world frame (any length)
     :ivar rotation_period_s: one turn, seconds (0: none)
-    :ivar seed: its noises' seed
-    :ivar granule_size: a granule's width (the Sun's: ~1 Mm, 0.0015)
-    :ivar granulation: their contrast
-    :ivar granule_lifetime_s: a granule's life (one pattern fades into the
-        next over it)
-    :ivar supergranule_size: the network's cells (~30 Mm, 0.045)
-    :ivar supergranulation: the network's contrast
+    :ivar seed: its noises' seed (the spots, prominences, corona)
+    :ivar magma: its surface: granules, supergranules, their flow and
+        temperatures (:class:`~world_builder.magma.MagmaLook`, sizes in
+        its radii; no default: a star states its temperatures)
     :ivar spot_cover: the spots' share of their latitude bands (5 to 35
         degrees)
     :ivar faculae: the faculae's brightening at the limb
@@ -170,17 +166,13 @@ class SunSurfaceLook:
     :ivar corona_reach: where it has faded out, in radii from the centre
     """
 
+    magma: MagmaLook
     limb_u: tuple[float, float, float] = (0.45, 0.62, 0.78)
     limb_v: tuple[float, float, float] = (0.15, 0.13, 0.08)
     glare: float = 1e-4
     pole: tuple[float, float, float] = (0.0, 0.0, 1.0)
     rotation_period_s: float = 2.19e6
     seed: int = 7
-    granule_size: float = 0.0015
-    granulation: float = 0.15
-    granule_lifetime_s: float = 600.0
-    supergranule_size: float = 0.045
-    supergranulation: float = 0.02
     spot_cover: float = 0.02
     faculae: float = 0.3
     chromosphere: float = 3e-4
@@ -199,8 +191,6 @@ class SunSurfaceLook:
         for name in (
             "glare",
             "rotation_period_s",
-            "granulation",
-            "supergranulation",
             "faculae",
             "chromosphere",
             "prominences",
@@ -209,12 +199,7 @@ class SunSurfaceLook:
         ):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}: must not be negative")
-        for name in (
-            "granule_size",
-            "supergranule_size",
-            "granule_lifetime_s",
-            "chromosphere_height",
-        ):
+        for name in ("chromosphere_height",):
             if not getattr(self, name) > 0.0:
                 raise ValueError(f"{name}: must be positive")
         if not 0.0 <= self.spot_cover <= 1.0 or not 0.0 <= self.prominence_cover <= 1.0:
@@ -327,12 +312,12 @@ class SunImpostor:
     def __init__(
         self,
         sky: Sky,
-        surface: SunSurfaceLook | None = None,
+        surface: SunSurfaceLook,
         settings: SunSettings | None = None,
     ) -> None:
         """
         :param sky: the sky it is drawn over (its node's inputs, its bin)
-        :param surface: its look; None = the default
+        :param surface: its look
         :param settings: what it costs; None = the HIGH preset
         """
         from world_builder.sky.sky import SKY_BIN
@@ -362,13 +347,13 @@ class SunImpostor:
             self.node.set_shader_input(name, self._floats[name])
         self._frame = PTA_LMatrix4f.empty_array(1)
         self._frame[0] = LMatrix4f.ident_mat()
-        self._granule_time = PTA_LVecBase2f.empty_array(1)
-        self.node.set_shader_input("uGranuleTime", self._granule_time)
+        self._time = PTA_float.empty_array(1)
+        self.node.set_shader_input("uSunTime", self._time)
         # The sky's: it draws what is above the surface (sunAboveAlong).
         sky.node.set_shader_input("uSunFrame", self._frame)
         self._floats["uSunPixelAngle"][0] = 1e-3
         self._settings = settings or SunSettings()
-        self.set_surface(surface or SunSurfaceLook())
+        self.set_surface(surface)
 
     @property
     def settings(self) -> SunSettings:
@@ -413,14 +398,9 @@ class SunImpostor:
             ),
             uProminenceSteps=int(settings.prominence_steps),
         )
+        magma_inputs(surface.magma).bind(self.node)
         self.node.set_shader_inputs(
             uSunDetail=int(settings.detail),
-            uGranules=LVecBase4f(
-                1.0 / surface.granule_size,
-                surface.granulation,
-                1.0 / surface.supergranule_size,
-                surface.supergranulation,
-            ),
             uSpots=LVecBase4f(
                 sun_surface.spot_threshold(surface.spot_cover, surface.seed),
                 surface.faculae,
@@ -445,7 +425,7 @@ class SunImpostor:
         :param radius_m: its radius, metres; None without a position (no
             depth of its own: on the far plane)
         :param pixel_angle: a pixel's angle, radians; None: unknown (no window)
-        :param time: the clock, seconds: its turn and its granules' life
+        :param time: the clock, seconds: its turn and its surface's flow
         """
         if pixel_angle is not None:
             self._floats["uSunPixelAngle"][0] = float(pixel_angle)
@@ -463,12 +443,9 @@ class SunImpostor:
         m = np.eye(4)
         m[:3, :3] = frame.T
         self._frame[0] = LMatrix4f(*m.ravel())
-        # A pattern held 80 % of a granule's life, crossfaded into the next
-        # over the rest (sunSurface skips the second's cells while held).
-        lives = time / surface.granule_lifetime_s
-        first = math.floor(lives)
-        crossfade = max((lives - first - GRANULE_HOLD) / (1.0 - GRANULE_HOLD), 0.0)
-        self._granule_time[0] = LVecBase2f(float(first % 65536), crossfade)
+        # The flow's clock: its phases are fract(time / period), so a
+        # float32 time keeps them smooth for days.
+        self._time[0] = float(time)
         scale = self._sky.node.get_sx()
         model = 0.0 if radius_m is None else float(radius_m) / max(scale, 1e-9)
         self._floats["uSunModelRadius"][0] = model

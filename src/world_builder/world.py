@@ -35,7 +35,7 @@ a file)::
                 position=(6.0e10, -7.5e10, 1.1e11),
                 radius=6.957e8,
                 mass=1.989e30,
-                star=StarLook(),
+                star=StarLook(surface=solar_surface),  # its magma, spots, corona
             ),
         ],
         sky=SkyLook(),
@@ -178,13 +178,14 @@ class StarLook:
         (distance in the star's radii, factor) pairs, distances increasing,
         interpolated in log-log and clamped at both ends; () = none
     :ivar surface: its disc's look (:class:`SunSurfaceLook`: limb
-        darkening, glare, surface, corona)
+        darkening, glare, its magma, corona); keyword only, no default: None
+        draws no disc (the world's dark stand-in without a star)
     """
 
     color: tuple[float, float, float] = (2.6, 2.5, 2.35)
     reference_distance: float | None = None
     gain_points: tuple[tuple[float, float], ...] = ()
-    surface: SunSurfaceLook = SunSurfaceLook()
+    surface: SunSurfaceLook | None = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if self.reference_distance is not None and not self.reference_distance > 0.0:
@@ -653,7 +654,11 @@ class World:
             geometry = SunGeometry(
                 anchor + (0.0, 0.0, DARK_STAR_DISTANCE),
                 SOLAR_RADIUS_M,
-                StarLook(color=(0.0, 0.0, 0.0), reference_distance=DARK_STAR_DISTANCE),
+                StarLook(
+                    color=(0.0, 0.0, 0.0),
+                    reference_distance=DARK_STAR_DISTANCE,
+                    surface=None,
+                ),
             )
             if sky is not None:
                 sky = replace(sky, sun_radiance=(0.0, 0.0, 0.0))
@@ -915,12 +920,12 @@ class World:
         # The bodies without terrain made solid (enable_collision)
         self._smooth_collisions: list[tuple[Body, NodePath]] = []
         self._smooth_range = COLLISION_RANGE_BODIES_M
-        #: The sun drawn over the sky (None without a sky or a star)
+        #: The sun drawn over the sky (None without a sky, a star or its
+        #: surface)
         self.sun_disc: SunImpostor | None = None
-        if self.sky is not None and self.star is not None:
-            self.sun_disc = SunImpostor(
-                self.sky, self.star.look.star.surface, self.settings.sun
-            )
+        surface = None if self.star is None else self.star.look.star.surface
+        if self.sky is not None and surface is not None:
+            self.sun_disc = SunImpostor(self.sky, surface, self.settings.sun)
 
         self.light_scale = float(light_scale)
         #: The game's models lit where they are (:meth:`track_light`)

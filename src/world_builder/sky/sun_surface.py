@@ -17,19 +17,18 @@ import math
 import numpy as np
 from numpy.typing import ArrayLike
 
+from world_builder import magma
+from world_builder.hash_noise import fbm, hash01, pcg3d, value_noise
+from world_builder.magma import MagmaInputs
+
 __all__ = [
-    "GRANULE_MEAN",
-    "NETWORK_MEAN",
     "PROMINENCE_FREQUENCY",
     "SPOT_FREQUENCY",
-    "cells",
     "chromosphere",
     "corona",
     "corona_beta",
     "fbm",
-    "granule_shape",
     "hash01",
-    "network_shape",
     "pcg3d",
     "prominence_threshold",
     "PROMINENCE_TOP",
@@ -41,10 +40,6 @@ __all__ = [
     "value_noise",
 ]
 
-#: sunGranuleShape's and sunNetworkShape's means over the cells (the GLSL's
-#: SUN_GRANULE_MEAN, SUN_NETWORK_MEAN; test_sun_surface measures them)
-GRANULE_MEAN = 0.4970
-NETWORK_MEAN = 0.5630
 #: The GLSL's SUN_SPOT_FREQUENCY, SUN_SPOT_OCTAVES
 SPOT_FREQUENCY = 9.0
 SPOT_OCTAVES = 3
@@ -56,96 +51,6 @@ PROMINENCE_TOP = 1.3
 SPOT_SEED = 31
 PROMINENCE_SEED = 71
 CORONA_SEED = 53
-
-_U32 = np.uint32
-
-
-def pcg3d(v: np.ndarray) -> np.ndarray:
-    """``sunHash``: (..., 3) uint32 to (..., 3) uint32."""
-    with np.errstate(over="ignore"):
-        v = v.astype(_U32) * _U32(1664525) + _U32(1013904223)
-        x, y, z = v[..., 0].copy(), v[..., 1].copy(), v[..., 2].copy()
-        x += y * z
-        y += z * x
-        z += x * y
-        x ^= x >> _U32(16)
-        y ^= y >> _U32(16)
-        z ^= z >> _U32(16)
-        x += y * z
-        y += z * x
-        z += x * y
-    return np.stack([x, y, z], axis=-1)
-
-
-def hash01(cell: ArrayLike, seed: int) -> np.ndarray:
-    """``sunHash01``: (..., 3) integer cells to (..., 3) numbers in [0, 1)."""
-    c = np.asarray(cell, dtype=np.int64).astype(np.int32).view(_U32)
-    offset = np.array([1, 7919, 104729], dtype=np.uint64) * np.uint64(seed)
-    with np.errstate(over="ignore"):
-        v = c + (offset % np.uint64(2**32)).astype(_U32)
-    return (pcg3d(v) >> _U32(8)).astype(np.float64) / 16777216.0
-
-
-def cells(p: ArrayLike, seed: int) -> np.ndarray:
-    """``sunCells``: (..., 3) points to (..., 2): F1, F2 (feature points in
-    their cells' middle half, the nearest 2 x 2 x 2 cells searched)."""
-    p = np.asarray(p, dtype=np.float64)
-    c = np.floor(p - 0.5)
-    f = p - c
-    best = np.full(p.shape[:-1] + (2,), 8.0)
-    for z in (0, 1):
-        for y in (0, 1):
-            for x in (0, 1):
-                o = np.array([x, y, z], dtype=np.float64)
-                q = o + 0.25 + 0.5 * hash01(c + o, seed) - f
-                d = np.sum(q * q, axis=-1)
-                nearer = d < best[..., 0]
-                second = ~nearer & (d < best[..., 1])
-                best[..., 1] = np.where(nearer, best[..., 0], best[..., 1])
-                best[..., 0] = np.where(nearer, d, best[..., 0])
-                best[..., 1] = np.where(second, d, best[..., 1])
-    return np.sqrt(best)
-
-
-def value_noise(p: ArrayLike, seed: int) -> np.ndarray:
-    """``sunValueNoise``: (..., 3) points to (...) in [0, 1]."""
-    p = np.asarray(p, dtype=np.float64)
-    c = np.floor(p)
-    f = p - c
-    u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0)
-
-    def at(dx, dy, dz):
-        return hash01(c + np.array([dx, dy, dz], dtype=np.float64), seed)[..., 0]
-
-    ux, uy, uz = u[..., 0], u[..., 1], u[..., 2]
-    x00 = at(0, 0, 0) + (at(1, 0, 0) - at(0, 0, 0)) * ux
-    x10 = at(0, 1, 0) + (at(1, 1, 0) - at(0, 1, 0)) * ux
-    x01 = at(0, 0, 1) + (at(1, 0, 1) - at(0, 0, 1)) * ux
-    x11 = at(0, 1, 1) + (at(1, 1, 1) - at(0, 1, 1)) * ux
-    y0 = x00 + (x10 - x00) * uy
-    y1 = x01 + (x11 - x01) * uy
-    return y0 + (y1 - y0) * uz
-
-
-def fbm(p: ArrayLike, seed: int, octaves: int) -> np.ndarray:
-    """``sunFbm``: octaves of value noise, normalised to [0, 1]."""
-    p = np.asarray(p, dtype=np.float64)
-    total = sum(0.5 ** (i + 1) for i in range(octaves))
-    out = np.zeros(p.shape[:-1])
-    for i in range(octaves):
-        out += 0.5 ** (i + 1) * value_noise(p * 2.0**i, seed + i)
-    return out / total
-
-
-def granule_shape(c: np.ndarray) -> np.ndarray:
-    """``sunGranuleShape``: bright centres, dark lanes, from (F1, F2)."""
-    return np.clip((c[..., 1] - c[..., 0]) * 2.5, 0.0, 1.0)
-
-
-def network_shape(c: np.ndarray) -> np.ndarray:
-    """``sunNetworkShape``: the supergranules' edges, from (F1, F2)."""
-    x = np.clip((c[..., 1] - c[..., 0]) / 0.45, 0.0, 1.0)
-    return 1.0 - x * x * (3.0 - 2.0 * x)
 
 
 def spot_band(p: ArrayLike) -> np.ndarray:
@@ -256,38 +161,18 @@ def surface(
     mu: ArrayLike,
     footprint: float,
     detail: int,
-    granules: tuple[float, float, float, float],
-    time: tuple[float, float],
+    time: float,
     spots: tuple[float, float, float],
     seed: int,
+    inputs: MagmaInputs,
 ) -> np.ndarray:
     """``sunSurface``: the surface's light at points p ((..., 3), its frame,
-    unit) against a smooth disc's."""
+    unit) against a smooth disc's, per channel (..., 3): its magma (*inputs*:
+    the look's, :func:`~world_builder.magma.magma_inputs`) and its spots."""
     p = np.asarray(p, dtype=np.float64)
     mu = np.asarray(mu, dtype=np.float64)
     wide = footprint / np.maximum(mu, 0.05)
-    light = np.ones(p.shape[:-1])
-    frequency, contrast, net_frequency, net_contrast = granules
-    fade = fade_in(1.0 / frequency, wide)
-    a = (int(time[0]) + seed * 131) % 2**32
-    q = p * frequency
-    g = granule_shape(cells(q, a))
-    if time[1] > 0.0:
-        g = g * (1 - time[1]) + granule_shape(cells(q, (a + 1) % 2**32)) * time[1]
-    light *= 1.0 + contrast * fade * (g / GRANULE_MEAN - 1.0)
-    if detail >= 3:
-        fine = fade_in(0.5 / frequency, wide)
-        h = granule_shape(cells(2 * q, (a + 7) % 2**32))
-        if time[1] > 0.0:
-            h = (
-                h * (1 - time[1])
-                + granule_shape(cells(2 * q, (a + 8) % 2**32)) * time[1]
-            )
-        light *= 1.0 + 0.5 * contrast * fine * (h / GRANULE_MEAN - 1.0)
-    if detail >= 2:
-        net = fade_in(1.0 / net_frequency, wide)
-        n = network_shape(cells(p * net_frequency, seed + 17))
-        light *= 1.0 + net_contrast * net * (n / NETWORK_MEAN - 1.0)
+    light = magma.light(*magma.heat(p, p, wide, detail, time, inputs), detail, inputs)
     threshold, faculae_gain, cover = spots
     band = spot_band(p)
     if cover > 0.0:
@@ -297,11 +182,11 @@ def surface(
         spotted = (1 + (0.6 - 1) * penumbra) * (1 + (0.35 - 1) * umbra)
         mean = 1.0 - band * cover * 0.5
         kept = fade_in(0.03, wide)
-        light *= mean + (spotted - mean) * kept
+        light = light * (mean + (spotted - mean) * kept)[..., None]
         if detail >= 2:
             fac = _smoothstep(threshold - 0.08, threshold - 0.02, n) * band - penumbra
             fac = fac * (1.0 - mu) ** 2
-            light += faculae_gain * kept * np.maximum(fac, 0.0)
+            light = light + (faculae_gain * kept * np.maximum(fac, 0.0))[..., None]
     return light
 
 

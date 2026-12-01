@@ -4,15 +4,18 @@ means, the chromosphere's box filter, the corona's integral, the spots'
 cover), and every GLSL function read back from the GPU against its twin."""
 
 import math
+from dataclasses import replace
 
 import numpy as np
 import pytest
+from magma_looks import SOLAR_SURFACE
 from panda3d.core import LMatrix4f
 from test_atmosphere_tables import _evaluate
 
 from world_builder.atmosphere import Atmospheres
+from world_builder.magma import magma_inputs
 from world_builder.sky import sun_surface as twin
-from world_builder.sky.sun import SHADER_PATH, SunSurfaceLook, sun_frame
+from world_builder.sky.sun import SHADER_PATH, sun_frame
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/sun_surface.glsl"\n'
 
@@ -48,17 +51,8 @@ def _sphere(n, seed=0):
 # ── the twins ────────────────────────────────────────────────────────────────
 
 
-def test_the_shapes_means_are_the_constants():
-    p = np.random.default_rng(1).uniform(-40, 40, size=(100000, 3))
-    c = twin.cells(p, 5)
-    assert twin.granule_shape(c).mean() == pytest.approx(twin.GRANULE_MEAN, abs=3e-3)
-    assert twin.network_shape(c).mean() == pytest.approx(twin.NETWORK_MEAN, abs=3e-3)
-
-
-def test_the_noises_are_in_their_ranges_and_cells_are_ordered():
+def test_the_noises_are_in_their_ranges():
     p = np.random.default_rng(2).uniform(-20, 20, size=(5000, 3))
-    c = twin.cells(p, 3)
-    assert (c[:, 0] <= c[:, 1]).all() and c.max() < math.sqrt(3) * 2
     for n in (twin.value_noise(p, 3), twin.fbm(p, 3, 3)):
         assert n.min() >= 0.0 and n.max() <= 1.0
 
@@ -133,14 +127,13 @@ def test_the_sun_frame_turns_with_the_sun():
 
 def test_a_bad_surface_is_refused():
     for bad in (
-        {"granule_size": 0.0},
         {"spot_cover": 2.0},
         {"corona_falloff": 2.0},
         {"pole": (0.0, 0.0, 0.0)},
         {"corona": -1.0},
     ):
         with pytest.raises(ValueError):
-            SunSurfaceLook(**bad)
+            replace(SOLAR_SURFACE, **bad)
 
 
 # ── the shader against the twins ─────────────────────────────────────────────
@@ -148,14 +141,12 @@ def test_a_bad_surface_is_refused():
 
 def test_the_shader_s_hash_and_noises_are_the_twins(window, tmp_path):
     p = np.random.default_rng(3).uniform(-30, 30, size=(128, 3))
-    got = _gpu(window, tmp_path, "sunHash01(floor(q.xyz), 9u)", p)
+    got = _gpu(window, tmp_path, "hash01(floor(q.xyz), 9u)", p)
     np.testing.assert_allclose(got, twin.hash01(np.floor(p), 9), atol=1e-7)
-    got = _gpu(window, tmp_path, "vec3(sunCells(q.xyz, 9u), 0.0)", p)
-    np.testing.assert_allclose(got[:, :2], twin.cells(p, 9), atol=2e-5)
     got = _gpu(
         window,
         tmp_path,
-        "vec3(sunValueNoise(q.xyz, 9u), sunFbm(q.xyz, 9u, 3), 0.0)",
+        "vec3(valueNoise(q.xyz, 9u), valueFbm(q.xyz, 9u, 3), 0.0)",
         p,
     )
     np.testing.assert_allclose(got[:, 0], twin.value_noise(p, 9), atol=2e-5)
@@ -166,30 +157,50 @@ def test_the_shader_s_hash_and_noises_are_the_twins(window, tmp_path):
     "detail,footprint", [(1, 1e-5), (2, 1e-5), (3, 1e-5), (3, 0.2)]
 )
 def test_the_shader_s_surface_is_the_twin(window, tmp_path, detail, footprint):
-    look = SunSurfaceLook(spot_cover=0.2)  # spots enough to be sampled
+    look = replace(SOLAR_SURFACE, spot_cover=0.2)  # spots enough to be sampled
+    inputs = magma_inputs(look.magma)
     threshold = twin.spot_threshold(look.spot_cover, look.seed)
-    granules = (1 / 0.01, look.granulation, 1 / 0.1, look.supergranulation)
     spots = (threshold, look.faculae, look.spot_cover)
     p = _sphere(256, 4)
     mu = np.random.default_rng(5).uniform(0.1, 1.0, 256)
     prelude = f"""
-const vec4 GRANULES = vec4{granules};
 const vec4 SPOTS = vec4({spots[0]}, {spots[1]}, {spots[2]}, 0.0);
 """
     got = _gpu(
         window,
         tmp_path,
-        f"vec3(sunSurface(normalize(q.xyz), q.w, {footprint}, {detail}, GRANULES, "
-        f"vec2(41.0, 0.3), SPOTS, 7u))",
+        f"sunSurface(normalize(q.xyz), q.w, {footprint}, {detail}, 41.0, SPOTS, 7u)",
         np.concatenate([p, mu[:, None]], axis=1),
         prelude,
+        inputs.bind,
     )
-    want = twin.surface(p, mu, footprint, detail, granules, (41.0, 0.3), spots, 7)
-    np.testing.assert_allclose(got[:, 0], want, atol=3e-4)
+    want = twin.surface(p, mu, footprint, detail, 41.0, spots, 7, inputs)
+    np.testing.assert_allclose(got, want, rtol=5e-3, atol=5e-3)
     if footprint < 1e-3:
-        assert want.std() > 0.01  # every layer drawn
+        assert want.std(axis=0).min() > 0.01  # every layer drawn
     else:  # every one faded to its mean (no shimmer): the spots' band's
-        np.testing.assert_allclose(want, 1.0 - twin.spot_band(p) * 0.2 * 0.5)
+        mean = 1.0 - twin.spot_band(p) * 0.2 * 0.5
+        np.testing.assert_allclose(want, mean[:, None] * np.ones(3), rtol=0.01)
+
+
+def test_the_disc_s_mean_light_is_the_spots_only():
+    """The magma's colour averages to 1 per channel: the disc's light and hue
+    stay its radiance's (the spots aside), near and far."""
+    inputs = magma_inputs(SOLAR_SURFACE.magma)
+    spots = (twin.spot_threshold(0.0, 7), 0.0, 0.0)  # none
+    p = _sphere(20000, 6)
+    for footprint in (1e-6, 1e-3, 0.3):
+        light = twin.surface(p, np.ones(20000), footprint, 3, 0.0, spots, 7, inputs)
+        np.testing.assert_allclose(light.mean(axis=0), 1.0, rtol=0.01)
+
+
+def test_the_surface_is_finite_on_it_and_at_the_limb():
+    inputs = magma_inputs(SOLAR_SURFACE.magma)
+    spots = (twin.spot_threshold(0.02, 7), 0.3, 0.02)
+    p = _sphere(2000, 7)
+    for footprint, mu in ((1e-7, 1.0), (1e-3, 0.01), (1e-7, 0.0)):
+        light = twin.surface(p, np.full(2000, mu), footprint, 3, 1e6, spots, 7, inputs)
+        assert np.isfinite(light).all()
 
 
 def test_the_shader_s_chromosphere_is_the_twin(window, tmp_path):
@@ -275,7 +286,7 @@ def test_the_surface_does_not_shimmer_in_motion(granules_per_pixel):
     """A row of pixels across the spots' band, moved half a pixel: with the
     layers faded under their pixel size the image changes little; drawn
     unfaded (point-sampled granules), it flickers several times more."""
-    granules = (1 / 0.0015, 0.15, 1 / 0.045, 0.06)
+    inputs = magma_inputs(SOLAR_SURFACE.magma)
     spots = (twin.spot_threshold(0.02, 7), 0.3, 0.02)
     footprint = 0.0015 * granules_per_pixel
     lat = math.radians(20.0)
@@ -293,7 +304,7 @@ def test_the_surface_does_not_shimmer_in_motion(granules_per_pixel):
 
     def flicker(width):
         a, b = (
-            twin.surface(row(o), np.ones(400), width, 2, granules, (3, 0.4), spots, 7)
+            twin.surface(row(o), np.ones(400), width, 2, 3.0, spots, 7, inputs)
             for o in (0.0, 0.5)
         )
         return np.mean(np.abs(a - b))

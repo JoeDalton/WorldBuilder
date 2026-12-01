@@ -11,11 +11,12 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from magma_looks import SOLAR_SURFACE
 from panda3d.core import Camera
 
 import world_builder
 from world_builder.asteroids.spec import KeepOut
-from world_builder.config import ConfigError, load_yaml, parse_yaml
+from world_builder.config import ConfigError, load_yaml, parse_yaml, to_config
 from world_builder.shadows import SUN_ANGULAR_RADIUS
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
 from world_builder.world import BodyLook, ExposureLook, StarLook
@@ -170,7 +171,11 @@ def test_a_star_and_the_home_are_written_and_read_back():
         ambient=(0.0, 0.0, 0.0),
         mass=2e30,
         radius=7e8,
-        star=StarLook(reference_distance=1.5e11, gain_points=((2.0, 0.5), (10.0, 1.0))),
+        star=StarLook(
+            reference_distance=1.5e11,
+            gain_points=((2.0, 0.5), (10.0, 1.0)),
+            surface=SOLAR_SURFACE,
+        ),
     )
     home = parse_world(moon_world(mass=1.0)).bodies[0]
     spec = WorldSpec(
@@ -192,6 +197,17 @@ def test_a_file_has_no_defaults_for_its_world():
     assert parse_world({"sky": None}).sky is None
     text = parse_yaml(world_to_yaml(world))
     assert not set(text) & {"home", "exposure", "sky", "space_ambient"}
+
+
+@pytest.mark.parametrize("path", sorted(WORLDS.glob("*.yaml")), ids=lambda p: p.stem)
+def test_every_shipped_star_states_its_magma(path):
+    data = load_yaml(path)
+    if not isinstance(data, dict) or "bodies" not in data:
+        return  # a body, field or sky file
+    for body in parse_world(path).bodies:
+        if body.star is not None:
+            magma = body.star.surface.magma
+            assert 0.0 < magma.t_min < magma.t_max
 
 
 def test_a_world_file_has_no_run_time_values():
@@ -247,29 +263,7 @@ FILE_STAR = {
     "color": [1, 1, 1],
     "reference_distance": None,
     "gain_points": [],
-    "surface": {
-        "limb_u": [0.5, 0.6, 0.7],
-        "limb_v": [0.1, 0.1, 0.1],
-        "glare": 0.0,
-        "pole": [0.0, 0.0, 1.0],
-        "rotation_period_s": 2190000.0,
-        "seed": 7,
-        "granule_size": 0.0015,
-        "granulation": 0.15,
-        "granule_lifetime_s": 600.0,
-        "supergranule_size": 0.045,
-        "supergranulation": 0.06,
-        "spot_cover": 0.02,
-        "faculae": 0.3,
-        "chromosphere": 0.005,
-        "chromosphere_height": 0.01,
-        "prominences": 0.05,
-        "prominence_cover": 0.1,
-        "corona": 0.0001,
-        "corona_falloff": 4.0,
-        "streamers": 0.5,
-        "corona_reach": 6.0,
-    },
+    "surface": to_config(SOLAR_SURFACE),
 }
 
 

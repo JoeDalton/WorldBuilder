@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from magma_looks import SOLAR_SURFACE
 from panda3d.core import BitMask32, Camera, LPoint3f, NodePath, Shader, ShaderAttrib
 
 from world_builder.asteroids.distributions import Distribution
@@ -201,7 +202,7 @@ FAR_SUN_M = 1e20
 
 def _far_sun(toward=(0.0, 0.0, 1.0), color=(2.0, 2.0, 2.0)) -> SunGeometry:
     radius = FAR_SUN_M * math.sin(SUN_ANGULAR_RADIUS)
-    star = StarLook(color=color, reference_distance=FAR_SUN_M)
+    star = StarLook(color=color, reference_distance=FAR_SUN_M, surface=None)
     return SunGeometry(np.multiply(toward, FAR_SUN_M), radius, star)
 
 
@@ -219,6 +220,7 @@ def _sun(
     if radius is None:
         radius = distance * math.sin(SUN_ANGULAR_RADIUS)
     star.setdefault("reference_distance", distance)
+    star.setdefault("surface", SOLAR_SURFACE)
     return BodyLook(
         "sun",
         None,
@@ -973,7 +975,9 @@ def test_open_space_builds_and_draws(window):
             window.graphicsEngine.render_frame()
         sun = np.array(world.sun_light.node().get_color())[:3]
         # 5,000 km off the reference distance: 1e-4 of the light
-        np.testing.assert_allclose(sun, 0.5 * np.array(StarLook().color), rtol=1e-4)
+        np.testing.assert_allclose(
+            sun, 0.5 * np.array(StarLook(surface=None).color), rtol=1e-4
+        )
         ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_allclose(ambient, [0.05, 0.05, 0.1], rtol=1e-6)
     finally:
@@ -1000,6 +1004,9 @@ def test_a_world_without_sun_nor_ambient_gives_no_light(window):
         ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_array_equal(sun, 0.0)
         np.testing.assert_array_equal(ambient, 0.0)
+        # its dark stand-in has no surface: no disc drawn, no magma
+        assert world.sun_geometry.star.surface is None
+        assert world.sun_disc is None
     finally:
         world.destroy()
 
