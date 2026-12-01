@@ -15,7 +15,7 @@ from panda3d.core import Camera
 
 import world_builder
 from world_builder.asteroids.spec import KeepOut
-from world_builder.config import ConfigError
+from world_builder.config import ConfigError, load_yaml, parse_yaml
 from world_builder.shadows import SUN_ANGULAR_RADIUS
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
 from world_builder.world import BodyLook, ExposureLook, StarLook
@@ -176,7 +176,7 @@ def test_a_star_and_the_home_are_written_and_read_back():
     spec = WorldSpec(
         bodies=(home, sun), home="m", exposure=ExposureLook(compensation=0.5)
     )
-    again = parse_world(yaml.safe_load(world_to_yaml(spec)))
+    again = parse_world(parse_yaml(world_to_yaml(spec)))
     assert again.bodies == spec.bodies
     assert again.home == "m" and again.home_body() == home
     assert again.exposure == spec.exposure
@@ -190,20 +190,20 @@ def test_a_file_has_no_defaults_for_its_world():
     assert world.exposure is None and world.home is None
     assert world.home_body() is world.bodies[0]  # the first with terrain
     assert parse_world({"sky": None}).sky is None
-    text = yaml.safe_load(world_to_yaml(world))
+    text = parse_yaml(world_to_yaml(world))
     assert not set(text) & {"home", "exposure", "sky", "space_ambient"}
 
 
 def test_a_world_file_has_no_run_time_values():
     for path in (THREE, DEEP):
-        keys = set(yaml.safe_load(path.read_text()))
+        keys = set(load_yaml(path))
         assert not keys & {"quality", "settings", "camera", "backend", "clock"}
 
 
 def test_a_world_written_in_full_reads_back():
     world = parse_world(DEEP)
     text = world_to_yaml(world)
-    assert parse_world(yaml.safe_load(text)).fields == world.fields
+    assert parse_world(parse_yaml(text)).fields == world.fields
 
 
 def test_load_planet_and_load_field_read_files_by_name_or_path():
@@ -223,7 +223,7 @@ def test_load_planet_and_load_field_read_files_by_name_or_path():
 
 def moon_body(**body):
     """The shipped moon's file, whole (a file has no defaults), as a body."""
-    data = yaml.safe_load((WORLDS / "moon.yaml").read_text())
+    data = load_yaml(WORLDS / "moon.yaml")
     data.pop("mass")
     return {"name": "m", "position": [0.0, 0.0, 0.0], **data, **body}
 
@@ -335,7 +335,7 @@ def test_a_bad_world_says_what_and_where(world, message):
 
 
 def test_clouds_need_air_in_a_file_as_in_a_world(tmp_path):
-    clouds = yaml.safe_load((WORLDS / "kerbin.yaml").read_text())["clouds"]
+    clouds = load_yaml(WORLDS / "kerbin.yaml")["clouds"]
     text = moon_world(mass=1.0, clouds=clouds)
     # Parsing accepts it; the world refuses it when built (World's own check)
     world = parse_world(text)
@@ -344,7 +344,7 @@ def test_clouds_need_air_in_a_file_as_in_a_world(tmp_path):
 
 def test_a_game_keeps_its_world_anywhere(tmp_path):
     """The links and the images are looked for next to the world file."""
-    rock = yaml.safe_load((WORLDS / "moon.yaml").read_text())
+    rock = load_yaml(WORLDS / "moon.yaml")
     (tmp_path / "rock.yaml").write_text(yaml.safe_dump(rock))
     path = tmp_path / "mine.yaml"
     path.write_text("bodies:\n  - {name: rock, file: rock.yaml, position: [1, 2, 3]}\n")

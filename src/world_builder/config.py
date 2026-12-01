@@ -138,7 +138,7 @@ def expand(data: Any, base_dir: Path | None, stack: tuple[str, ...] = ()) -> Any
             if name in stack:
                 raise ConfigError(f"files link in a circle: {[*stack, name]}")
             try:
-                loaded = _load_yaml(base_dir / name)
+                loaded = load_yaml(base_dir / name)
             except OSError as error:
                 raise ConfigError(f"file: {name}: {error.strerror}") from None
             if not isinstance(loaded, Mapping):
@@ -169,21 +169,33 @@ class _StrictLoader(yaml.SafeLoader):
         return super().construct_mapping(node, deep=deep)
 
 
-def _load_yaml(path: Path) -> Any:
-    """:returns: the YAML document in *path* (:class:`_StrictLoader`)
-    :raises OSError: the file cannot be read"""
-    loader = _StrictLoader(path.read_text())
-    loader.name = str(path.name)
+def parse_yaml(text: str, name: str = "<text>") -> Any:
+    """Every YAML the library reads goes through here: :func:`yaml.safe_load`,
+    but a key given twice in a mapping is a :class:`ConfigError`.
+
+    :param name: what the error calls the text (a file's name)
+    :returns: the document
+    """
+    loader = _StrictLoader(text)
+    loader.name = name
     try:
         return loader.get_single_data()
     finally:
         loader.dispose()
 
 
+def load_yaml(path: Path | str) -> Any:
+    """:returns: the YAML document in *path* (:func:`parse_yaml`), no links
+    expanded (:func:`load_document` expands them)
+    :raises OSError: the file cannot be read"""
+    path = Path(path)
+    return parse_yaml(path.read_text(), path.name)
+
+
 def load_document(path: Path | str) -> dict:
     """:returns: the YAML mapping in *path*, its links expanded"""
     path = Path(path)
-    data = _load_yaml(path)
+    data = load_yaml(path)
     if not isinstance(data, Mapping):
         raise ConfigError(f"{path}: must hold a mapping")
     return expand(data, path.parent, (path.name,))

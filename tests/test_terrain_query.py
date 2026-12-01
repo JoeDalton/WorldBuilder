@@ -543,6 +543,14 @@ def test_bad_tile_size_is_rejected(tmp_path):
         materials.load_materials(tmp_path)
 
 
+def test_a_key_given_twice_in_textures_yaml_is_refused(tmp_path):
+    from world_builder.config import ConfigError
+
+    (tmp_path / "textures.yaml").write_text("max_size: 512\nmax_size: 1024\n")
+    with pytest.raises(ConfigError, match=r"textures\.yaml.*'max_size'.*line 2"):
+        materials.load_materials(tmp_path)
+
+
 def test_placeholder_tiles_seamlessly():
     p = materials.make_placeholder(ROCK, 128)
     for key in ("height", "albedo"):

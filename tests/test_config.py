@@ -21,6 +21,7 @@ from world_builder.config import (
     dump_yaml,
     expand,
     from_config,
+    parse_yaml,
     to_config,
 )
 from world_builder.terrain.stamps import Paint, Placement, Stamp
@@ -54,7 +55,7 @@ def whole(obj, **given):
 def through_yaml(cls, obj, **kwargs):
     """*obj* written as YAML text and read back."""
     text = dump_yaml(to_config(obj, **kwargs))
-    return from_config(cls, yaml.safe_load(text), **kwargs)
+    return from_config(cls, parse_yaml(text), **kwargs)
 
 
 @pytest.mark.parametrize("name", PLANET_FILES)
@@ -91,7 +92,7 @@ def test_clouds_with_weather_pins_and_genera_round_trip():
     ):
         config = to_config(look, ctx=Context(planet=PLANET))
         assert "planet" not in str(config.get("weather", ""))
-        back = from_config(CloudLook, yaml.safe_load(dump_yaml(config)), ctx=ctx)
+        back = from_config(CloudLook, parse_yaml(dump_yaml(config)), ctx=ctx)
         assert back == look
 
 
@@ -114,7 +115,7 @@ def test_stamps_and_paints_keep_their_images_relative_to_the_file(tmp_path):
 
 def test_numbers_may_be_written_as_yaml_reads_them_as_text():
     """PyYAML reads 1e6 (no dot, no sign) as a string."""
-    assert yaml.safe_load("1e6") == "1e6"
+    assert parse_yaml("1e6") == "1e6"
     config = whole(Annulus(1.0, 2.0, 3.0), inner="5e6", outer=1e7, thickness=4000)
     assert from_config(Annulus, config) == replace(
         Annulus(1.0, 2.0, 3.0), inner=5e6, outer=1e7, thickness=4000.0
@@ -231,3 +232,17 @@ def test_distribution_round_trips_every_kind():
     ):
         assert from_config(Distribution, to_config(d)) == d
     assert math.isfinite(Distribution.power_law(3.0, 1.0, 2.0).hi)
+
+
+def test_every_yaml_read_refuses_a_key_given_twice(tmp_path):
+    """parse_yaml and load_yaml (the library's only YAML readers) are
+    yaml.safe_load but for a key given twice, named with its line."""
+    from world_builder.config import load_yaml
+
+    assert parse_yaml("a: {b: 1}\nc: [1, 2]\n") == {"a": {"b": 1}, "c": [1, 2]}
+    with pytest.raises(ConfigError, match=r"<text>: key 'b' given twice.*line 3"):
+        parse_yaml("a:\n  b: 1\n  b: 2\n")
+    path = tmp_path / "file.yaml"
+    path.write_text("x: 1\ny: 2\nx: 3\n")
+    with pytest.raises(ConfigError, match=r"file\.yaml: key 'x' given twice.*line 3"):
+        load_yaml(path)

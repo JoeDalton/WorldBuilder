@@ -450,17 +450,6 @@ switch to the sun: it kept the nearest planet for its terrain
   chromosphere's rim there. Both now look ahead of the camera only.
 - The sunspots look good.
 - The flare (glare) round it looks good.
-- From very close to the sun, the nebula and the Milky Way are extremely
-  saturated; looking toward the sun, everything round it gets dark. Not HDR
-  (none: the exposure follows the sun's distance from the camera, not what
-  is on screen or where it looks). To find: the auto-exposure's factor
-  (near_sun.yaml's reference is the planet's distance: farther out the
-  factor rises past 1 and brightens the sky; nearer it falls), the stars'
-  adaptation to the sky's light (`starAdaptation`), the glare's veil and
-  the display's kept hue over a bright sky.
-- The ice planet is lit far too much (three_planets): to find which change
-  (its per-body gain is 1.002; the ring's field gain, the sphere-light
-  terms, the exposure).
 
 ## Part K: the sun is a body (decided 2026-12-01)
 
