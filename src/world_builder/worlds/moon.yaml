@@ -78,3 +78,5 @@ clouds: null
 ocean: null
 ambient: [0.025, 0.025, 0.03]
 exposure: 0.9
+radius: null                   # its planet's
+star: null                     # not a star

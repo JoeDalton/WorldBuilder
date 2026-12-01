@@ -1,12 +1,11 @@
 """
 The sun's geometry: what a point sees of the sun.
 
-The sun stays a *directional* light for every shader, but it is a sphere
-(:class:`world_builder.world.SunLook` ``position`` and ``radius``) whose
-direction, angular size and brightness are derived where they are used: per
-body, per camera, per tracked node or per pixel (see ``SUN_PLAN.md``). A sun
-with no position is the sun at infinity: one direction, one angular radius,
-gain 1 everywhere.
+The sun stays a *directional* light for every shader, but it is a sphere:
+the world's star, a body (:class:`world_builder.world.BodyLook` with a
+:class:`~world_builder.world.StarLook`), whose direction, angular size and
+brightness are derived where they are used: per body, per camera, per
+tracked node or per pixel (see ``SUN_PLAN.md``).
 
 Brightness: every tuned irradiance (the terrain's sun colour, the air's
 ``sun_intensity``, the clouds' ``sun_brightness``) holds at the reference
@@ -20,10 +19,10 @@ its solid angle does), so ``sun_radiance`` is never scaled.
 
 Usage::
 
-    sun = SunGeometry(look, anchor=home_planet_position)
+    sun = SunGeometry(position, radius, star, anchor=home_planet_position)
     sun.direction_at(points)        # (n, 3) unit vectors toward the centre
     sun.angular_radius_at(points)   # (n,) radians, asin(R / d)
-    sun.colour_at(points)           # (n, 3) look.color * gain
+    sun.colour_at(points)           # (n, 3) star.color * gain
     lut = sun.gain_lut()            # the artist curve, for the shaders
 """
 
@@ -37,7 +36,7 @@ import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
 if TYPE_CHECKING:
-    from world_builder.world import SunLook
+    from world_builder.world import StarLook
 
 __all__ = [
     "GAIN_LUT_SIZE",
@@ -74,45 +73,59 @@ class GainLut:
 
 
 class SunGeometry:
-    """The sun of a :class:`SunLook`, seen from any point.
+    """The world's star seen from any point: a sphere of *radius* at
+    *position*, its light a :class:`StarLook`'s.
 
-    :ivar look: the look it was made from
-    :ivar positioned: whether the sun has a position (else it is at infinity)
-    :ivar reference_distance_m: the distance the look's brightness holds at
-        (None at infinity)
+    :ivar star: its look (colour, brightness curve, surface)
+    :ivar position: its centre, world frame, metres
+    :ivar radius: metres
+    :ivar reference_distance_m: the distance the star's colour (and every
+        tuned brightness) holds at
     """
 
-    def __init__(self, look: SunLook, anchor: ArrayLike | None = None) -> None:
+    def __init__(
+        self,
+        position: ArrayLike,
+        radius: float,
+        star: StarLook,
+        anchor: ArrayLike | None = None,
+    ) -> None:
         """
-        :param look: the sun
+        :param position: its centre, world frame, metres
+        :param radius: metres
+        :param star: its light
         :param anchor: where the reference distance is measured from when the
-            look gives none (the world's first body)
-        :raises ValueError: a positioned sun with no reference distance and no
-            anchor
+            star gives none (the world's home body)
+        :raises ValueError: no reference distance and no anchor
         """
-        self.look = look
-        self.positioned = look.position is not None
-        self._color = np.asarray(look.color, dtype=np.float64)
-        self.reference_distance_m: float | None = None
-        if not self.positioned:
-            direction = np.asarray(look.direction, dtype=np.float64)
-            self._direction = direction / np.linalg.norm(direction)
-            return
-        self._position = np.asarray(look.position, dtype=np.float64)
-        self._radius = float(look.radius)
-        if look.reference_distance is not None:
-            self.reference_distance_m = float(look.reference_distance)
+        self.star = star
+        self._color = np.asarray(star.color, dtype=np.float64)
+        self._position = np.asarray(position, dtype=np.float64)
+        self._radius = float(radius)
+        if not self._radius > 0.0:
+            raise ValueError(f"radius: {radius!r} is not a positive length")
+        if star.reference_distance is not None:
+            self.reference_distance_m = float(star.reference_distance)
         elif anchor is not None:
             offset = self._position - np.asarray(anchor, dtype=np.float64)
             self.reference_distance_m = float(np.linalg.norm(offset))
         else:
             raise ValueError(
-                "a sun with a position needs a reference_distance when the "
-                "world has no body"
+                "a star needs a reference_distance when the world has no home body"
             )
-        pairs = np.asarray(look.gain_points, dtype=np.float64).reshape(-1, 2)
+        pairs = np.asarray(star.gain_points, dtype=np.float64).reshape(-1, 2)
         self._log_d = np.log(pairs[:, 0])
         self._log_f = np.log(pairs[:, 1])
+
+    @property
+    def position(self) -> NDArray[np.float64]:
+        """Its centre, world frame, metres."""
+        return self._position.copy()
+
+    @property
+    def radius(self) -> float:
+        """Its radius, metres."""
+        return self._radius
 
     # ── per point ───────────────────────────────────────────────────────────
 
@@ -123,9 +136,6 @@ class SunGeometry:
     def direction_at(self, points: ArrayLike) -> NDArray[np.float64]:
         """:returns: the unit vector toward the sun's centre at *points*
         ((n, 3) or (3,)); any unit vector at the centre itself"""
-        points = np.asarray(points, dtype=np.float64)
-        if not self.positioned:
-            return np.broadcast_to(self._direction, points.shape).copy()
         offset = self._to_sun(points)
         norm = np.linalg.norm(offset, axis=-1, keepdims=True)
         at_centre = norm == 0.0
@@ -133,19 +143,12 @@ class SunGeometry:
         return offset / np.where(at_centre, 1.0, norm)
 
     def distance_at(self, points: ArrayLike) -> NDArray[np.float64]:
-        """:returns: the distance to the sun's centre, metres (inf at
-        infinity)"""
-        points = np.asarray(points, dtype=np.float64)
-        if not self.positioned:
-            return np.full(points.shape[:-1], np.inf)
+        """:returns: the distance to the sun's centre, metres"""
         return np.linalg.norm(self._to_sun(points), axis=-1)
 
     def angular_radius_at(self, points: ArrayLike) -> NDArray[np.float64]:
         """:returns: the disc's angular radius at *points*, radians: asin(R /
         d), half the sky (pi / 2) inside the sun"""
-        points = np.asarray(points, dtype=np.float64)
-        if not self.positioned:
-            return np.full(points.shape[:-1], float(self.look.angular_radius))
         d = self.distance_at(points)
         with np.errstate(divide="ignore"):
             return np.arcsin(np.minimum(self._radius / d, 1.0))
@@ -159,17 +162,14 @@ class SunGeometry:
 
     def gain_at(self, points: ArrayLike) -> NDArray[np.float64]:
         """:returns: the brightness factor at *points*: (d_ref / d)^2 times the
-        artist's curve; 1 at infinity"""
-        points = np.asarray(points, dtype=np.float64)
-        if not self.positioned:
-            return np.ones(points.shape[:-1])
+        artist's curve"""
         d = self.distance_at(points)
         with np.errstate(divide="ignore"):
             inverse_square = (self.reference_distance_m / d) ** 2
         return inverse_square * self._artist(d / self._radius)
 
     def colour_at(self, points: ArrayLike) -> NDArray[np.float64]:
-        """:returns: the sunlight above any air at *points*: the look's colour
+        """:returns: the sunlight above any air at *points*: the star's colour
         times :meth:`gain_at`"""
         return self.gain_at(points)[..., None] * self._color
 
@@ -178,7 +178,7 @@ class SunGeometry:
     def gain_lut(self, size: int = GAIN_LUT_SIZE) -> GainLut:
         """:returns: the artist's curve over its points' span (constant
         beyond); a table of ones without a curve"""
-        if not self.positioned or self._log_d.size == 0:
+        if self._log_d.size == 0:
             return GainLut(np.ones(size, dtype=np.float32), 0.0, 1.0)
         lo, hi = float(self._log_d[0]), float(self._log_d[-1])
         if hi == lo:  # one point: a constant
@@ -188,8 +188,6 @@ class SunGeometry:
         return GainLut(values, lo, hi)
 
     def __repr__(self) -> str:
-        if not self.positioned:
-            return f"SunGeometry(direction={tuple(self._direction)})"
         return (
             f"SunGeometry(position={tuple(self._position)}, "
             f"radius={self._radius:g}, d_ref={self.reference_distance_m:g})"

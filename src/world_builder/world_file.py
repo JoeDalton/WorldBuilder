@@ -1,6 +1,6 @@
 """
-World files: a whole world (its planets, moons, rings and asteroid fields, its
-sun and sky) in YAML, loaded in one line::
+World files: a whole world (its planets, moons and star, its rings and
+asteroid fields, its sky) in YAML, loaded in one line::
 
     from world_builder.world_file import load_world
 
@@ -15,7 +15,7 @@ of the same folder (``{name: my_planet, file: my_planet.yaml}``), so a world
 reads as a list of bodies and a body can be reused (see :mod:`config` for the
 rules, and ``docs/source/world_file.md`` for the keys)::
 
-    sun: {direction: [..], color: [..], angular_radius: .., position: .., ...}
+    home: planet                    # the home body (None: the first with terrain)
     exposure: {...}                 # ExposureLook (the auto-exposure), or null
     sky: {...}                      # SkyLook: every field
     space_ambient: [r, g, b]
@@ -29,6 +29,15 @@ rules, and ``docs/source/world_file.md`` for the keys)::
         ocean: {...}                  # OceanLook, or null
         ambient: [r, g, b]
         exposure: ..
+        radius: null                  # the planet's (needed without one)
+        star: null                    # StarLook: this body is the sun
+      - name: sun                     # the star: no terrain
+        position: [x, y, z]
+        density: 1408
+        planet: null
+        radius: 6.957e8
+        star: {color: [..], reference_distance: .., gain_points: [..], surface: {...}}
+        atmosphere: null, clouds: null, ocean: null, ambient: .., exposure: ..
     fields:
       - name: ring
         position: [x, y, z]
@@ -72,7 +81,6 @@ from world_builder.world import (
     ExposureLook,
     FieldLook,
     SkyLook,
-    SunLook,
     World,
 )
 
@@ -103,7 +111,7 @@ SHIPPED_PLANETS = ("kerbin", "earth", "desert", "forest", "moon", "ice")
 #: The shipped field files, for tools that draw one field.
 SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
 
-_TOP = {"sun", "exposure", "sky", "space_ambient", "bodies", "fields"}
+_TOP = {"home", "exposure", "sky", "space_ambient", "bodies", "fields"}
 
 LOGGER = logging.getLogger(__name__)
 
@@ -112,13 +120,13 @@ LOGGER = logging.getLogger(__name__)
 class WorldSpec:
     """What a world file defines.
 
-    :ivar bodies: its planets and moons
+    :ivar bodies: its planets and moons, and its star (a body with a
+        :class:`StarLook`; none: no direct light)
     :ivar fields: its asteroid fields and rings
-    :ivar sun: its sun (None: no sun, no direct light; the file has no
-        ``sun`` or ``sun: null``)
-    :ivar exposure: its auto-exposure for a sun with a position (None: none,
-        every part's exposure its look's; the file has no ``exposure`` or
-        ``exposure: null``)
+    :ivar home: its home body's name (None: the first body with terrain; the
+        file has no ``home`` or ``home: null``)
+    :ivar exposure: its auto-exposure (None: none, every part's exposure its
+        look's; the file has no ``exposure`` or ``exposure: null``)
     :ivar sky: its sky (None: no skybox; the file has no ``sky`` or ``sky: null``)
     :ivar space_ambient: the sky light away from every body, linear (None:
         none; a file without ``space_ambient``)
@@ -126,20 +134,31 @@ class WorldSpec:
 
     bodies: tuple[BodyLook, ...] = ()
     fields: tuple[FieldLook, ...] = ()
-    sun: SunLook | None = None
+    home: str | None = None
     exposure: ExposureLook | None = None
     sky: SkyLook | None = None
     space_ambient: tuple[float, float, float] | None = None
 
+    def home_body(self) -> BodyLook | None:
+        """:returns: the home body (:attr:`home`, else the first with
+        terrain), None without one"""
+        for body in self.bodies:
+            if (self.home is None and body.spec is not None) or body.name == self.home:
+                return body
+        return None
+
     def chart(self, body_name: str) -> BodyChart:
         """The chart of a body of the world, placed where the file puts it
-        (no window needed): levels write positions in chart metres.
+        (no window needed): levels write positions in chart metres. A body
+        without terrain is charted from latitude 0, longitude 0.
 
         :raises KeyError: for a name that is not a body's
         """
         for body in self.bodies:
             if body.name == body_name:
                 spec = body.spec
+                if spec is None:  # no terrain: charted from (0, 0)
+                    return BodyChart(0.0, 0.0, body.radius, body.position)
                 return BodyChart(
                     spec.reference_lat, spec.reference_lon, spec.radius, body.position
                 )
@@ -162,6 +181,11 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
     else:
         base = Path(source).parent
         data = load_document(source)
+    if "sun" in data:
+        raise ConfigError(
+            "sun: the sun is a body now: an entry of bodies with planet: null, "
+            "a radius and a star block (docs/source/world_file.md)"
+        )
     unknown = set(data) - _TOP
     if unknown:
         raise ConfigError(
@@ -169,8 +193,8 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
         )
     ctx = Context(base)
     kwargs: dict[str, Any] = {}
-    if "sun" in data:
-        kwargs["sun"] = build(SunLook | None, data["sun"], ctx, "sun")
+    if "home" in data:
+        kwargs["home"] = build(str | None, data["home"], ctx, "home")
     if "exposure" in data:
         kwargs["exposure"] = build(
             ExposureLook | None, data["exposure"], ctx, "exposure"
@@ -189,8 +213,16 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
     for kind, items in (("bodies", bodies), ("fields", fields_)):
         if not isinstance(items, list):
             raise ConfigError(f"{kind}: must be a list")
+    looks = tuple(_body(b, base, f"bodies[{i}]") for i, b in enumerate(bodies))
+    names = [look.name for look in looks]
+    home = kwargs.get("home")
+    if home is not None and home not in names:
+        raise ConfigError(f"home: no body called {home!r} (there is {names})")
+    stars = [look.name for look in looks if look.star is not None]
+    if len(stars) > 1:
+        raise ConfigError(f"bodies: one star at most, not {stars}")
     return WorldSpec(
-        bodies=tuple(_body(b, base, f"bodies[{i}]") for i, b in enumerate(bodies)),
+        bodies=looks,
         fields=tuple(_field(f, base, f"fields[{i}]") for i, f in enumerate(fields_)),
         **kwargs,
     )
@@ -254,15 +286,18 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
     data = dict(data)
     ctx = Context(base)
     if "planet" not in data:
-        raise ConfigError(f"{path}.planet: is required")
-    planet = build(PlanetSpec, data.pop("planet"), ctx, f"{path}.planet")
+        raise ConfigError(f"{path}.planet: is required (null: no terrain)")
+    planet = build(PlanetSpec | None, data.pop("planet"), ctx, f"{path}.planet")
     ctx.planet = planet
     mass = data.pop("mass", None)
     density = data.pop("density", None)
     if (mass is None) == (density is None):
         raise ConfigError(f"{path}: give exactly one of mass (kg) and density (kg/m3)")
     if mass is None:
-        radius = planet.radius
+        if planet is not None:
+            radius = planet.radius
+        else:
+            radius = _number(data.get("radius"), f"{path}.radius")
         mass = _number(density, f"{path}.density") * 4.0 / 3.0 * math.pi * radius**3
     data["mass"] = _number(mass, f"{path}.mass")
     data["spec"] = planet
@@ -304,8 +339,8 @@ def world_to_yaml(spec: WorldSpec) -> str:
     """:returns: *spec* as one self-contained world file (no links; image
     paths absolute). Mostly to read what a world is made of."""
     out: dict[str, Any] = {}
-    if spec.sun is not None:
-        out["sun"] = to_config(spec.sun)
+    if spec.home is not None:
+        out["home"] = spec.home
     if spec.exposure is not None:
         out["exposure"] = to_config(spec.exposure)
     if spec.sky is not None:
@@ -512,9 +547,9 @@ def load_world(
     world = World(
         app,
         spec.bodies,
-        sun=spec.sun,
         sky=spec.sky,
         exposure=spec.exposure,
+        home=spec.home,
         settings=settings,
         clock=clock,
         collision_mask=collision_mask,

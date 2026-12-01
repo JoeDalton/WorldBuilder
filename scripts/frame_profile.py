@@ -112,9 +112,9 @@ DEFAULT_SUN = (210.0, 35.0)
 def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, body index), over
     the first body's reference point"""
-    spec = demo.bodies[0].look.spec
+    spec = demo.home.look.spec
     lat, lon = spec.reference_lat, spec.reference_lon
-    radius = demo.bodies[0].radius
+    radius = demo.home.radius
     return {
         "ground": (lat, lon, 800.0, 0.0, 0.0, 0),
         "ground_up": (lat, lon, 800.0, 0.0, 11.0, 0),
@@ -132,10 +132,10 @@ def _poses(demo: WorldDemo) -> dict:
 
 
 def _bench_world(path: str, ocean: bool) -> str:
-    """:returns: a temporary world file: *path*'s with the first body simple
+    """:returns: a temporary world file: *path*'s with the home body simple
     (no vegetation, mountains 600 m, a sea or none)"""
     spec = parse_world(path)
-    body = spec.bodies[0]
+    body = spec.home_body()
     planet = replace(
         body.spec,
         has_vegetation=False,
@@ -145,10 +145,12 @@ def _bench_world(path: str, ocean: bool) -> str:
     if not ocean:
         body = replace(body, ocean=None)
     body = replace(body, spec=planet)
+    home = spec.home_body()
     simple = WorldSpec(
-        bodies=(body, *spec.bodies[1:]),
+        bodies=tuple(body if b is home else b for b in spec.bodies),
         fields=spec.fields,
-        sun=spec.sun,
+        home=spec.home,
+        exposure=spec.exposure,
         sky=spec.sky,
         space_ambient=spec.space_ambient,
     )
@@ -212,7 +214,7 @@ def _time_pipelined(demo: WorldDemo, probe, frames: int) -> tuple[float, float, 
 def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
     """Each part as (off, on) callables."""
     world = demo.world.world
-    terrains = [body.terrain.root for body in demo.bodies]
+    terrains = [body.terrain.root for body in demo.planets]
     parts = {
         "terrain": (
             lambda: [t.hide() for t in terrains],
@@ -258,13 +260,13 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
             lambda: view.set_active(False),
             lambda: view.set_active(True),
         )
-    oceans = [body.ocean for body in demo.bodies if body.ocean is not None]
+    oceans = [body.ocean for body in demo.planets if body.ocean is not None]
     if oceans:
         parts["refl"] = (
             lambda: [o.refl_buffer.set_active(False) for o in oceans],
             lambda: [o.refl_buffer.set_active(bool(o._showing)) for o in oceans],
         )
-    clouds = [body.clouds for body in demo.bodies if body.clouds is not None]
+    clouds = [body.clouds for body in demo.planets if body.clouds is not None]
     if clouds:
         parts["clouds"] = (
             lambda: [c.set_visible(False) for c in clouds],
@@ -352,7 +354,7 @@ def main() -> None:
     try:
         for name in (args.pose or default) + extra:
             lat, lon, alt, heading, pitch, body = poses[name]
-            demo.place_camera(lat, lon, alt, heading, pitch, demo.bodies[body])
+            demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
             tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
             settled = tools.settle(demo, args.timeout)
             frame, p95, step = timer(demo, probe, frames)

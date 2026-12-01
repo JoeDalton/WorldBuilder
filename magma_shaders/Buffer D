@@ -1,0 +1,690 @@
+// Variable iterator initializer to stop loop unrolling
+#define ZERO (min(iFrame,0))
+
+const int MAX_STEPS = 50;
+const float MIN_DIST = 0.01;
+const float MAX_DIST = 5.0;
+const float EPSILON = 1e-4;
+const float DETAIL_EPSILON = 2e-3;
+const float SHADOW_SHARPNESS = 2.0;
+const float DETAIL_HEIGHT = 0.25;
+const vec3 DETAIL_SCALE = vec3(1.0);
+const vec3 BLENDING_SHARPNESS = vec3(8.0);
+
+// The height where low and high frequency texturing switch. 
+// The border between the magma and the rock on the upper body.
+const float TRANSITION = 0.35;
+
+// Comment out for simple lighting and potentially better performance
+#define PBR
+
+const vec3 skyColour = 0.025 * vec3(0.09, 0.33, 0.81);
+
+// Azimuth
+const float sunLocation = -1.2;
+const float sunHeight = 0.75;
+
+vec3 getSkyColour(vec3 rayDir){
+    return skyColour + mix(vec3(0.015,0,0), vec3(0), rayDir.y);
+}
+
+// https://www.shadertoy.com/view/3s3GDn
+float getGlow(float dist, float radius, float intensity){
+    return pow(radius/dist, intensity);
+}
+
+vec3 rayDirection(float fieldOfView, vec2 fragCoord) {
+    vec2 xy = fragCoord - iResolution.xy / 2.0;
+    float z = (0.5 * iResolution.y) / tan(radians(fieldOfView) / 2.0);
+    return normalize(vec3(xy, -z));
+}
+
+// https://www.geertarien.com/blog/2017/07/30/breakdown-of-the-lookAt-function-in-OpenGL/
+mat3 lookAt(vec3 camera, vec3 at, vec3 up){
+  vec3 zaxis = normalize(at-camera);    
+  vec3 xaxis = normalize(cross(zaxis, up));
+  vec3 yaxis = cross(xaxis, zaxis);
+
+  return mat3(xaxis, yaxis, -zaxis);
+}
+
+//-------------------------------- Rotations --------------------------------
+
+vec3 rotate(vec3 p, vec4 q){
+  return 2.0 * cross(q.xyz, p * q.w + cross(q.xyz, p)) + p;
+}
+vec3 rotateX(vec3 p, float angle){
+    return rotate(p, vec4(sin(angle/2.0), 0.0, 0.0, cos(angle/2.0)));
+}
+vec3 rotateY(vec3 p, float angle){
+	return rotate(p, vec4(0.0, sin(angle/2.0), 0.0, cos(angle/2.0)));
+}
+vec3 rotateZ(vec3 p, float angle){
+	return rotate(p, vec4(0.0, 0.0, sin(angle), cos(angle)));
+}
+
+
+//---------------------------- Distance functions ----------------------------
+
+// Distance functions and operators from:
+// https://iquilezles.org/articles/distfunctions
+
+float sphereSDF(vec3 p, float radius) {
+    return length(p) - radius;
+}
+
+float sdRoundCone( vec3 p, float r1, float r2, float h ){
+  vec2 q = vec2( length(p.xz), p.y );
+    
+  float b = (r1-r2)/h;
+  float a = sqrt(1.0-b*b);
+  float k = dot(q,vec2(-b,a));
+    
+  if( k < 0.0 ) return length(q) - r1;
+  if( k > a*h ) return length(q-vec2(0.0,h)) - r2;
+        
+  return dot(q, vec2(a,b) ) - r1;
+}
+
+
+//------------------------ Operations ------------------------
+
+// https://iquilezles.org/articles/smin
+float smoothMin(float a, float b, float k){
+    float h = clamp(0.5+0.5*(b-a)/k, 0.0, 1.0 );
+    return mix( b, a, h ) - k*h*(1.0-h);
+}
+
+float displacement(vec3 p){
+    return sin(p.x)*sin(p.y)*sin(p.z);
+}
+
+float opDisplace(vec3 p){
+    vec3 offset = 0.1*iTime * normalize(vec3(1.0, 1.0, 0.1));
+    return displacement(15.0*(p+offset));
+}
+
+vec4 opElongate( in vec3 p, in vec3 h ){ 
+    vec3 q = abs(p)-h;
+    return vec4( max(q,0.0), min(max(q.x,max(q.y,q.z)),0.0) );
+}
+
+float opSmoothSub( float d1, float d2, float k ) {
+    float h = clamp( 0.5 - 0.5*(d2+d1)/k, 0.0, 1.0 );
+    return mix( d2, -d1, h ) + k*h*(1.0-h); 
+}
+
+//-------------------------- AABB -------------------------
+
+// Only evaluate the distance function when near a feature or when looking at it.
+// This results in sgnificant speed-up as we skip complex distance calculations 
+// for most pixels.
+
+// https://gist.github.com/DomNomNom/46bb1ce47f68d255fd5d
+// Compute the near and far intersections using the slab method.
+// No intersection if tNear > tFar.
+vec2 intersectAABB(vec3 rayOrigin, vec3 rayDir, vec3 boxMin, vec3 boxMax) {
+    vec3 tMin = (boxMin - rayOrigin) / rayDir;
+    vec3 tMax = (boxMax - rayOrigin) / rayDir;
+    vec3 t1 = min(tMin, tMax);
+    vec3 t2 = max(tMin, tMax);
+    float tNear = max(max(t1.x, t1.y), t1.z);
+    float tFar = min(min(t2.x, t2.y), t2.z);
+    return vec2(tNear, tFar);
+}
+
+bool insideAABB(vec3 p, vec3 boxMin, vec3 boxMax){
+    float eps = 1e-4;
+	return  (p.x > boxMin.x-eps) && (p.y > boxMin.y-eps) && (p.z > boxMin.z-eps) && 
+			(p.x < boxMax.x+eps) && (p.y < boxMax.y+eps) && (p.z < boxMax.z+eps);
+}
+
+bool testAABB(vec3 org, vec3 dir, vec3 boxMin, vec3 boxMax){
+	vec2 intersections = intersectAABB(org, dir, boxMin, boxMax);
+	
+    if(insideAABB(org, boxMin, boxMax)){
+        intersections.x = 1e-4;
+    }
+    
+    return intersections.x > 0.0 && (intersections.x < intersections.y);
+}
+
+//------------------------- Geometry -------------------------
+
+float getSDF(vec3 p, vec3 dir){
+    p.y -= 0.4;
+    float dist = 1e5;
+    vec3 q = p;
+    
+    if(testAABB(p, dir, vec3(-0.75, -2.0, -1.6), vec3(1.2, 0.85, 1.6))){
+        // Upper body
+        // Two round cones for chest and shoulders
+        q.z = abs(q.z);
+        q = rotateX(q, -1.7);
+
+        dist = smoothMin(dist, sdRoundCone(q, 0.6, 0.45, 0.5), 0.5);
+
+        // Neck
+        q = p;
+        q.y -= 0.1;
+        q.x += 0.05;
+        q = rotateZ(q, 0.65);
+        dist = smoothMin(dist, sdRoundCone(q, 0.45, 0.2, 0.75), 0.1);
+
+        // Head
+        q = p;
+        q.y -= 0.4;
+        q.x -= 0.75;
+
+        // Make a round box by elongating a sphere
+        float distHead = sphereSDF(opElongate(q, vec3(0.1, 0.22, 0.3)).xyz, 0.05);
+
+        // Subtract two smooth spheres from either side of the head for a skull-like look
+        q.z = abs(q.z);
+        q.z -= 0.4;
+        q.y += 0.4;
+        float distSphere = sphereSDF(q, 0.3);
+
+        distHead = opSmoothSub(distSphere, distHead, 0.1);
+
+        dist = smoothMin(dist, distHead, 0.1);
+
+        // Lower body
+        q = rotateX(p, PI);
+        q.y -= 0.15;
+        q.x += 0.05;
+        dist = smoothMin(dist, sdRoundCone(q, 0.55, 0.25, 1.2), 0.15);
+
+        // Arms
+        q = p;
+        q.z = abs(q.z);
+        q.z -= 0.7;
+        q.y += 0.1;
+        q = rotateZ(q, -1.7);
+        q = rotateX(q, -0.2);
+        dist = smoothMin(dist, sdRoundCone(q, 0.3, 0.2, 0.6), 0.15);
+
+        // Forearms
+        q = p;
+        q.z = abs(q.z);
+        q.z -= 0.825;
+        q.y += 0.7;
+        q.x -= 0.2;
+        q = rotateZ(q, -2.);
+        dist = smoothMin(dist, sdRoundCone(q, 0.2, 0.15, 0.4), 0.05);
+
+        // Fists
+        q = p;
+        q.z = abs(q.z);
+        q.z -= 0.77;
+        q.y += 0.95;
+        q.x -= 0.7;
+        q = rotateZ(q, PI*0.56);
+        dist = smoothMin(dist, sdRoundCone(q, 0.16, 0.1, 0.15), 0.15);
+
+        // Lava droplets
+        q = p;
+        q.y += 1.9;
+        q.x += 0.06;
+        q.z -= 0.05;
+        dist = smoothMin(dist, sdRoundCone(q, 0.02, 0.01, 0.5), 0.15);
+
+        q = p;
+        q.y += 1.7;
+        q.xz -= 0.1;
+        dist = smoothMin(dist, sdRoundCone(q, 0.02, 0.01, 0.5), 0.15);
+
+        q = p;
+        q.z -= 0.77;
+        q.y += 1.4;
+        q.x -= 0.65;
+
+        dist = smoothMin(dist, sdRoundCone(q, 0.02, 0.01, 0.25), 0.1); 
+    }
+   
+    // Displace the surface for larger waves
+    // Add more displacement lower down
+    float strength = mix(0.0, 0.025, smoothstep(TRANSITION, TRANSITION-0.1, p.y+0.4));
+    dist -= strength * (0.5+0.5*opDisplace(p));
+   
+    return dist;
+}
+
+float distanceToScene(vec3 cameraPos, vec3 rayDir, float start, float end, out float glow){
+	
+    // Start at a predefined distance from the camera in the ray direction
+    float depth = start;
+    
+    // Variable that tracks the distance to the scene at the current ray endpoint
+    float dist;
+    
+    // For a set number of steps
+    for (int i = ZERO; i < MAX_STEPS; i++) {
+        
+        // Get the sdf value at the ray endpoint, giving the maximum 
+        // safe distance we can travel in any direction without hitting a surface
+        dist = getSDF(cameraPos + depth * rayDir, rayDir);
+        glow += getGlow(dist, 1e-3, 0.75);
+        
+        // If it is small enough, we have hit a surface
+        // Return the depth that the ray travelled through the scene
+        if (dist < EPSILON){
+            return depth;
+        }
+        
+        // Else, march the ray by the sdf value
+        depth += dist;
+        
+        // Test if we have left the scene
+        if (depth >= end){
+            return end;
+        }
+    }
+
+    return depth;
+}
+
+
+//----------------------------- Texture distortion -----------------------------
+
+// Find the local gradients in the X and Y directions which we use as the velocities 
+// of the texure distortion
+vec2 getGradient(vec2 uv){
+
+    float scale = 0.1;
+    float delta = 1e-1;
+    
+    uv *= scale;
+    
+    float data = texture(iChannel2, uv).r;
+    float gradX = data - texture(iChannel2, uv-vec2(delta, 0.0)).r;
+    float gradY = data - texture(iChannel2, uv-vec2(0.0, delta)).r;
+    
+    return vec2(gradX, gradY);
+}
+
+// https://catlikecoding.com/unity/tutorials/flow/texture-distortion/
+float getDistortedTexture(vec2 uv, float height){
+
+    float strength = 0.6;
+    
+    // The texture is distorted in time and we switch between two texture states.
+    // The transition is based on Worley noise which will shift the change of differet parts
+    // for a more organic result
+    float time = 0.25 * iTime + texture(iChannel2, uv).g;
+   
+    // Make the texture on the upper body of the elemental static and more coarse
+    if(height > TRANSITION){
+        time = 0.0;
+        uv *= 0.2;
+    }
+    
+    float f = fract(time);
+    
+    // Get the velocity at the current location
+    vec2 grad = getGradient(uv);
+    vec2 distortion = strength * vec2(grad.x, grad.y);
+    
+    // Get two shifted states of the texture distorted in time by the local velocity.
+    // Loop the distortion from 0 -> 1 using fract(time)
+    float distort1 = texture(iChannel2, uv + f * distortion).r;
+    float distort2 = texture(iChannel2, 0.1 + uv + fract(time + 0.5) * distortion).r;
+
+    // Mix between the two texture states to hide the sudden jump from 1 -> 0.
+    // Modulate the value returned by the velocity to make slower regions darker in the final
+    // lava render.
+    return (1.0-length(grad)) * (mix(distort1, distort2, abs(1.0 - 2.0 * f)));
+}
+
+//----------------------------- Normal mapping -----------------------------
+
+// https://tinyurl.com/y5ebd7w7
+vec3 getTriplanar(vec3 position, vec3 normal, float height){
+    
+    // A hack to get the flow direction on the arms to be consistent
+    vec2 xpos = position.zx;
+    if(abs(position.z) > 0.6){
+        // If position is below 0.0, flip the uv direction for downwards flow
+        xpos = mix(xpos, vec2(position.z, -position.x), smoothstep(-0.0, -0.2, position.y));
+    }
+    vec3 xaxis = vec3(getDistortedTexture(DETAIL_SCALE.x*(position.zy), height));
+    vec3 yaxis = vec3(getDistortedTexture(DETAIL_SCALE.y*(xpos), height));
+    vec3 zaxis = vec3(getDistortedTexture(DETAIL_SCALE.z*(position.xy), height));
+   
+    vec3 blending = abs(normal);
+	blending = normalize(max(blending, 0.00001));
+    blending = pow(blending, BLENDING_SHARPNESS);
+	float b = (blending.x + blending.y + blending.z);
+	blending /= b;
+
+    return	xaxis * blending.x + 
+       		yaxis * blending.y + 
+        	zaxis * blending.z;
+}
+
+// Return the position of p extruded in the normal direction by normal map
+vec3 getDetailExtrusion(vec3 p, vec3 normal, float height){
+
+    float detail = DETAIL_HEIGHT * length(getTriplanar(p, normal, height));
+    
+    // Increase the normal extrusion height on the upper body
+    float d = 1.0 + smoothstep(TRANSITION-0.1, TRANSITION, height);
+    return p + d * detail * normal;
+}
+
+// Tetrahedral normal technique with a loop to avoid inlining getSDF()
+// This should improve compilation times
+// https://iquilezles.org/articles/normalsSDF
+vec3 getNormal(vec3 p, vec3 dir){
+    vec3 n = vec3(0.0);
+    int id;
+    for(int i = ZERO; i < 4; i++){
+        vec3 e = 0.5773*(2.0*vec3((((i+3)>>1)&1),((i>>1)&1),(i&1))-1.0);
+        n += e*getSDF(p+e*EPSILON, dir);
+    }
+    return normalize(n);
+}
+
+// Get orthonormal basis from surface normal
+// https://graphics.pixar.com/library/OrthonormalB/paper.pdf
+void pixarONB(vec3 n, out vec3 b1, out vec3 b2){
+	float sign_ = n.z >= 0.0 ? 1.0 : -1.0;
+	float a = -1.0 / (sign_ + n.z);
+	float b = n.x * n.y * a;
+	b1 = vec3(1.0 + sign_ * n.x * n.x * a, sign_ * b, -sign_ * n.x);
+	b2 = vec3(b, sign_ + n.y * n.y * a, -n.y);
+}
+
+// Return the normal after applying a normal map
+vec3 getDetailNormal(vec3 p, vec3 normal, float h){
+
+    vec3 tangent;
+    vec3 bitangent;
+    
+    // Construct orthogonal directions tangent and bitangent to sample detail gradient in
+    pixarONB(normal, tangent, bitangent);
+    
+    tangent = normalize(tangent);
+    bitangent = normalize(bitangent);
+
+    vec3 delTangent = vec3(0);
+    vec3 delBitangent = vec3(0);
+    
+    for(int i = ZERO; i < 2; i++){
+        
+        //i to  s
+        //0 ->  1
+        //1 -> -1
+        float s = 1.0 - 2.0 * float(i&1);
+    
+        delTangent += s * getDetailExtrusion(p + s * tangent * DETAIL_EPSILON, normal, h);
+        delBitangent += s * getDetailExtrusion(p + s * bitangent * DETAIL_EPSILON, normal, h);
+
+    }
+    
+    return normalize(cross(delTangent, delBitangent));
+}
+//------------------------------- Shadows -------------------------------
+
+// https://iquilezles.org/articles/rmshadows
+float softShadow(vec3 pos, vec3 rayDir, float start, float end, float k ){
+    float res = 1.0;
+    float depth = start;
+    for(int counter = ZERO; counter < 32; counter++){
+        float dist = getSDF(pos + rayDir * depth, rayDir);
+        if( abs(dist) < EPSILON){ return 0.0; }       
+        if( depth > end){ break; }
+        res = min(res, k*dist/depth);
+        depth += dist;
+    }
+    return saturate(res);
+}
+
+//---------------------------- PBR ----------------------------
+
+// Trowbridge-Reitz
+float distribution(vec3 n, vec3 h, float roughness){
+    float a_2 = roughness * roughness;
+	return a_2/(PI * pow(pow(dot_c(n, h), 2.0) * (a_2 - 1.0) + 1.0, 2.0));
+}
+
+// GGX and Schlick-Beckmann
+float geometry(float cosTheta, float k){
+	return (cosTheta) / (cosTheta * (1.0 - k) + k);
+}
+
+float smiths(float NdotV, float NdotL, float roughness){
+    float k = pow(roughness + 1.0, 2.0) / 8.0; 
+	return geometry(NdotV, k) * geometry(NdotL, k);
+}
+
+// Fresnel-Schlick
+vec3 fresnel(float cosTheta, vec3 F0){
+    return F0 + (1.0 - F0) * pow(1.0 - cosTheta, 5.0);
+} 
+
+// Cook-Torrance BRDF
+vec3 BRDF(vec3 p, vec3 n, vec3 viewDir, vec3 lightDir,
+          vec3 albedo, vec3 F0, float roughness, float metalness){
+          
+    vec3 h = normalize(viewDir + lightDir);
+    float NdotL = dot_c(lightDir, n);
+    float NdotV = dot_c(viewDir, n);
+
+    float cosTheta = dot_c(h, viewDir);
+    vec3 lambertian = albedo / PI;
+
+    float D = distribution(n, h, roughness);
+    vec3 F = fresnel(cosTheta, F0);
+
+    float G = smiths(NdotV, NdotL, roughness);
+    
+    vec3 specular =  D * F * G / max(0.0001, (4.0 * NdotV * NdotL));
+   
+    vec3 kD = (1.0 - F) * (1.0 - metalness);
+    return kD * lambertian + specular;
+}
+
+
+//------------------------------- Shading -------------------------------
+
+vec3 shadingPBR(vec3 p, vec3 n, vec3 rayDir, vec3 geoNormal){
+    vec3 I = vec3(0);
+
+    vec3 albedo = vec3(0.01);
+    vec3 F0 = vec3(0.04);
+    float roughness = 0.7;
+    float metalness = 0.0;
+
+    vec3 lightPosition = 100.0*normalize(vec3(cos(sunLocation), sunHeight, sin(sunLocation)));
+    vec3 lightColour = vec3(5);
+
+    vec3 vectorToLight = lightPosition - p;
+   	vec3 lightDir = normalize(vectorToLight);
+    vec3 radiance = lightColour;
+    float shadow = softShadow(p + n * EPSILON * 2.0, lightDir, MIN_DIST,
+                              length(vectorToLight), SHADOW_SHARPNESS);
+                              
+    I += shadow
+        * BRDF(p, n, -rayDir, lightDir, albedo, F0, roughness, metalness) 
+        * radiance 
+        * dot_c(n, lightDir);
+
+  
+    // How much the fragment faces down
+    float lava = max(dot(n, vec3(0,-1,0)), 0.0);
+    // A reddish light from directly below.
+	vec3 lavaLight = lava * vec3(1, 0.1, 0.01);
+    
+    float ambientStrength = 0.15;
+    vec3 ambientColour = getSkyColour(n);
+    
+    // Combine light
+    vec3 ambient = 0.02 * lavaLight + ambientStrength * ambientColour;
+    
+    return ambient + I;
+}
+
+vec3 shadingSimple(vec3 org, vec3 position, vec3 normal, vec3 rayDir){
+    
+    float ambientStrength = 0.15;
+    float diffuseStrength = 0.025;
+    float specularStrength = 0.02;
+    float shininess = 8.0;
+    
+    vec3 ambientColour = getSkyColour(normal);
+    vec3 diffuseColour = vec3(1.5);
+    vec3 specularColour = vec3(1);
+
+    vec3 lightPos = 100.0*normalize(vec3(cos(sunLocation), sunHeight, sin(sunLocation)));
+    vec3 lightDirection = normalize(lightPos-position);
+    
+    // How much a fragment faces the light
+	float diff = max(dot(normal, lightDirection), 0.0);
+    
+    // Colour when lit by light
+	vec3 diffuse = diff * diffuseColour;
+    
+	vec3 halfwayDir = normalize(lightDirection - rayDir);  
+	float spec = pow(max(dot(normal, halfwayDir), 0.0), shininess);
+
+	// Colour of light sharply reflected into the camera
+	vec3 specular = spec * specularColour;
+
+	vec3 result = vec3(0.0); 
+        
+    float shadow = softShadow(position + normal * EPSILON * 2.0, lightDirection, MIN_DIST,
+                              length(lightPos-position), SHADOW_SHARPNESS);
+    
+    // How much the fragment faces down
+    float lava = max(dot(normal, vec3(0,-1,0)), 0.0);
+    // A reddish light from directly below.
+	vec3 lavaLight = lava * vec3(1, 0.2, 0.0);
+    
+    // Combine light
+    result += 0.02 * lavaLight;
+
+    // Light and material interaction
+    result += ambientStrength * ambientColour + 
+              shadow * (diffuseStrength * diffuse + specularStrength * specular);
+    
+    return  result;
+}
+
+// Glow from magma
+vec3 getEmissive(vec3 p, vec3 n, float h){
+
+    // The depressions in the texture where we want to have glowing magma.
+    float depth = (1.0-length(getTriplanar(p, n, h)));
+    
+    if(h > TRANSITION){
+        // Upper body has deep grooves and is mostly cooled rock
+        // Modulate by distance from transition boundary to avoid abrupt cutoffs of glow
+        depth = smoothstep(TRANSITION, TRANSITION+0.1, h) * pow(2.25*(depth), 3.5);
+        // Add a subtle pulsating inner glow
+        depth += 0.0125 * (0.5+0.5*sin( 4.0 * p.y +iTime * 4.0));
+    }else{
+        // Lower body has mostly low level liquid lava
+        depth *= 1.4;
+        // Darken lava near the transition border
+        depth *= 1.0-smoothstep(TRANSITION-0.225, TRANSITION+0.1, h);
+    }
+    
+    // Lighten lower parts
+    if(h < -0.8){
+        depth += 0.15*smoothstep(-0.8, -1.1, h);;
+    }
+    
+    // For two glowing eyes, increase the emission within the vicinity of two positions
+    // on the face
+    vec3 eyes = vec3(0.9, 0.8, 0.15);
+    float dist = smoothstep(0.05, 0.0, length(abs(p) - eyes));
+    depth += dist * 0.5;
+    
+    depth = saturate(depth);
+    
+    vec3 glow = 0.2 * texture(iChannel1, vec2(depth)).rgb;
+    return glow;
+
+}
+
+
+//----------------------------- Tonemapping and output ------------------------------
+
+//https://knarkowicz.wordpress.com/2016/01/06/aces-filmic-tone-mapping-curve/
+vec3 ACESFilm(vec3 x){
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+void mainImage( out vec4 fragColor, in vec2 fragCoord ){
+    
+	//----------------- Define a camera -----------------
+    
+    vec3 rayDir = rayDirection(60.0, fragCoord);
+
+    vec3 cameraPos = texelFetch(iChannel0, ivec2(0.5, 1.5), 0).xyz;
+
+    vec3 targetDir = -cameraPos;
+
+    vec3 up = vec3(0.0, 1.0, 0.0);
+
+    // Get the view matrix from the camera orientation.
+    mat3 viewMatrix = lookAt(cameraPos, targetDir, up);
+
+    // Transform the ray to point in the correct direction.
+    rayDir = normalize(viewMatrix * rayDir);
+
+    //---------------------------------------------------
+	
+    // Accumulate a glow along the view ray from the distance marching. Use it for a subtle
+    // silhouette effect.
+    float glow = 0.0;
+    
+    // Find the distance to where the ray stops.
+    float dist = distanceToScene(cameraPos, rayDir, MIN_DIST, MAX_DIST, glow);
+    
+    vec3 col = vec3(0);
+    
+    if(dist < MAX_DIST){
+        vec3 position = cameraPos + rayDir * dist;
+        vec3 geoNormal = getNormal(position, rayDir);
+
+        // Avoid artefacts when trying to sample detail normals across Z-plane. Shape 
+        // deformation increases the region where visible errors occur.
+        if(abs(geoNormal.z) < 1e-5){
+            geoNormal.z = 1e-5;
+        }
+
+        geoNormal = normalize(geoNormal);
+   
+        // Because the texture shifts in time, there isn't a way to smoothly transition 
+        // to larger scale or slower speed regions. We therefore use a sharp border at a 
+        // given height but offset the y value in the immediate region by noise. This will 
+        // produce a curve instead of a line which looks better. Regions far away are not 
+        // shifted.
+
+        float height = position.y;
+        vec2 uv = 0.15 * vec2(sin(position.x), cos(position.z));
+        float noise = 2.0 * (texture(iChannel2, uv).r - 0.5);
+        
+        // Get a gradient from 0.0 to 0.3 around the transition height
+        // Offset by a noise value in the range (-0.5, 0.5)
+        height += (1.0-smoothstep(0.0, 0.3, length(position.y - TRANSITION))) * noise;
+        
+        vec3 detailNormal = normalize(getDetailNormal(position, geoNormal, height));
+        
+        #ifdef PBR
+            col = shadingPBR(position, detailNormal, rayDir, geoNormal);
+        #else
+            col = shadingSimple(cameraPos, position, detailNormal, rayDir);
+        #endif
+        
+        col += getEmissive(position, geoNormal, height);
+
+    } else {
+        col = 0.75*getSkyColour(rayDir);
+        col += 0.01 * glow * vec3(1.0,0.15,0.0);
+    }
+
+    fragColor = vec4(max(vec3(0.0), col), 1.0);
+}

@@ -441,9 +441,9 @@ class SunImpostor:
 
         :param toward: toward the sun's centre from the camera, unit
         :param distance_radii: the camera's distance to it in its radii (a
-            sun at infinity: 1 / sin of its angular radius)
-        :param radius_m: its radius, metres; None at infinity (no depth of
-            its own: on the far plane)
+            sun without a position: 1 / sin of its angular radius)
+        :param radius_m: its radius, metres; None without a position (no
+            depth of its own: on the far plane)
         :param pixel_angle: a pixel's angle, radians; None: unknown (no window)
         :param time: the clock, seconds: its turn and its granules' life
         """

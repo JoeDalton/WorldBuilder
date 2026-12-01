@@ -193,8 +193,9 @@ def corona(
 ) -> float:
     """``sunCorona`` for one ray (o the camera from the sun's centre, d the
     ray, sun frame; h its impact, tc its closest approach from the camera)."""
-    if h <= 1.0 or h >= reach or steps <= 0:
-        return 0.0
+    if (h <= 1.0 and tc > 0.0) or h >= reach or steps <= 0:
+        return 0.0  # into the disc ahead (behind the camera: the corona)
+    h = max(h, 1e-4)
     t0, t1 = math.atan2(-tc, h), 0.5 * math.pi
     span = (t1 - t0) / steps
     theta = t0 + (np.arange(steps) + 0.5) * span

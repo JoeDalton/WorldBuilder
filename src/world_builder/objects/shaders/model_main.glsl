@@ -156,7 +156,7 @@ void main() {
         Ng = -Ng;
     }
     // The sun at this pixel (sun.glsl: a near sun's direction and brightness
-    // change across a ship); at infinity, the model's own (set_sun).
+    // change across a ship); without a world's sun, the model's own (set_sun).
     SunAt sunHere = sunAt(vRelPos);
     vec3 L = uSunCentre.w == 0.0 ? normalize(uSunDir) : sunHere.L;
     // Taken out of any branch.

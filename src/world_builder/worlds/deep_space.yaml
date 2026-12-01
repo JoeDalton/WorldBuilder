@@ -1,42 +1,47 @@
 # Deep space: a 15 km cube of asteroids and nothing else (no body, so no air:
 # the sky is stars and sun).
-sun:
-  # the Sun, 1 AU from the origin: its real size, 0.53 degrees across
-  direction: null
-  color: [2.6, 2.5, 2.35]
-  angular_radius: null
-  position: [-66819758964.461, -126215100266.204, 44546505976.307]
-  radius: 695700000.0
-  reference_distance: 149597870700.0   # no body: given (1 AU)
-  gain_points: []
-  surface:                      # the disc: limb darkening (r, g, b), glare
-    limb_u: [0.45, 0.62, 0.78]
-    limb_v: [0.15, 0.13, 0.08]
-    glare: 0.0001
-    pole: [0.0, 0.0, 1.0]
-    rotation_period_s: 2190000.0
-    seed: 7
-    granule_size: 0.0015
-    granulation: 0.15
-    granule_lifetime_s: 600.0
-    supergranule_size: 0.045
-    supergranulation: 0.02
-    spot_cover: 0.02
-    faculae: 0.3
-    chromosphere: 0.0003
-    chromosphere_height: 0.01
-    prominences: 0.003
-    prominence_cover: 0.04
-    corona: 0.0001
-    corona_falloff: 4.0
-    streamers: 0.5
-    corona_reach: 6.0
-  mass: null
-  density: 1408.0                # the Sun's mean: it pulls as the Sun
+home: null                       # no body with terrain: the origin
 # the auto-exposure: 1 at the reference distance, where these stay
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
 space_ambient: [0.03, 0.03, 0.04]
-bodies: []
+bodies:
+  # The Sun, 1 AU from the origin: its real size (0.267 degrees of radius)
+  - name: sun
+    position: [-66819758964.461, -126215100266.204, 44546505976.307]
+    density: 1408.0  # the Sun's mean: it pulls as the Sun
+    planet: null                  # no terrain: a star
+    radius: 695700000.0
+    atmosphere: null
+    clouds: null
+    ocean: null
+    ambient: [0.0, 0.0, 0.0]
+    exposure: 0.9
+    star:
+      color: [2.6, 2.5, 2.35]
+      reference_distance: 149597870700.0
+      gain_points: []
+      surface:                    # the disc: limb darkening (r, g, b), glare, ...
+        limb_u: [0.45, 0.62, 0.78]
+        limb_v: [0.15, 0.13, 0.08]
+        glare: 0.0001
+        pole: [0.0, 0.0, 1.0]
+        rotation_period_s: 2190000.0
+        seed: 7
+        granule_size: 0.0015
+        granulation: 0.15
+        granule_lifetime_s: 600.0
+        supergranule_size: 0.045
+        supergranulation: 0.02
+        spot_cover: 0.02
+        faculae: 0.3
+        chromosphere: 0.0003
+        chromosphere_height: 0.01
+        prominences: 0.003
+        prominence_cover: 0.04
+        corona: 0.0001
+        corona_falloff: 4.0
+        streamers: 0.5
+        corona_reach: 6.0
 fields:
   - {name: cube, file: asteroid_cube.yaml, position: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0]}

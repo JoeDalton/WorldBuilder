@@ -5,8 +5,9 @@
 // shader that sees air has it. Positions are relative to the camera, render
 // frame (its axes are the world's), metres.
 //
-// A sun at infinity (uSunCentre.w == 0) is today's: one direction, one angular
-// radius, gain 1, whatever the point. A sun with a position is a sphere:
+// Without a world (uSunCentre.w == 0: a part alone, its tests) the sun is a
+// direction: one angular radius, gain 1, whatever the point. The world's star
+// is a sphere:
 // the direction to its centre, asin(R / d), and
 //     gain = (d_ref / d)^2 * artist(d / R)
 // where artist is the look's gain_points (SunGeometry.gain_lut: texel i at

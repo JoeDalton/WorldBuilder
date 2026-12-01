@@ -295,6 +295,13 @@ Status:
   ship: world files have none). The sun poses come off the line to the
   home planet by 20 degrees (`tools.sun_view_pose`): on it, 3 R is the
   planet's centre in near_sun.yaml and 10 R puts it in the way.
+- **K done** (2026-12-01). Replaces A's `SunLook` and J's `SunBody`: see
+  "Part K" below. `World._landed` (the bodies with terrain) is what the
+  per-terrain paths iterate; `Body.shadow` is a body's index in `Shadows`
+  (None without terrain). A world without a star gets a black stand-in
+  `SunGeometry` 1 AU above the home body (`DARK_STAR_DISTANCE`), so every
+  part still has a sun; `set_sun` moves it too. `Shadows` keeps its
+  direction-only mode (`set_sun_geometry(None)`) for parts used alone.
 
 | Part | Content | Invariant to check |
 |---|---|---|
@@ -437,8 +444,10 @@ switch to the sun: it kept the nearest planet for its terrain
 - The prominences ("eruptions") are ugly.
 - The surface's noises (granulation, the network: small and large scales)
   are ugly.
-- Looking away from the sun: a faint red circle artifact (likely the
-  tonemap's black floor, fixed 2026-12-01: check again).
+- Looking away from the sun: a faint red circle artifact. **Fixed
+  2026-12-01**: not the tonemap; rays leaving the sun pass its axis behind
+  the camera, and `sunAboveAlong` cut the corona at h <= 1 and drew the
+  chromosphere's rim there. Both now look ahead of the camera only.
 - The sunspots look good.
 - The flare (glare) round it looks good.
 - From very close to the sun, the nebula and the Milky Way are extremely
@@ -452,4 +461,51 @@ switch to the sun: it kept the nearest planet for its terrain
 - The ice planet is lit far too much (three_planets): to find which change
   (its per-body gain is 1.002; the ring's field gain, the sphere-light
   terms, the exposure).
+
+## Part K: the sun is a body (decided 2026-12-01)
+
+The sun at infinity goes, and the sun stops being special anywhere but in
+lighting: it is one of `World.bodies`, a body without terrain. Every part is
+built per body only if the body has it (terrain, air, clouds, sea, shadow
+maps, model lighting): the same frame later holds bodies such as gas giants.
+
+Decisions: the sun is a `bodies:` entry with a `star:` block (no top-level
+`sun:`); at most one star (lighting has one sun); no default position (a body
+names its own); `World(sun=None)` becomes "no star body": lit by the ambient
+alone, as before; the home body is named by a world-file key `home:` (default:
+the first body with terrain), replacing "the first body" (the star's default
+reference distance, the shots' and benches' home poses, the demo's start).
+
+- **K1 Looks.** `StarLook` (from `SunLook`: `color`, `reference_distance`,
+  `gain_points`, `surface`); `BodyLook.spec` optional (None: no terrain),
+  `BodyLook.radius` (needed without a spec), `BodyLook.star`. Checks: a star
+  has no terrain, air, clouds or sea; air needs terrain (as clouds need air,
+  the sea a spec with one). `SunLook` and its direction / angular radius go;
+  `SunGeometry` is built from the star body (position, radius, StarLook).
+- **K2 World.** `World.bodies` holds the star; `Body.terrain` and the other
+  parts optional; the eclipse bodies (`Shadows`) are the bodies other than the
+  star, mapped by index; light groups (`lights_at`) the bodies with terrain;
+  collision per body by kind (terrain, or the star's plane / sphere);
+  `World.star`, `World.home`; `nearest`, `body(name)`, `altitude_at`
+  (terrain height, or 0), `up_at`, gravity: every body, no flag. The infinite
+  branches go from `World` (`_sun_toward`, `_sun_gain`, `_body_sun` fall
+  backs, `positioned` checks). The parts' own standalone inputs (a model's or a
+  field's `uSunDir`, `Shadows.set_sun(direction)`) stay: they are what a part
+  takes without a world, and their tests use them.
+- **K3 World file.** `home:`; a body entry's `planet: null` for none,
+  `radius:`, `star:`; `sun:` refused with a message saying where it went. The
+  shipped worlds rewritten (the Sun as a body named `sun`, 1 AU from the
+  home; near_sun.yaml's at its old 0.55 degrees).
+- **K4 Scripts.** `World.home` for the home poses (demo, shots, benches,
+  galleries); the demo's sun special cases go (a body without terrain has
+  ground 0).
+- **K5 Tests, docs (sun.md, world.md, world_file.md), CHANGELOG.**
+
+Later, not in K (the user's ideas, 2026-12-01):
+- The corona as the star's envelope: physically an atmosphere, but emissive
+  and optically thin, seen against space, where `Atmospheres` scatters an
+  outside sun's light; it stays the star's (`StarLook.surface`) until a
+  second envelope kind (a gas giant's air) makes a shared slot worth it.
+- The prominences as the star's emissive clouds (loops along field lines,
+  flares) through the same march frame: the redo of the "ugly eruptions".
 

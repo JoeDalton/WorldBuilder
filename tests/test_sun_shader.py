@@ -12,7 +12,7 @@ from test_atmosphere_tables import _evaluate
 from world_builder.atmosphere import Atmospheres
 from world_builder.shadows import Shadows
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
-from world_builder.world import SunLook
+from world_builder.world import StarLook
 
 R = SOLAR_RADIUS_M
 D_REF = 1.5e11
@@ -64,15 +64,9 @@ def test_the_shader_sees_the_sun_at_infinity_as_one_direction(window, tmp_path):
 
 @pytest.mark.parametrize("gain_points", [(), ((2.0, 0.5), (20.0, 2.0), (300.0, 1.2))])
 def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
-    look = SunLook(
-        direction=None,
-        angular_radius=None,
-        position=(D_REF, 3e9, -2e9),
-        radius=R,
-        reference_distance=D_REF,
-        gain_points=gain_points,
-    )
-    sun = SunGeometry(look)
+    centre = (D_REF, 3e9, -2e9)
+    star = StarLook(reference_distance=D_REF, gain_points=gain_points)
+    sun = SunGeometry(centre, R, star)
     shadows = Shadows()
     shadows.set_sun_geometry(sun)
     camera = np.array([2e8, -1e7, 5e6])
@@ -82,7 +76,7 @@ def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
     directions = rng.normal(size=(64, 3))
     directions /= np.linalg.norm(directions, axis=1, keepdims=True)
     radii = R * np.exp(rng.uniform(math.log(1.1), math.log(D_REF / R), 64))
-    points = np.asarray(look.position) + directions * radii[:, None]
+    points = np.asarray(centre) + directions * radii[:, None]
     got = _sun_at(window, tmp_path, shadows, points - camera)
     # float32 positions from the camera: an error of eps |rel| over d
     rel = np.linalg.norm(points - camera, axis=1)

@@ -279,9 +279,13 @@ float sunChromosphere(float h, float width, float footprint) {
 // ray: its brightest part); reach: where it has faded out.
 float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, int steps, uint seed) {
     float k = corona.x;
-    if (h <= 1.0 || h >= corona.w || steps <= 0) {
+    // Into the disc (h <= 1 ahead of the camera): the disc's light. A ray
+    // leaving the sun (its closest approach behind the camera) has the
+    // corona in front whatever its h: no edge at h = 1 there.
+    if ((h <= 1.0 && tc > 0.0) || h >= corona.w || steps <= 0) {
         return 0.0;
     }
+    h = max(h, 1e-4);
     float t0 = atan(-tc, h);
     float t1 = 0.5 * 3.14159265;
     float span = (t1 - t0) / float(steps);
@@ -371,8 +375,10 @@ vec3 sunAboveAlong(vec3 dir, vec3 disc) {
     uint seed = uint(uSunSeed);
     float footprint = max(tc, 1e-3) * uSunPixelAngle;
     vec3 above = vec3(uCoronaGain * sunCorona(o, ds, h, tc, uCorona, uCoronaSteps, seed));
-    above += uChromosphere.x * sunChromosphere(h, uChromosphere.y, footprint)
-             * SUN_CHROMOSPHERE_COLOUR;
+    if (tc > 0.0) {  // the rim ahead of the camera (behind it: none)
+        above += uChromosphere.x * sunChromosphere(h, uChromosphere.y, footprint)
+                 * SUN_CHROMOSPHERE_COLOUR;
+    }
     above += uProminence.x * SUN_PROMINENCE_COLOUR
              * sunProminences(o, ds, h, tc, uProminence.y, uProminence.z, uProminence.w,
                               footprint, uProminenceSteps, seed);

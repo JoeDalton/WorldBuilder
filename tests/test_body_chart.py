@@ -55,7 +55,7 @@ def test_the_planet_may_be_anywhere():
 def test_the_chart_is_made_of_the_bodys_planet_and_position(spec):
     """Radius and origin come from the planet, the centre from where the file
     puts the body: another body, another chart."""
-    planet, moon, _ = spec.bodies
+    planet, moon = spec.bodies[:2]
     for body in (planet, moon):
         chart = spec.chart(body.name)
         assert chart.radius == body.spec.radius
@@ -122,3 +122,10 @@ def test_every_shipped_planet_has_a_chart_whose_vertical_is_radial():
             planet.reference_lat, planet.reference_lon, planet.radius, (0, 0, 0)
         )
         assert chart.up_at(chart.position(0, 0, 0)) == pytest.approx(chart.up)
+
+
+def test_a_body_without_terrain_has_a_chart_too(spec):
+    sun = spec.chart("sun")
+    body = next(b for b in spec.bodies if b.name == "sun")
+    assert sun.radius == body.radius
+    np.testing.assert_allclose(sun.centre, body.position)

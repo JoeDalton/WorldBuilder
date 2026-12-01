@@ -80,7 +80,7 @@ class TreeGallery:
 
     def __init__(self, demo: GalleryDemo, spacing: float):
         self.demo = demo
-        self.body = demo.bodies[0]
+        self.body = demo.home
         self.models: list[tuple] = []
         planet = Planet(self.body.look.spec)
         frame = TangentFrame.at(*SITE)

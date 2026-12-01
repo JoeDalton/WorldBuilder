@@ -20,13 +20,11 @@ airless body's day/night line, as before.
 
 ## The sun
 
-At infinity the sun is a direction plus an angular radius
-(`SunLook.angular_radius`, `shadows.SUN_ANGULAR_RADIUS`, 0.55°, about twice
-the real sun's so that the disc reads at any resolution), shaping every
-penumbra. A sun with a position ([The sun](sun.md)) is a sphere: its angular
+The sun is the world's star, a sphere ([The sun](sun.md)): its angular
 radius is asin(R / d) at each point (`sun.glsl`'s `sunAngularRadiusAt`,
 `Shadows.sun_angular_radius_at`), `Shadows.set_sun_geometry` gives it to the
-shaders, and `Shadows._cull` takes the true penumbra cone of a sphere lit by a
+shaders (a part used without a world takes a direction and
+`shadows.SUN_ANGULAR_RADIUS`, 0.55°, instead), and `Shadows._cull` takes the true penumbra cone of a sphere lit by a
 sphere. Two large discs (both past 0.05 rad) eclipse as caps of the sphere
 (`cap_coverage`); the objects' shadows have its penumbra
 (`ShadowSettings.caster_soft_samples`).

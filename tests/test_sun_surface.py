@@ -299,3 +299,19 @@ def test_the_surface_does_not_shimmer_in_motion(granules_per_pixel):
         return np.mean(np.abs(a - b))
 
     assert flicker(footprint) < 0.3 * flicker(1e-9)
+
+
+def test_looking_away_from_the_sun_shows_no_edge_at_its_radius():
+    """A ray leaving the sun (its closest approach behind the camera) passes
+    its axis within a radius of its centre: the corona is in front of it all
+    the same, so nothing changes at h = 1 (it drew a circle round the
+    direction away from the sun, with the chromosphere's red rim)."""
+    o = np.array([0.0, -3.5, 0.0])  # 3.5 radii out, looking away
+    values = []
+    for h in (0.98, 0.999, 1.001, 1.02):
+        d = np.array([h / 3.5, -math.sqrt(1 - (h / 3.5) ** 2), 0.0])
+        tc = float(-(o @ d))
+        assert tc < 0.0
+        values.append(twin.corona(o, d, h, tc, 4.0, 0.0, 6.0, 12, 7))
+    assert min(values) > 0.0
+    np.testing.assert_allclose(values, values[0], rtol=0.05)

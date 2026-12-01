@@ -1,42 +1,47 @@
 # The tiny planet alone with its sun: a small ground for looking at trees and
 # rocks (scripts/tree_gallery.py, scripts/vegetation_bench.py).
-sun:
-  # the Sun, 1 AU from the first body (at the origin): its real size, 0.53 degrees
-  direction: null
-  color: [2.6, 2.5, 2.35]
-  angular_radius: null
-  position: [132809109111.572, 6880156140.133, -68512239099.682]
-  radius: 695700000.0
-  reference_distance: null      # the first body's
-  gain_points: []
-  surface:                      # the disc: limb darkening (r, g, b), glare
-    limb_u: [0.45, 0.62, 0.78]
-    limb_v: [0.15, 0.13, 0.08]
-    glare: 0.0001
-    pole: [0.0, 0.0, 1.0]
-    rotation_period_s: 2190000.0
-    seed: 7
-    granule_size: 0.0015
-    granulation: 0.15
-    granule_lifetime_s: 600.0
-    supergranule_size: 0.045
-    supergranulation: 0.02
-    spot_cover: 0.02
-    faculae: 0.3
-    chromosphere: 0.0003
-    chromosphere_height: 0.01
-    prominences: 0.003
-    prominence_cover: 0.04
-    corona: 0.0001
-    corona_falloff: 4.0
-    streamers: 0.5
-    corona_reach: 6.0
-  mass: null
-  density: 1408.0                # the Sun's mean: it pulls as the Sun
+home: tiny
 # the auto-exposure: 1 at the reference distance, where these stay
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
 space_ambient: [0.025, 0.025, 0.03]
 bodies:
   - {name: tiny, file: tiny.yaml, position: [0.0, 0.0, 0.0]}
+  # The Sun, 1 AU from the home planet: its real size (0.267 degrees of radius)
+  - name: sun
+    position: [132809109111.572, 6880156140.133, -68512239099.682]
+    density: 1408.0  # the Sun's mean: it pulls as the Sun
+    planet: null                  # no terrain: a star
+    radius: 695700000.0
+    atmosphere: null
+    clouds: null
+    ocean: null
+    ambient: [0.0, 0.0, 0.0]
+    exposure: 0.9
+    star:
+      color: [2.6, 2.5, 2.35]
+      reference_distance: null
+      gain_points: []
+      surface:                    # the disc: limb darkening (r, g, b), glare, ...
+        limb_u: [0.45, 0.62, 0.78]
+        limb_v: [0.15, 0.13, 0.08]
+        glare: 0.0001
+        pole: [0.0, 0.0, 1.0]
+        rotation_period_s: 2190000.0
+        seed: 7
+        granule_size: 0.0015
+        granulation: 0.15
+        granule_lifetime_s: 600.0
+        supergranule_size: 0.045
+        supergranulation: 0.02
+        spot_cover: 0.02
+        faculae: 0.3
+        chromosphere: 0.0003
+        chromosphere_height: 0.01
+        prominences: 0.003
+        prominence_cover: 0.04
+        corona: 0.0001
+        corona_falloff: 4.0
+        streamers: 0.5
+        corona_reach: 6.0
 fields: []

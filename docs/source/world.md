@@ -34,8 +34,17 @@ world = World(
             mass=5.97e24,
         ),
         BodyLook("moon", moon_spec, position=moon_centre, ambient=(0.025,) * 3, mass=7.35e22),
+        BodyLook(
+            "sun",
+            None,  # no terrain
+            position=sun_centre,
+            ambient=(0.0, 0.0, 0.0),
+            mass=1.99e30,
+            radius=6.957e8,
+            star=StarLook(),  # the world's light
+        ),
     ],
-    sun=SunLook(direction=toward_the_sun),
+    home="planet",
     sky=SkyLook(),
     settings=world_settings,
 )
@@ -51,9 +60,10 @@ world.destroy()
 
 `scripts/demo_world.py` flies a world file's world.
 
-**Open space.** A world may have no body: `World(app, [], sun=..., sky=...,
-space_ambient=...)` is the sky, the sun and the Panda3D lights alone, for a
-space level. Its light everywhere is the bare sun and `space_ambient` (the
+**Open space.** A world may have no body with terrain: `World(app, [star],
+sky=..., space_ambient=...)` is the sky, the sun and the Panda3D lights alone,
+for a space level (the star needs `reference_distance` there: no home body
+to hold its colour at). Its light everywhere is the bare sun and `space_ambient` (the
 sky light away from any body), `loading` is always False, and `far_distance`
 is at least `SPACE_FAR_M` (1,000 km), farther where a field's rocks are drawn
 farther (see below). An asteroid field (`world_builder.asteroids`) can share its worker
@@ -65,10 +75,16 @@ Each look field is an argument of the same name of the part it configures,
 with the same default. A test checks this, so the looks never drift from the
 parts. (A world *file* has no defaults: see `world_file.md`.)
 
-- **`BodyLook`**: one planet or moon.
+- **`BodyLook`**: one planet, moon or star. Each part is built only if the
+  body has it: a body without terrain (`spec=None`) is a solid sphere with a
+  mass and an altitude, and nothing drawn.
   - `name`: what `World.body(name)` finds it by.
-  - `spec`: a planet (a preset, or built from a world file's `planet` block).
+  - `spec`: a planet (a preset, or built from a world file's `planet` block),
+    or None: no terrain (no air, clouds nor sea either).
   - `position`: its centre, in the world frame.
+  - `radius`: needed without a spec; the spec's otherwise.
+  - `star`: a `StarLook`, or None: this body is the world's sun (one at
+    most; a star has no terrain).
   - `atmosphere`: `AtmosphereParams`, or None for an airless body.
   - `clouds`: a `CloudLook`, or None. Clouds need air.
   - `ocean`: an `OceanLook`, or None. An ocean needs `spec.has_ocean`.
@@ -94,15 +110,16 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   `space_ambient`. Given as `World(fields=[...])`; it takes the world's pool,
   `asteroids` settings, sun, clock (the rocks turn with the game's time) and
   the bodies' textures. Its rocks are massless.
-- **`SunLook`**: at infinity, the direction toward the sun and its
-  `angular_radius` (radians): the disc the sky draws and every eclipse's
-  penumbra ([Shadows](shadows.md)); or a sphere, its `position` and
-  `radius`, its brightness by the inverse square from `reference_distance`
-  (`gain_points` over it), a `mass` or `density` (it pulls, and is solid:
-  `World.sun_body`). Its colour above any air; its `surface`
-  (`SunSurfaceLook`: the disc, its surface, the corona). See [The sun](sun.md).
+- **`StarLook`** (`BodyLook.star`): the star's light. Its colour above any
+  air at `reference_distance` (None: the home body's), its brightness by the
+  inverse square of the distance (`gain_points` over it), its `surface`
+  (`SunSurfaceLook`: the disc, its surface, the corona). Its direction and
+  disc come from its body's position and radius. See [The sun](sun.md).
+  `World(home=name)` names the home body (default: the first with terrain);
+  `World.star` and `World.home` are their `Body`. A world without a star
+  has no sunlight.
 - **`ExposureLook`** (`World(exposure=)`): one factor over every part's
-  exposure, following a positioned sun's brightness at the camera
+  exposure, following the sun's brightness at the camera
   (`World.exposure`).
 - **`SkyLook`**: `Sky`'s arguments: stars, nebula, the sun's radiance, exposure (the
   disc is the sun impostor's, `World.sun_disc`).
@@ -114,7 +131,7 @@ Quality is not part of the look. It comes in as `settings=`, a
 ## Frames
 
 - **World frame.** Float64 metres, with render's axes: nothing is rotated.
-  Body positions and the sun's direction are given in it.
+  Body positions (the star's too) are given in it.
 - **Render frame.** Float32. The game keeps render's origin near the camera.
 - **`origin_world`.** Where render's origin is in the world frame. Only the
   game knows it:

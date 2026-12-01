@@ -141,26 +141,29 @@ def _next_level(level: QualityLevel | None) -> QualityLevel:
     return levels[(levels.index(level) + 1) % len(levels)]
 
 
-def _short_of(sun, start: np.ndarray, step: np.ndarray) -> np.ndarray:
-    """:returns: start + step, or where that move first meets the sun's
-    surface (MIN_CLEARANCE above it): a fast frame's step can cross the whole
-    sun, and the floor alone sees only where it ends."""
+def _short_of(bodies, start: np.ndarray, step: np.ndarray) -> np.ndarray:
+    """:returns: start + step, or where that move first meets a body's
+    surface (MIN_CLEARANCE above its sea level): a fast frame's step can
+    cross a whole body (the sun), and the floor alone sees only where it
+    ends."""
     end = start + step
-    if sun is None:
-        return end
     length = float(np.linalg.norm(step))
     if length == 0.0:
         return end
     d = step / length
-    oc = start - sun.position
-    radius = sun.radius + MIN_CLEARANCE
-    b = float(oc @ d)
-    c = float(oc @ oc) - radius * radius
-    disc = b * b - c
-    if c <= 0.0 or disc < 0.0:  # inside already (the floor's), or a miss
-        return end
-    t = -b - disc**0.5  # the nearer crossing
-    return start + d * t if 0.0 <= t <= length else end
+    nearest = length
+    for body in bodies:
+        oc = start - body.position
+        radius = body.radius + MIN_CLEARANCE
+        b = float(oc @ d)
+        c = float(oc @ oc) - radius * radius
+        disc = b * b - c
+        if c <= 0.0 or disc < 0.0:  # inside already (the floor's), or a miss
+            continue
+        t = -b - disc**0.5  # the nearer crossing
+        if 0.0 <= t < nearest:
+            nearest = t
+    return start + d * nearest
 
 
 class WorldDemo(ShowBase):
@@ -210,8 +213,16 @@ class WorldDemo(ShowBase):
         print("starting terrain workers ...")
         # The one line: lens, bodies, fields, sky, sun, lights, depth camera.
         self.world = load_world(self, path, settings=self.settings, backend=backend)
+        #: Every body, the star too; the home (the world's)
         self.bodies = list(self.world.world.bodies)
-        self.body = self.bodies[0] if self.bodies else None
+        #: The bodies with terrain, in order (what the tools index)
+        self.planets = [b for b in self.bodies if b.terrain is not None]
+        self.home = self.world.world.home
+        #: The nearest body, a sun with a position counted (the camera's
+        #: frame: its lat/lon, altitude, up, the printed pose); and the
+        #: nearest planet (its terrain: the ground under the camera)
+        self.body = self.home
+        self.planet = self.home
         self.start = start or self.default_start()
         self._keys = dict.fromkeys(_CONTROLS, False)
         self._native_saved: RenderSettings | None = None
@@ -234,13 +245,13 @@ class WorldDemo(ShowBase):
     # ── start ──────────────────────────────────────────────────────────────
 
     def default_start(self) -> dict:
-        """:returns: a start: over the first body's reference point; else at
+        """:returns: a start: over the home body's reference point; else at
         the first field's first keep-out (a corridor to fly along), else at
         the field's edge looking at it; else the origin"""
-        if self.bodies:
-            spec = self.bodies[0].look.spec
+        if self.home is not None:
+            spec = self.home.look.spec
             return {
-                "body": self.bodies[0].name,
+                "body": self.home.name,
                 "lat": spec.reference_lat,
                 "lon": spec.reference_lon,
                 "alt": tools.ground_height(spec, spec.reference_lat, spec.reference_lon)
@@ -273,7 +284,7 @@ class WorldDemo(ShowBase):
         if "position" in s:
             self.place_at(s["position"], s.get("heading", 0.0), s.get("pitch", 0.0))
             return
-        body = next((b for b in self.bodies if b.name == s["body"]), self.bodies[0])
+        body = next((b for b in self.bodies if b.name == s["body"]), self.home)
         self.place_camera(
             s["lat"],
             s["lon"],
@@ -298,7 +309,8 @@ class WorldDemo(ShowBase):
         """Put the camera over (lat, lon) of a body (the first by default),
         heading and pitch in the local geographic frame (degrees; heading
         counter-clockwise from north, as Panda's H), no roll."""
-        body = body or self.bodies[0]
+        body = body or self.home
+        # (a body without terrain too, the star: over it, the world's axes)
         frame = TangentFrame.at(lat, lon)
         self.cam_world = body.position + frame.up * (body.radius + altitude)
         local = LQuaternionf()
@@ -307,27 +319,16 @@ class WorldDemo(ShowBase):
             frame.east, frame.north, frame.up
         )
         self.body = body
+        self.planet = self._nearest_planet()
         self._ground = 0.0
 
     # ── per frame ──────────────────────────────────────────────────────────
 
     def _update(self, task) -> int:
         dt = min(self._clock.get_dt(), 0.1)
+        self.planet = self._nearest_planet()
         if self.bodies:
-            self.body = self.world.world.nearest(self.cam_world, sun=False)
-        # The nearest body counting a sun with a position (its altitude,
-        # the flight's speed and floor): None, or the sun when nearer
-        self._sun_near = None
-        sun = self.world.world.sun_body
-        if sun is not None:
-            gap = float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius
-            planet = (
-                float(np.linalg.norm(self._relative())) - self.body.radius
-                if self.body is not None
-                else math.inf
-            )
-            if gap < planet:
-                self._sun_near = sun
+            self.body = self.world.world.nearest(self.cam_world)
         self._fly(dt)
         self.camera.set_pos(0.0, 0.0, 0.0)
         self.camera.set_quat(self.render, self._orientation)
@@ -343,6 +344,12 @@ class WorldDemo(ShowBase):
     def _forward(self) -> np.ndarray:
         f = self._orientation.get_forward()
         return np.array([f.x, f.y, f.z])
+
+    def _nearest_planet(self):
+        """:returns: the nearest body with terrain, None without one"""
+        if not any(b.terrain is not None for b in self.bodies):
+            return None
+        return self.world.world.nearest(self.cam_world, terrain=True)
 
     def _relative(self, body=None) -> np.ndarray:
         """:returns: the camera in a body's frame (the nearest's by default)"""
@@ -362,14 +369,10 @@ class WorldDemo(ShowBase):
         body = self.body
         above = 1.0e3
         ground = 0.0
-        sun = getattr(self, "_sun_near", None)
-        if sun is not None:  # over the sun: its surface is the ground
-            above = max(
-                float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius, 0
-            )
-        elif body is not None:
+        if body is not None:  # a planet's ground; the sun's surface (none)
             relative = self._relative(body)
-            ground = float(body.terrain.query.height_at(relative, generate=False))
+            if body.terrain is not None:
+                ground = float(body.terrain.query.height_at(relative, generate=False))
             above = max(float(np.linalg.norm(relative)) - body.radius - ground, 0.0)
         # Speed grows with the height above the nearest ground: a descent
         # from orbit is exponential, a few seconds per factor of e.
@@ -384,14 +387,8 @@ class WorldDemo(ShowBase):
         if move.any():
             moved = self._orientation.xform(Vec3(*move))
             step = np.array(moved) * speed * dt
-            self.cam_world = _short_of(self.world.world.sun_body, self.cam_world, step)
-        if sun is not None:  # stay above the sun's surface
-            relative = self.cam_world - sun.position
-            rho = float(np.linalg.norm(relative))
-            low = sun.radius + MIN_CLEARANCE
-            if rho < low:
-                self.cam_world = sun.position + relative * (low / rho)
-        elif body is not None:  # stay above the nearest ground
+            self.cam_world = _short_of(self.bodies, self.cam_world, step)
+        if body is not None:  # stay above the nearest ground (or the sun)
             relative = self._relative(body)
             rho = float(np.linalg.norm(relative))
             low = body.radius + ground + MIN_CLEARANCE
@@ -440,20 +437,18 @@ class WorldDemo(ShowBase):
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
         body = self.body
-        sun = getattr(self, "_sun_near", None)
-        if sun is not None:
-            over = float(np.linalg.norm(self.cam_world - sun.position)) - sun.radius
-            planet = body.name if body is not None else "no planet"
+        if body is not None and body.terrain is None:  # the star, ...
+            altitude = float(np.linalg.norm(self._relative())) - body.radius
+            lat, lon = latlon(self._up()[None, :])
             lines.insert(
                 0,
-                f"sun: radius {sun.radius / 1e3:,.0f} km   altitude {over:,.0f} m"
-                f"   (nearest; {planet} below for the terrain)",
+                f"{body.name}: radius {body.radius / 1e3:,.0f} km   altitude "
+                f"{altitude:,.0f} m   lat {lat[0]:.4f}  lon {lon[0]:.4f}",
             )
         elif body is not None:
             relative = self._relative()
             altitude = float(np.linalg.norm(relative)) - body.radius
             lat, lon = latlon(self._up()[None, :])
-            s = body.terrain.stats
             lines.insert(
                 0,
                 f"{body.name}: {body.look.spec.name}  seed {body.look.spec.seed}  "
@@ -461,8 +456,12 @@ class WorldDemo(ShowBase):
                 f"above ground {altitude - self._ground:,.0f} m   "
                 f"lat {lat[0]:.4f}  lon {lon[0]:.4f}",
             )
+        planet = self.planet
+        if planet is not None:
+            s = planet.terrain.stats
             lines.append(
-                f"chunks: {s['shown']} shown (finest level {s['finest']}), "
+                f"{planet.name} chunks: {s['shown']} shown "
+                f"(finest level {s['finest']}), "
                 f"{s['uploaded']} on GPU, {s['pending']} generating, "
                 f"{s['wanted']} wanted"
             )
@@ -573,7 +572,7 @@ class WorldDemo(ShowBase):
         """To the next body, over its side facing the camera."""
         if not self.bodies:
             return
-        index = self.bodies.index(self.body)
+        index = self.bodies.index(self.body) if self.body in self.bodies else -1
         target = self.bodies[(index + 1) % len(self.bodies)]
         self._jump_over(target, self.cam_world - target.position)
 
@@ -593,8 +592,9 @@ class WorldDemo(ShowBase):
             f"--body {self.body.name} --lat {lat[0]:.5f} --lon {lon[0]:.5f} "
             f"--alt {altitude:.0f} --heading {heading:.1f} --pitch {pitch:.1f}"
         )
-        for body in self.bodies:
-            print(f"{body.name} terrain: {body.terrain.stats}")
+        for planet in self.bodies:
+            if planet.terrain is not None:
+                print(f"{planet.name} terrain: {planet.terrain.stats}")
 
     def _cycle_quality(self, section: str) -> None:
         """One part (a WorldSettings section) to its next preset."""

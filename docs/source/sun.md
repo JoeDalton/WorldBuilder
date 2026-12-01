@@ -1,35 +1,43 @@
 # The sun
 
-The sun stays a *directional* light for every shader, but it can be a real
-sphere: a position and a radius, its direction, size and brightness derived
-where they are used (per body, per camera, per pixel). A game can fly to it,
-down to a few of its radii, with planets, moons, rocks and ships that close.
+The sun is the world's star: a body (`BodyLook` with a `StarLook`), a sphere
+with a position, a radius and a mass. Its direction, size and brightness as a
+light are derived where they are used (per body, per camera, per pixel), and
+as a body it pulls, has an altitude and is solid. A game can fly to it, down
+to a few of its radii, with planets, moons, rocks and ships that close.
 Issue #61; the plan and its notes are `SUN_PLAN.md`.
-
-A `SunLook` with no position is the sun at infinity of before: one direction,
-one angular radius, the same images.
 
 ## The look
 
+A world file's star is an entry of `bodies` ([World files](world_file.md)):
+
 ```yaml
-sun:
-  color: [2.6, 2.5, 2.35]     # sunlight above the air, at reference_distance
-  # at infinity:
-  direction: [x, y, z]
-  angular_radius: 0.0096
-  # or a sphere (direction and angular_radius null):
-  position: [x, y, z]         # its centre, metres
-  radius: 6.957e8             # the Sun's
-  reference_distance: null    # where color holds; null = the first body's
-  gain_points: []             # (distance in its radii, factor): an artist's curve
-  surface: {...}              # SunSurfaceLook: the disc and above it
-  mass: null                  # or density: it pulls (World.gravity_field)
-  density: null
+home: planet                  # the colour holds at its distance (null: the first
+                              # body with terrain)
+bodies:
+  - name: sun
+    position: [x, y, z]       # its centre, metres
+    density: 1408.0           # or mass: it pulls (World.gravity_field)
+    planet: null              # no terrain, so no air, clouds nor sea
+    radius: 6.957e8           # the Sun's
+    atmosphere: null
+    clouds: null
+    ocean: null
+    ambient: [0, 0, 0]
+    exposure: 0.9
+    star:                     # StarLook: this body lights the world
+      color: [2.6, 2.5, 2.35] # sunlight above the air, at reference_distance
+      reference_distance: null  # null = the home body's distance
+      gain_points: []         # (distance in its radii, factor): an artist's curve
+      surface: {...}          # SunSurfaceLook: the disc and above it
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
 ```
 
+A world has one star at most. Without one it has no sunlight: every part
+still gets a sun, a black one 1 AU above the home body (no disc, nothing solid).
+
 The shipped worlds have the Sun (its radius and mean density, 1408 kg/m^3)
-1 AU from their first body, in the direction of their former sun at infinity:
+1 AU from their home body, in the direction of their former sun at infinity:
 its real size, 0.267 degrees of radius. `worlds/near_sun.yaml` keeps the
 shipped worlds' former sun, 0.55 degrees of radius from the home planet
 (7.25e10 m), for flying to it (the `sun_*` poses, the `sun` flight).
@@ -56,13 +64,13 @@ does), so `SkyLook.sun_radiance` is never scaled.
 | Eclipses | the caller's | per pixel | |
 
 `sun.glsl` (included by `shadows.glsl`, so every shader that sees air has it)
-takes `uSunCentre` (the centre from the camera, or the direction at
-infinity), `uSunRadius`, `uSunAngularRadius` (at the camera) and the gain
+takes `uSunCentre` (the centre from the camera; a direction for a part used
+without a world), `uSunRadius`, `uSunAngularRadius` (at the camera) and the gain
 curve's table (`uSunGain`, `uSunGainRange`), all bound by `Shadows` and
 rewritten in place each frame.
 
-`World.set_sun(direction, about=None)` moves a positioned sun round a body
-(the one nearest the camera) keeping its distance and brightness;
+`World.set_sun(direction, about=None)` moves the star round a body (the
+nearest with terrain to the camera) keeping its distance and brightness;
 `World.set_sun_position(position)` moves it anywhere. `World.sun` is the
 direction from the camera.
 
@@ -80,8 +88,8 @@ not touched), so a world looks as tuned there. `World.exposure` is the factor.
 (the disc and 8 pixels), drawn after the sky sphere and before the stars:
 
 - **The disc as a sphere** (`sun_surface.glsl`'s `sunDiscAlong`): a
-  ray-sphere test in sun radii, antialiased by the pixel's footprint; a
-  positioned sun's disc writes its own depth, so a nearer planet hides it,
+  ray-sphere test in sun radii, antialiased by the pixel's footprint; the
+  disc writes its own depth, so a nearer planet hides it,
   and it hides a farther one and the stars behind it.
 - **Limb darkening** per channel, `I = 1 - u (1 - mu) - v (1 - mu)^2`,
   normalised to a uniform disc's light.
@@ -137,20 +145,24 @@ occluder only (its penumbra is a smoothstep over the sun's radius); the
 clouds' and the rings' shadows take one ray; the asteroid haze's phase keeps a
 point sun.
 
-## The sun as a body (part J)
+## The sun as a body (parts J, K)
 
-A sun with a position is `World.sun_body` (`SunBody`): `gravity_field` and
-`up_at` take its pull when it has a mass or a density; `nearest` (with
-`sun=True`), `altitude_at` and `far_distance` count it; it is solid
-(`enable_collision(..., sun=True)`): a plane tangent to its surface under the
-camera, moved every frame within the bodies' collision range, its owner tag
-the `SunBody`. Beyond that range the node holds its whole sphere instead (off by
-tens of metres in float32, but a fast mover still meets it). It is not a light
-group, casts no eclipse on itself, and has no terrain, air or shadow map.
+The star is one of `World.bodies` (`World.star`, `World.body("sun")`), and
+every part of a body is a test: terrain, air, clouds, sea, shadow map and
+light group are built only for a body with terrain (`World._landed`); the
+rest is every body's. So the star (and any body without terrain: a gas giant
+later) pulls (`gravity_field`, `up_at`), is `nearest` (`terrain=True` for the
+nearest with ground), has an `altitude_at` over its surface (the demo's HUD
+switches to it, with heliocentric latitude and longitude), is within
+`far_distance`, and is solid (`enable_collision`): a plane tangent to its
+surface under the camera, moved every frame within the bodies' collision
+range, its owner tag the `Body`. Beyond that range the node holds its whole
+sphere instead (off by tens of metres in float32, but a fast mover still
+meets it). It casts no eclipse on itself.
 
 ## Shots and benchmarks
 
-`scripts/terrain_shots.py` poses for a positioned sun (skipped at infinity):
+`scripts/terrain_shots.py` poses for the star (skipped without one):
 `sun_far` (400 km over the point under it), `sun_10r`, `sun_3r`, `sun_1_2r`
 (that many of its radii from its centre, on a line 20 degrees off the one to
 the home planet, looking at it), `eclipse_corona` (in the moon's shadow in

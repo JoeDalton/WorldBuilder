@@ -147,7 +147,7 @@ def main() -> None:
     demo.setFrameRateMeter(False)
     demo.hide_hud()
     demo._update_hud = lambda: None
-    clouds = [b.clouds for b in demo.bodies if b.clouds is not None]
+    clouds = [b.clouds for b in demo.planets if b.clouds is not None]
     for layer in clouds:
         layer.set_debug(args.cloud_debug)
         layer.set_visible(not args.no_clouds)
@@ -155,7 +155,7 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    body = next((b for b in demo.bodies if b.name == args.body), demo.bodies[0])
+    body = next((b for b in demo.planets if b.name == args.body), demo.home)
     demo.place_camera(*args.at, body)
     tools.set_local_sun(demo, 210.0, 35.0)
     tools.settle(demo, 90.0)
@@ -230,7 +230,9 @@ def main() -> None:
         if smooth.any():
             smooth_converged = max(float(detail_converged[smooth].mean()), 1e-6)
             grain = float(detail_moving[smooth].mean()) / smooth_converged
-        altitude = float(np.linalg.norm(demo._relative())) - demo.body.radius
+        altitude = (
+            float(np.linalg.norm(demo._relative(demo.planet))) - demo.planet.radius
+        )
         rows.append(
             (
                 altitude,

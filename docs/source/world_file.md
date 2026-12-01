@@ -73,41 +73,11 @@ type or a value the library refuses is a `ValueError` naming where it is
 (`bodies[1].planet.elevation.plates: 4.5 is not a whole number`).
 
 ```yaml
-sun:                                # SunLook; absent or null = no sun
-  color: [r, g, b]                  # sunlight above the air, at reference_distance
-  # at infinity (one direction for the whole world):
-  direction: [x, y, z]              # toward the sun
-  angular_radius: ..                # its disc's, radians
-  # or a sphere (direction: null, angular_radius: null):
-  position: [x, y, z]               # its centre, metres, world frame
-  radius: 6.957e8                   # metres; the disc is asin(radius / distance)
-  reference_distance: null          # where color holds, metres; null = the first body's
-  gain_points: [[2, 0.5], [10, 1]]  # (distance in sun radii, factor) over the 1/d^2
-                                    # fall-off, log-log, clamped; [] = none
-  surface:                          # SunSurfaceLook: the disc the sky draws
-    limb_u: [0.45, 0.62, 0.78]      # limb darkening, per channel:
-    limb_v: [0.15, 0.13, 0.08]      #   I = 1 - u (1 - mu) - v (1 - mu)^2
-    glare: 1e-4                     # lens glare at the disc's edge, share of its light
-    pole: [0, 0, 1]                 # its rotation axis; rotation_period_s: 2.19e6 (0: none)
-    rotation_period_s: 2.19e6
-    seed: 7                         # its noises'
-    granule_size: 0.0015            # sizes: shares of its radius (granules ~1 Mm)
-    granulation: 0.15               # contrasts
-    granule_lifetime_s: 600         # one pattern fades into the next over it
-    supergranule_size: 0.045        # the network's cells (~30 Mm)
-    supergranulation: 0.02
-    spot_cover: 0.02                # share of the 5-35 degree bands
-    faculae: 0.3                    # brightening near the limb, round the spots
-    chromosphere: 3e-4              # gains: shares of the disc's light
-    chromosphere_height: 0.01
-    prominences: 3e-3
-    prominence_cover: 0.04          # share of the limb
-    corona: 1e-4                    # just past the limb (the Sun's ~1e-6)
-    corona_falloff: 4.0             # light as r^-k
-    streamers: 0.5
-    corona_reach: 6.0               # radii: where it has faded out
+home: planet                        # the body the sun's brightness is tuned at (and
+                                    # the demo starts at); absent or null = the first
+                                    # body with terrain
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
-                                    # ExposureLook: with a positioned sun, every part's
+                                    # ExposureLook: every part's
                                     # exposure times gain(d_camera)^-compensation, clamped,
                                     # eased; absent or null = none
 sky: {stars: {...}, star_intensity, star_brightness, nebula: {...}, sun_radiance,
@@ -124,6 +94,45 @@ bodies:
     ocean: {...}                    # OceanLook, or null (needs planet.has_ocean)
     ambient: [r, g, b]
     exposure: 0.9
+    radius: null                    # null with a planet (its radius); needed without
+    star: null                      # StarLook: this body is the world's sun (one at most)
+  - name: sun                       # the star: a body without terrain
+    position: [x, y, z]             # its centre, metres, world frame
+    density: 1408.0                 # it pulls, it has an altitude, it is solid
+    planet: null                    # no terrain: no atmosphere, clouds nor ocean
+    radius: 6.957e8                 # metres; its disc is asin(radius / distance)
+    atmosphere: null
+    clouds: null
+    ocean: null
+    ambient: [0, 0, 0]
+    exposure: 0.9
+    star:
+      color: [r, g, b]              # sunlight above the air, at reference_distance
+      reference_distance: null      # where color holds, metres; null = the home body's
+      gain_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
+                                    # fall-off, log-log, clamped; [] = none
+      surface:                      # SunSurfaceLook: the disc the sky draws
+        limb_u: [0.45, 0.62, 0.78]  # limb darkening, per channel:
+        limb_v: [0.15, 0.13, 0.08]  #   I = 1 - u (1 - mu) - v (1 - mu)^2
+        glare: 1e-4                 # lens glare at the disc's edge, share of its light
+        pole: [0, 0, 1]             # its rotation axis
+        rotation_period_s: 2.19e6   # 0: none
+        seed: 7                     # its noises'
+        granule_size: 0.0015        # sizes: shares of its radius (granules ~1 Mm)
+        granulation: 0.15           # contrasts
+        granule_lifetime_s: 600     # one pattern fades into the next over it
+        supergranule_size: 0.045    # the network's cells (~30 Mm)
+        supergranulation: 0.02
+        spot_cover: 0.02            # share of the 5-35 degree bands
+        faculae: 0.3                # brightening near the limb, round the spots
+        chromosphere: 3e-4          # gains: shares of the disc's light
+        chromosphere_height: 0.01
+        prominences: 3e-3
+        prominence_cover: 0.04      # share of the limb
+        corona: 1e-4                # just past the limb (the Sun's ~1e-6)
+        corona_falloff: 4.0         # light as r^-k
+        streamers: 0.5
+        corona_reach: 6.0           # radii: where it has faded out
 fields:
   - name: ring
     position: [x, y, z]
@@ -132,6 +141,13 @@ fields:
     spec: {...}                     # FieldSpec: shape, density, sizes, spin, shapes, ...
     ambient, exposure, far, haze, keep_outs
 ```
+
+**The sun is a body.** The star is an entry of `bodies` like any other: it
+has a position, a radius, a mass and an altitude, it pulls and it is solid. It
+has no terrain (`planet: null`), so no air, clouds or sea, and a `star` block
+that makes it the world's light (one at most). A body without terrain and
+without a star is a plain solid sphere. A world without a star has no
+sunlight. A top-level `sun:` key is refused with a pointer here.
 
 Conventions of the few types that are not plain mappings of fields:
 
@@ -182,10 +198,12 @@ Links nest; a circle is an error.
 - `three_planets.yaml`: `kerbin.yaml` (a 600 km earthlike planet: air, cumulus
   and cirrus, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
-  and clouds) and `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
-  to 10,000 km, tilted, around the ice planet).
+  and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
+  to 10,000 km, tilted, around the ice planet) and the Sun, 1 AU away.
 - `deep_space.yaml`: `asteroid_cube.yaml`, a 15 km cube of rocks in open space,
-  with a clear corridor to fly through.
+  with a clear corridor to fly through, and the Sun 1 AU away.
+- `near_sun.yaml`: the home planet, its moon and a field of rocks 7.25e10 m from the Sun
+  (0.55 degrees of radius), for flying to it.
 
 They are written out in full (the library keeps no presets: every planet and
 field is defined in a file), and

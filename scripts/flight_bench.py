@@ -182,7 +182,7 @@ TURN_SUN: tuple = (210.0, 35.0)
 
 def _start(demo: WorldDemo, flight: str) -> None:
     """Put the camera at a flight's start, boosted, its keys held."""
-    spec = demo.bodies[0].look.spec
+    spec = demo.home.look.spec
     lat, lon = spec.reference_lat, spec.reference_lon
     if flight == "turn":
         # Turning on the spot (A held: yaw at the demo's rate), no move.
@@ -202,7 +202,7 @@ def _start(demo: WorldDemo, flight: str) -> None:
     if flight == "descent":
         # Nose straight down, flying forward: the camera's own "down" would
         # point backwards at any other pitch, and climb away.
-        demo.place_camera(lat, lon, 3.0 * demo.bodies[0].radius, 0.0, -89.9)
+        demo.place_camera(lat, lon, 3.0 * demo.home.radius, 0.0, -89.9)
         demo._keys["arrow_up"] = True
     else:
         altitude = 300.0 if flight == "low" else 3000.0
@@ -241,8 +241,8 @@ def run(
     tools.settle(demo, 60.0)
     _start(demo, flight)
     frames, updates, backlog, finest = [], [], [], []
-    generated = sum(body.terrain.stats["generated"] for body in demo.bodies)
-    for body in demo.bodies:
+    generated = sum(body.terrain.stats["generated"] for body in demo.planets)
+    for body in demo.planets:
         body.terrain.refine_lags.clear()
     original = demo._update
 
@@ -268,18 +268,17 @@ def run(
         frames.append(now - last)
         if trace:
             trace.end((now - last) * 1e3)
-        backlog.append(sum(body.terrain.stats["wanted"] for body in demo.bodies))
-        finest.append(demo.body.terrain.stats["finest"])
+        backlog.append(sum(body.terrain.stats["wanted"] for body in demo.planets))
+        finest.append(demo.planet.terrain.stats["finest"])
         last = now
         if flight == "sun":
-            look = demo.world.world.sun_geometry.look
-            gap = np.linalg.norm(demo.cam_world - np.asarray(look.position))
-            if gap < 1.5 * look.radius:
+            sun = demo.world.world.sun_geometry
+            gap = np.linalg.norm(demo.cam_world - sun.position)
+            if gap < 1.5 * sun.radius:
                 break
-        if flight == "descent" and (
-            float(np.linalg.norm(demo._relative())) - demo.body.radius - demo._ground
-            < 400.0
-        ):
+        planet = demo.planet
+        over = float(np.linalg.norm(demo._relative(planet))) - planet.radius
+        if flight == "descent" and over - demo._ground < 400.0:
             break
     if profiler:
         profiler.disable()
@@ -290,10 +289,12 @@ def run(
     _release(demo)
 
     elapsed = time.perf_counter() - start
-    generated = sum(body.terrain.stats["generated"] for body in demo.bodies) - generated
+    generated = (
+        sum(body.terrain.stats["generated"] for body in demo.planets) - generated
+    )
     f = np.array(frames[3:]) * 1e3
     u = np.array(updates[3:]) * 1e3
-    lagged = [lag for b in demo.bodies for lag in b.terrain.refine_lags] or [(0, 0.0)]
+    lagged = [lag for b in demo.planets for lag in b.terrain.refine_lags] or [(0, 0.0)]
     lags = np.array([t for _, t in lagged]) * 1e3
     near = np.array([t for level, t in lagged if level <= 2] or [0.0]) * 1e3
     print(
@@ -372,6 +373,8 @@ def main() -> None:
     settings = tools.settings_from_args(args)
     trace = Trace() if args.trace else None  # before the demo: see Trace
     demo = WorldDemo(args.world, settings=settings)
+    if demo.home is None:
+        raise SystemExit("the flights start on a planet: this world has none")
     demo.setFrameRateMeter(False)
     if args.no_hud:
         demo._update_hud = lambda: None
@@ -383,8 +386,8 @@ def main() -> None:
     )
     try:
         for flight in args.flight:
-            if flight == "sun" and not demo.world.world.sun_geometry.positioned:
-                print("sun      skipped: the sun is at infinity")
+            if flight == "sun" and demo.world.world.star is None:
+                print("sun      skipped: the world has no star")
                 continue
             run(demo, flight, args.seconds, args.profile, trace)
     finally:

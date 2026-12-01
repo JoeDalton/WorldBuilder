@@ -18,7 +18,7 @@ from world_builder.asteroids.spec import KeepOut
 from world_builder.config import ConfigError
 from world_builder.shadows import SUN_ANGULAR_RADIUS
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
-from world_builder.world import ExposureLook, SunLook
+from world_builder.world import BodyLook, ExposureLook, StarLook
 from world_builder.world_file import (
     GameWorld,
     WorldSpec,
@@ -108,13 +108,28 @@ def test_the_ring_clears_the_other_two_bodies(three):
         assert math.dist(b.position, ring.position) > 2 * outer
 
 
+def star_of(world: WorldSpec) -> BodyLook:
+    (star,) = [b for b in world.bodies if b.star is not None]
+    return star
+
+
+def geometry_of(world: WorldSpec) -> SunGeometry:
+    """The star as the world would see it: its reference distance the home
+    body's when it gives none."""
+    star, home = star_of(world), world.home_body()
+    anchor = None if home is None else home.position
+    return SunGeometry(star.position, star.radius, star.star, anchor)
+
+
 def test_deep_space_is_the_cube_of_asteroids():
     world = parse_world(DEEP)
-    assert world.bodies == ()
+    assert [b.name for b in world.bodies] == ["sun"]
+    assert world.home is None and world.home_body() is None
     (cube,) = world.fields
     assert cube.spec == load_field("asteroid_cube")
-    assert world.sun.color == (2.6, 2.5, 2.35)
-    assert world.sun.radius == SOLAR_RADIUS_M
+    sun = star_of(world)
+    assert sun.spec is None and sun.star.color == (2.6, 2.5, 2.35)
+    assert sun.radius == SOLAR_RADIUS_M
     assert world.space_ambient == (0.03, 0.03, 0.04)
 
 
@@ -127,48 +142,56 @@ def test_deep_space_is_the_cube_of_asteroids():
     ],
 )
 def test_the_shipped_suns_are_the_sun_at_1_au(path, direction):
-    """The Sun (its radius and mean density) 1 AU from the first body (or the
-    origin), in the direction of the sun at infinity they had: its real size
-    (0.27 degrees of radius), gain 1 there."""
+    """The Sun (its radius and mean density), a body 1 AU from the home body
+    (or the origin), in the direction of the sun at infinity they had: its
+    real size (0.27 degrees of radius), gain 1 there."""
     world = parse_world(path)
-    anchor = world.bodies[0].position if world.bodies else (0.0, 0.0, 0.0)
-    sun = SunGeometry(world.sun, anchor)
-    assert sun.positioned
+    home = world.home_body()
+    anchor = home.position if home is not None else (0.0, 0.0, 0.0)
+    sun = geometry_of(world)
+    star = star_of(world)
+    assert star.spec is None and star.atmosphere is None
     expected = np.asarray(direction) / np.linalg.norm(direction)
     np.testing.assert_allclose(sun.direction_at(anchor), expected, atol=1e-12)
     assert sun.distance_at(anchor) == pytest.approx(1.495978707e11, rel=1e-12)
     assert sun.angular_radius_at(anchor) == pytest.approx(
         math.asin(SOLAR_RADIUS_M / 1.495978707e11), 1e-10
     )
-    assert world.sun.density == 1408.0
+    volume = 4.0 / 3.0 * math.pi * SOLAR_RADIUS_M**3
+    assert star.mass == pytest.approx(1408.0 * volume)
     assert sun.gain_at(anchor) == pytest.approx(1.0, 1e-10)
 
 
-def test_a_sun_is_written_and_read_back():
-    for sun in (
-        SunLook(direction=(0.0, 0.6, 0.8), angular_radius=0.01),
-        SunLook(
-            direction=None,
-            angular_radius=None,
-            position=(1e11, 2e10, -3e9),
-            radius=7e8,
-            reference_distance=1.5e11,
-            gain_points=((2.0, 0.5), (10.0, 1.0)),
-        ),
-    ):
-        spec = WorldSpec(sun=sun, exposure=ExposureLook(compensation=0.5))
-        again = parse_world(yaml.safe_load(world_to_yaml(spec)))
-        assert again.sun == sun and again.exposure == spec.exposure
+def test_a_star_and_the_home_are_written_and_read_back():
+    sun = BodyLook(
+        "sun",
+        None,
+        (1e11, 2e10, -3e9),
+        ambient=(0.0, 0.0, 0.0),
+        mass=2e30,
+        radius=7e8,
+        star=StarLook(reference_distance=1.5e11, gain_points=((2.0, 0.5), (10.0, 1.0))),
+    )
+    home = parse_world(moon_world(mass=1.0)).bodies[0]
+    spec = WorldSpec(
+        bodies=(home, sun), home="m", exposure=ExposureLook(compensation=0.5)
+    )
+    again = parse_world(yaml.safe_load(world_to_yaml(spec)))
+    assert again.bodies == spec.bodies
+    assert again.home == "m" and again.home_body() == home
+    assert again.exposure == spec.exposure
 
 
 def test_a_file_has_no_defaults_for_its_world():
-    """No sun, no sky, no ambient in a file: none in the world."""
+    """No star, no sky, no ambient in a file: none in the world."""
     world = parse_world(moon_world(mass=1.0))
-    assert world.sun is None and world.sky is None and world.space_ambient is None
-    assert world.exposure is None
-    assert parse_world({"sun": None, "sky": None}).sun is None
+    assert all(b.star is None for b in world.bodies)
+    assert world.sky is None and world.space_ambient is None
+    assert world.exposure is None and world.home is None
+    assert world.home_body() is world.bodies[0]  # the first with terrain
+    assert parse_world({"sky": None}).sky is None
     text = yaml.safe_load(world_to_yaml(world))
-    assert not set(text) & {"sun", "exposure", "sky", "space_ambient"}
+    assert not set(text) & {"home", "exposure", "sky", "space_ambient"}
 
 
 def test_a_world_file_has_no_run_time_values():
@@ -219,13 +242,9 @@ def test_a_body_has_a_mass_or_a_density():
             parse_world(moon_world(**given))
 
 
-#: A sun at infinity as a file writes it
-FILE_SUN = {
-    "direction": [0, 0, 1],
+#: A star as a file writes it
+FILE_STAR = {
     "color": [1, 1, 1],
-    "angular_radius": 0.01,
-    "position": None,
-    "radius": None,
     "reference_distance": None,
     "gain_points": [],
     "surface": {
@@ -251,17 +270,24 @@ FILE_SUN = {
         "streamers": 0.5,
         "corona_reach": 6.0,
     },
-    "mass": None,
-    "density": None,
 }
-#: A positioned sun with a gain point of three values
-BAD_GAIN = {
-    "direction": None,
-    "angular_radius": None,
-    "position": [1e11, 0, 0],
-    "radius": 7e8,
-    "gain_points": [[1, 1, 1]],
-}
+
+
+def star_body(**star):
+    """A whole star body (a file has no defaults)."""
+    return {
+        "name": "sun",
+        "position": [1e11, 0.0, 0.0],
+        "planet": None,
+        "radius": 7e8,
+        "density": 1408.0,
+        "atmosphere": None,
+        "clouds": None,
+        "ocean": None,
+        "ambient": [0.0, 0.0, 0.0],
+        "exposure": 0.9,
+        "star": FILE_STAR | star,
+    }
 
 
 @pytest.mark.parametrize(
@@ -270,16 +296,24 @@ BAD_GAIN = {
         ({"quality": "high"}, "unknown keys.*quality"),
         ({"bodies": [{"name": "a", "mass": 1.0}]}, "planet: is required"),
         (moon_world(mass=1, x=1), "unknown keys.*x"),
-        (moon_world(mass=1, exposure=None) | {"sun": {}}, "sun.direction: is required"),
-        ({"sun": FILE_SUN | {"radius": 7e8}}, "sun: radius needs a position"),
+        (moon_world(mass=1) | {"sun": {}}, "sun: the sun is a body now"),
         (
-            {"sun": FILE_SUN | {"position": [1, 0, 0], "radius": 1.0}},
-            "sun: a sun has a direction.*not both",
+            {"bodies": [star_body(gain_points=[[1, 1, 1]])]},
+            r"bodies\[0\].star.gain_points\[0\]: needs 2 values",
         ),
         (
-            {"sun": FILE_SUN | BAD_GAIN},
-            r"sun.gain_points\[0\]: needs 2 values",
+            {"bodies": [star_body() | {"radius": None}]},
+            r"bodies\[0\].radius",
         ),
+        (
+            {"bodies": [moon_body(mass=1, star=FILE_STAR)]},
+            "a star has no terrain",
+        ),
+        (
+            {"bodies": [star_body(), star_body() | {"name": "sun2"}]},
+            "one star at most",
+        ),
+        ({"home": "nowhere", "bodies": [star_body()]}, "home: no body called"),
         (
             moon_world(mass=1) | {"sky": {"stars": None}},
             "sky.star_intensity: is required",
@@ -574,10 +608,11 @@ def test_the_near_sun_world_has_the_old_shipped_sun():
     0.55 degrees of radius from the home planet (the shipped worlds' before
     they took the real size), its light there as on the other worlds."""
     world = parse_world(WORLDS / "near_sun.yaml")
-    home = world.bodies[0]
-    sun = SunGeometry(world.sun, home.position)
-    assert world.sun.radius == SOLAR_RADIUS_M and world.sun.density == 1408.0
-    assert world.sun.body_mass == pytest.approx(1.989e30, rel=0.01)  # the Sun's
+    home = world.home_body()
+    assert home.name == "planet"
+    sun = geometry_of(world)
+    assert star_of(world).radius == SOLAR_RADIUS_M
+    assert star_of(world).mass == pytest.approx(1.989e30, rel=0.01)  # the Sun's
     assert sun.angular_radius_at(home.position) == pytest.approx(SUN_ANGULAR_RADIUS)
     assert sun.gain_at(home.position) == pytest.approx(1.0)
     assert [f.name for f in world.fields] == ["rocks"]

@@ -315,7 +315,7 @@ class CloudBench(ShowBase):
         self.set_background_color(0.0, 0.0, 0.0, 1.0)
         self.settings = settings
 
-        self.spec = parse_world(tools.DEFAULT_WORLD).bodies[0].spec
+        self.spec = parse_world(tools.DEFAULT_WORLD).home_body().spec
         self.radius = float(self.spec.radius)
         self.cam_world = np.array([0.0, 0.0, self.radius + 1000.0])
         self._orientation = LQuaternionf()

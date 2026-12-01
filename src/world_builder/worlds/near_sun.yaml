@@ -4,40 +4,7 @@
 # close (SUN_PLAN.md part I: terrain_shots.py's sun_* poses, flight_bench.py's
 # sun flight). Metres, world frame; its light at the home planet as on the other
 # worlds (gain 1 there).
-sun:
-  # the Sun's radius 0.55 degrees across from the home planet (7.25e10 m: the
-  # shipped worlds' sun before it moved to 1 AU); fly near it (the sun_* poses)
-  direction: null
-  color: [2.6, 2.5, 2.35]
-  angular_radius: null
-  position: [64341483119.872, 3333200961.242, -33191842826.335]
-  radius: 695700000.0
-  reference_distance: null      # the first body's: its light as on the other worlds
-  gain_points: []
-  surface:                      # the disc: limb darkening (r, g, b), glare
-    limb_u: [0.45, 0.62, 0.78]
-    limb_v: [0.15, 0.13, 0.08]
-    glare: 0.0001
-    pole: [0.0, 0.0, 1.0]
-    rotation_period_s: 2190000.0
-    seed: 7
-    granule_size: 0.0015
-    granulation: 0.15
-    granule_lifetime_s: 600.0
-    supergranule_size: 0.045
-    supergranulation: 0.02
-    spot_cover: 0.02
-    faculae: 0.3
-    chromosphere: 0.0003
-    chromosphere_height: 0.01
-    prominences: 0.003
-    prominence_cover: 0.04
-    corona: 0.0001
-    corona_falloff: 4.0
-    streamers: 0.5
-    corona_reach: 6.0
-  mass: null
-  density: 1408.0                # the Sun's mean: it pulls as the Sun
+home: planet
 # the auto-exposure: brighter toward the sun, a fifth of its gain left
 exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100.0}
 sky: {file: sky.yaml}
@@ -45,5 +12,42 @@ space_ambient: [0.025, 0.025, 0.03]
 bodies:
   - {name: planet, file: kerbin.yaml, position: [0.0, 0.0, 0.0]}
   - {name: moon, file: moon.yaml, position: [-1865003.832969, -1094191.249821, 20888382.086984]}
+  # The Sun 0.55 degrees of radius from the home planet (7.25e10 m: the shipped worlds' before they took the real size); fly near it
+  - name: sun
+    position: [64341483119.872, 3333200961.242, -33191842826.335]
+    density: 1408.0  # the Sun's mean: it pulls as the Sun
+    planet: null                  # no terrain: a star
+    radius: 695700000.0
+    atmosphere: null
+    clouds: null
+    ocean: null
+    ambient: [0.0, 0.0, 0.0]
+    exposure: 0.9
+    star:
+      color: [2.6, 2.5, 2.35]
+      reference_distance: null
+      gain_points: []
+      surface:                    # the disc: limb darkening (r, g, b), glare, ...
+        limb_u: [0.45, 0.62, 0.78]
+        limb_v: [0.15, 0.13, 0.08]
+        glare: 0.0001
+        pole: [0.0, 0.0, 1.0]
+        rotation_period_s: 2190000.0
+        seed: 7
+        granule_size: 0.0015
+        granulation: 0.15
+        granule_lifetime_s: 600.0
+        supergranule_size: 0.045
+        supergranulation: 0.02
+        spot_cover: 0.02
+        faculae: 0.3
+        chromosphere: 0.0003
+        chromosphere_height: 0.01
+        prominences: 0.003
+        prominence_cover: 0.04
+        corona: 0.0001
+        corona_falloff: 4.0
+        streamers: 0.5
+        corona_reach: 6.0
 fields:
   - {name: rocks, file: asteroid_cube.yaml, position: [0.0, 3000000.0, 1500000.0], axis: [0.0, 0.0, 1.0]}

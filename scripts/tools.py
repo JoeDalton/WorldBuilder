@@ -211,23 +211,23 @@ SUN_VIEW_OFF_LINE = 20.0
 
 
 def sun_view_pose(demo, radii: float) -> tuple:
-    """A pose *radii* of a positioned sun's radii from its centre, looking at
+    """A pose *radii* of the star's radii from its centre, looking at
     it: on a line from it 20 degrees off the one to the home planet (round
     the world's z, or x when that line is along z), as (lat, lon, altitude,
     heading, pitch) over the home planet (``demo.place_camera``).
 
     :param demo: a ``demo_world.WorldDemo``, its sun with a position
     """
-    look = demo.world.world.sun_geometry.look
-    centre = np.asarray(look.position, dtype=np.float64)
-    home = demo.bodies[0]
+    sun = demo.world.world.sun_geometry
+    centre = sun.position
+    home = demo.home
     out = (home.position - centre) / np.linalg.norm(home.position - centre)
     axis = np.array([0.0, 0.0, 1.0]) if abs(out[2]) < 0.9 else np.array([1, 0, 0.0])
     side = np.cross(axis, out)
     side /= np.linalg.norm(side)
     angle = math.radians(SUN_VIEW_OFF_LINE)
     line = math.cos(angle) * out + math.sin(angle) * side
-    eye = centre + line * radii * float(look.radius)
+    eye = centre + line * radii * sun.radius
     up = (eye - home.position) / np.linalg.norm(eye - home.position)
     lat, lon = (float(v[0]) for v in latlon(up[None, :]))
     altitude = float(np.linalg.norm(eye - home.position)) - home.radius
@@ -253,8 +253,8 @@ def settle(demo, timeout: float) -> bool:
         busy = (
             world.executor.pending
             or world.loading
-            or any(body.terrain.stats["wanted"] for body in demo.bodies)
-            or not all(body.shadow_map.current for body in demo.bodies)
+            or any(body.terrain.stats["wanted"] for body in demo.planets)
+            or not all(body.shadow_map.current for body in demo.planets)
         )
         quiet = 0 if busy else quiet + 1
         if quiet >= 10:
