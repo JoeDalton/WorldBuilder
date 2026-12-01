@@ -533,6 +533,7 @@ class World:
         collision_mask: BitMask32 | None = COLLISION_MASK,
         exposure: ExposureLook | None = ExposureLook(),
         home: str | None = None,
+        auto_exposure: bool = False,
     ) -> None:
         """
         :param app: the ShowBase: its render, camera, lens and window
@@ -546,6 +547,11 @@ class World:
         :param sky: the sky; None = none (the game draws its own)
         :param exposure: the auto-exposure; None = none (every part's
             exposure its look's)
+        :param auto_exposure: start with the auto-exposure on
+            (:attr:`auto_exposure`). Off by default for now: without an HDR
+            pipeline, far from the sun it saturates the sky, near it the
+            side away goes black. Off, the exposure is the looks' own: the
+            home body's, as tuned
         :param settings: what every part costs; None = HIGH
         :param lights: put Panda3D's sun and ambient lights on render, as the
             world's light at the camera, for the game's own models
@@ -669,6 +675,7 @@ class World:
         self.exposure_look = exposure
         self._exposure: tuple[float, float] | None = None  # (factor, time)
         self._exposure_applied = 1.0  # last given to the parts (their looks)
+        self._auto_exposure = bool(auto_exposure) and exposure is not None
         self._sky_exposure = None if sky is None else sky.exposure
         self.executor = ChunkExecutor(
             backend=backend, workers=self.settings.terrain.workers or None
@@ -1464,14 +1471,32 @@ class World:
     @property
     def exposure(self) -> float:
         """The auto-exposure's factor now (:class:`ExposureLook`): 1 at the
-        reference distance, or without an auto-exposure."""
+        reference distance, or with the auto-exposure off."""
         return 1.0 if self._exposure is None else self._exposure[0]
+
+    @property
+    def auto_exposure(self) -> bool:
+        """Whether the exposure follows the sun's brightness at the camera
+        (:class:`ExposureLook`); off, every part's exposure is its look's
+        (the home body's, as tuned). Never on without an exposure look."""
+        return self._auto_exposure
+
+    @auto_exposure.setter
+    def auto_exposure(self, on: bool) -> None:
+        on = bool(on) and self.exposure_look is not None
+        if on == self._auto_exposure:
+            return
+        self._auto_exposure = on
+        self._exposure = None  # on: straight to the target, no easing
+        if not on and self._exposure_applied != 1.0:
+            self._exposure_applied = 1.0
+            self._apply_exposure(1.0)
 
     def _expose(self, camera: np.ndarray) -> None:
         """Ease the exposure factor toward what the sun's gain at the camera
         asks for, and give it to every part when it changes."""
         look = self.exposure_look
-        if look is None:
+        if look is None or not self._auto_exposure:
             return
         target = look.factor(float(self.sun_geometry.gain_at(camera)))
         if abs(math.log(target)) < EXPOSURE_STEP:

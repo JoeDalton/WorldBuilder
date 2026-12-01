@@ -82,6 +82,12 @@ as an artistic bias, and `World` multiplies them all by one factor
 `adaptation_s`. 1 near the reference distance (within 0.1 %: the parts are
 not touched), so a world looks as tuned there. `World.exposure` is the factor.
 
+**Off by default for now** (`World.auto_exposure`, `World(auto_exposure=)`,
+the demo's V key): without HDR, a factor that follows the sun alone saturates
+the sky far from it (the nebula, x100 at 27 AU) and blacks out the side away
+from it near it. Off, every part keeps its look's exposure: the home body's,
+as tuned.
+
 ## The disc: the sun impostor
 
 `world_builder.sky.sun.SunImpostor`, a cap of the sky sphere round the sun

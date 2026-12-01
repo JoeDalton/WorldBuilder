@@ -28,7 +28,8 @@ a picture.
 Controls (AZERTY; the keys are where they are for the left hand)::
 
     arrows     forward / back, slide right / left     W / X   up / down
-    S / Z      pitch up / down     D / Q   roll     A / E   yaw
+    S / Z      pitch up / down     D / Q   roll     A / E   yaw (all three
+               about the camera's own axes)
     SHIFT      x5 speed (speed grows with the height above the ground)
     PAGE UP/DN double / halve the speed
     Y          level the roll
@@ -43,6 +44,7 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     F11        cycle MSAA (off, 2, 4, 8, 16)     F12   FXAA on / off
     U / I      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
+    V          auto-exposure on / off (off: the home planet's look, as tuned)
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -103,8 +105,8 @@ _ROTATIONS = (
     ("d", "q", "roll", 60.0),
     ("a", "e", "yaw", 40.0),
 )
-#: Camera-local axes of pitch and roll (Panda's P and R).
-_LOCAL_AXES = {"pitch": Vec3(1, 0, 0), "roll": Vec3(0, 1, 0)}
+#: Camera-local axes of pitch, roll and yaw (Panda's P, R and H).
+_LOCAL_AXES = {"pitch": Vec3(1, 0, 0), "roll": Vec3(0, 1, 0), "yaw": Vec3(0, 0, 1)}
 _TRANSLATIONS = (
     ("arrow_up", "arrow_down", 1),  # forward (+Y)
     ("arrow_right", "arrow_left", 0),  # right (+X)
@@ -397,15 +399,11 @@ class WorldDemo(ShowBase):
         self._ground = ground
 
     def _rotate(self, kind: str, degrees: float) -> None:
-        """Yaw about the local vertical, pitch and roll about the camera's
-        own right and forward axes."""
+        """Pitch, roll and yaw about the camera's own right, forward and up
+        axes (Y levels the roll against the nearest body)."""
         q = LQuaternionf()
-        if kind == "yaw":
-            q.set_from_axis_angle(degrees, Vec3(*self._up()))
-            self._orientation = self._orientation * q  # a world-frame turn
-        else:
-            q.set_from_axis_angle(degrees, _LOCAL_AXES[kind])
-            self._orientation = q * self._orientation  # a camera-frame turn
+        q.set_from_axis_angle(degrees, _LOCAL_AXES[kind])
+        self._orientation = q * self._orientation  # a camera-frame turn
         self._orientation.normalize()
 
     # ── HUD ────────────────────────────────────────────────────────────────
@@ -473,7 +471,10 @@ class WorldDemo(ShowBase):
             if others:
                 lines.append(others)
         lines.append(f"quality: {quality}")
-        lines.append(f"render: {depth.describe()}")
+        exposure = "off"
+        if self.world.world.auto_exposure:
+            exposure = f"x{self.world.world.exposure:.3g}"
+        lines.append(f"render: {depth.describe()}   auto-exposure (V) {exposure}")
         self._show_hud(lines)
 
     def hide_hud(self) -> None:
@@ -530,6 +531,7 @@ class WorldDemo(ShowBase):
             ("u", self._sharpen, [-0.1]),
             ("i", self._sharpen, [0.1]),
             ("n", self._toggle_native, []),
+            ("v", self._toggle_exposure, []),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -635,6 +637,11 @@ class WorldDemo(ShowBase):
         render = self.settings.render
         sharpness = round(min(2.0, max(0.0, render.sharpness + stops)), 2)
         self._set_render(replace(render, sharpness=sharpness), keep=True)
+
+    def _toggle_exposure(self) -> None:
+        world = self.world.world
+        world.auto_exposure = not world.auto_exposure
+        print(f"auto-exposure: {'on' if world.auto_exposure else 'off'}")
 
     def _toggle_native(self) -> None:
         """Native (scale 1, no AA, no FSR), and back to what it was."""

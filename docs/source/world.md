@@ -120,7 +120,8 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   has no sunlight.
 - **`ExposureLook`** (`World(exposure=)`): one factor over every part's
   exposure, following the sun's brightness at the camera
-  (`World.exposure`).
+  (`World.exposure`). Off until `World.auto_exposure` is set (or
+  `World(auto_exposure=True)`): see [The sun](sun.md), "Exposure".
 - **`SkyLook`**: `Sky`'s arguments: stars, nebula, the sun's radiance, exposure (the
   disc is the sun impostor's, `World.sun_disc`).
 

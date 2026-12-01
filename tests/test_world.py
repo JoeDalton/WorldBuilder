@@ -1215,6 +1215,7 @@ def test_the_exposure_follows_the_sun_s_distance(window):
         backend="inline",
         clock=lambda: now[0],
         exposure=ExposureLook(compensation=0.8, adaptation_s=1.0),
+        auto_exposure=True,
     )
     window.camera.set_pos(0.0, 0.0, 0.0)
     try:
@@ -1232,6 +1233,43 @@ def test_the_exposure_follows_the_sun_s_distance(window):
         assert world.exposure == pytest.approx(target)
         exposure = world.space_models.inputs.get_shader_input("uExposure")
         assert exposure.get_vector()[0] == pytest.approx(0.9 * target, rel=1e-6)
+        # Off: every part's look's own exposure (the home's), at once
+        world.auto_exposure = False
+        world.update(near)
+        assert world.exposure == 1.0
+        exposure = world.space_models.inputs.get_shader_input("uExposure")
+        assert exposure.get_vector()[0] == pytest.approx(0.9, rel=1e-6)
+        # On again: straight to the target, no easing from the looks'
+        world.auto_exposure = True
+        world.update(near)
+        assert world.exposure == pytest.approx(target)
+    finally:
+        world.destroy()
+
+
+def test_the_auto_exposure_is_off_by_default(window):
+    """Far from the sun's reference distance, the looks' exposure stays: the
+    auto-exposure is the game's to switch on, and never on without a look."""
+    sun = _sun((0.0, 0.0, 1.0), distance=4e11, radius=7e8)
+    world = World(
+        window, bodies=[sun], settings=WorldSettings.preset("low"), backend="inline"
+    )
+    try:
+        assert not world.auto_exposure
+        world.update(np.array([0.0, 0.0, 3e11]))  # 16 times the light
+        assert world.exposure == 1.0
+    finally:
+        world.destroy()
+    world = World(
+        window,
+        bodies=[sun],
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        exposure=None,
+    )
+    try:
+        world.auto_exposure = True
+        assert not world.auto_exposure
     finally:
         world.destroy()
 
