@@ -26,12 +26,22 @@ uniform vec3  uLimbV;
 uniform vec3  uSunLimbScale;     // 1 / the darkened disc's mean: a uniform one's light
 // The surface (sun_surface.glsl's sunSurface; SunSurfaceLook, SunSettings)
 uniform int   uSunDetail;        // the magma's scales drawn, 1 to 3
-uniform float uSunTime;          // its flow's clock, seconds
 uniform vec4  uSpots;            // threshold, faculae, cover
 
 // The disc's radius on screen (pixels) over which its relief comes in
 const float SUN_RELIEF_FROM_PIXELS = 16.0;
 const float SUN_RELIEF_TO_PIXELS = 96.0;
+// The relief's exposure: its light (1 on average) to the display
+const float SUN_RELIEF_EXPOSURE = 1.25;
+const vec3 SUN_LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
+
+// The surface's relief as shown (sun_surface.relief): its light (the
+// magma's colours and the limb's darkening, 1 at a smooth disc's centre)
+// through the tonemap, per channel: the hottest past white (white hot), the
+// rest at their own colour (yellow, orange, red) and brightness.
+vec3 sunRelief(vec3 light) {
+    return aces_tonemap(light * SUN_RELIEF_EXPOSURE);
+}
 
 void main() {
     vec3 dir = normalize(vDir);
@@ -54,18 +64,19 @@ void main() {
             float hit = tc - disc.y;  // radii to the surface
             vec3 p = normalize(o + ds * hit);
             surface = sunSurface(p, disc.y, max(hit, 1e-3) * uSunPixelAngle, uSunDetail,
-                                 uSunTime, uSpots, seed);
+                                 uSpots, seed);
         }
-        // Its light: a uniform disc's on the whole (uSunLimbScale).
-        colour += sunLightAlong(dir, transmittance, disc, limb * uSunLimbScale * surface);
-        // Shown: at its kept hue (skyDisplay), as bright as white, so its
-        // relief (the limb, the surface: 1 at a smooth disc's centre) darkens
-        // it, as through a filter: a disc large on screen (from 16 to 96
-        // pixels in radius); a small one stays the overexposed white an eye
-        // sees.
+        // Its light: a uniform disc's on the whole (uSunLimbScale), the
+        // surface's brightness (its colours are the relief's).
+        float bright = dot(surface, SUN_LUMINANCE);
+        colour += sunLightAlong(dir, transmittance, disc, limb * uSunLimbScale * bright);
+        // Shown: at its kept hue (skyDisplay), as bright as white, through
+        // its relief (the limb, the surface's colours: sunRelief), as
+        // through a filter: a disc large on screen (from 16 to 96 pixels in
+        // radius); a small one stays the overexposed white an eye sees.
         float radiusPixels = asin(min(1.0 / D, 1.0)) / max(uSunPixelAngle, 1e-9);
         float strength = smoothstep(SUN_RELIEF_FROM_PIXELS, SUN_RELIEF_TO_PIXELS, radiusPixels);
-        relief = mix(vec3(1.0), clamp(limb * surface, 0.0, 1.0), strength);
+        relief = mix(vec3(1.0), sunRelief(limb * surface), strength);
         colour += uSunRadiance * transmittance * sunAboveAlong(dir, disc);
     }
     vec3 shown = skyDisplay(colour, disc.x);

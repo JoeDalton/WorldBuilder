@@ -96,6 +96,15 @@ const float SUN_SPOT_SIZE = 0.03;        // a spot's width, radii (its fade)
 const float SUN_PENUMBRA = 0.6;          // the penumbra's light
 const float SUN_UMBRA = 0.35;            // the umbra's, of the penumbra's
 const float SUN_SPOT_MEAN_DARK = 0.5;    // a spot's mean darkening (sub-pixel)
+// Soft edges: where the penumbra starts against the threshold (its fbm
+// rises 0.15 past it) and the rise it comes in over, and the umbra's
+const float SUN_PENUMBRA_FROM = -0.03;
+const float SUN_PENUMBRA_EDGE = 0.08;
+const float SUN_UMBRA_FROM = 0.04;
+const float SUN_UMBRA_EDGE = 0.06;
+// A spot cools: its green and blue darken faster than its red (a power of
+// its darkening per channel), so it is dark red, not brown
+const vec3 SUN_SPOT_COOLING = vec3(1.0, 1.8, 2.6);
 
 // The spots' band at a point (sun frame: z its pole): 5 to 35 degrees.
 float sunSpotBand(vec3 p) {
@@ -105,25 +114,28 @@ float sunSpotBand(vec3 p) {
 
 // The surface's light at point p (its frame, unit), mu the cosine to the
 // view, footprint a pixel's width at the disc's centre (radii; wider by 1 /
-// mu toward the limb), against a smooth disc's, per channel: its magma (the
-// first detail scales: granules, supergranules, finer granules; at time,
-// seconds; 1 on average however many are faded) and its spots (spots:
+// mu toward the limb), against a smooth disc's: its magma (the first detail
+// scales: granules, supergranules, finer granules; at its clock,
+// uMagmaPhase; its colours, 1 in brightness on average however many are
+// faded) and its spots (spots:
 // threshold, in [0, 1], faculae gain, cover; the faculae from detail 2).
-vec3 sunSurface(vec3 p, float mu, float footprint, int detail, float time, vec4 spots,
-                uint seed) {
+vec3 sunSurface(vec3 p, float mu, float footprint, int detail, vec4 spots, uint seed) {
     float wide = footprint / max(mu, 0.05);
-    vec3 light = magmaLight(magmaHeat(p, p, wide, detail, time), detail);
+    vec3 light = magmaLight(magmaHeat(p, p, wide, detail), detail);
     // Spots in their bands; faculae round them, bright toward the limb.
     float band = sunSpotBand(p);
     if (band > 0.0 && spots.z > 0.0) {
         float n = valueFbm(p * SUN_SPOT_FREQUENCY, seed + 31u, SUN_SPOT_OCTAVES);
         float threshold = spots.x;
-        float penumbra = smoothstep(threshold, threshold + 0.015, n) * band;
-        float umbra = smoothstep(threshold + 0.03, threshold + 0.045, n) * band;
+        float penumbra = smoothstep(threshold + SUN_PENUMBRA_FROM,
+                                    threshold + SUN_PENUMBRA_FROM + SUN_PENUMBRA_EDGE, n)
+                         * band;
+        float umbra = smoothstep(threshold + SUN_UMBRA_FROM,
+                                 threshold + SUN_UMBRA_FROM + SUN_UMBRA_EDGE, n) * band;
         float spotted = mix(1.0, SUN_PENUMBRA, penumbra) * mix(1.0, SUN_UMBRA, umbra);
         float mean = 1.0 - band * spots.z * SUN_SPOT_MEAN_DARK;
         float kept = sunFadeIn(SUN_SPOT_SIZE, wide);
-        light *= mix(mean, spotted, kept);
+        light *= pow(vec3(mix(mean, spotted, kept)), SUN_SPOT_COOLING);
         if (detail >= 2) {
             float faculae = (smoothstep(threshold - 0.08, threshold - 0.02, n) * band
                              - penumbra) * (1.0 - mu) * (1.0 - mu);

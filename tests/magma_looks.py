@@ -4,17 +4,18 @@ default for it)."""
 from world_builder.magma import MagmaLook, MagmaScale
 from world_builder.sky.sun import SunSurfaceLook
 
-#: The sun's magma, physical (a narrow range): granules, supergranules,
-#: finer granules, in priority order
+#: The sun's magma, fiery (red to white, the cool end's brightness
+#: compressed): granules, supergranules, finer granules, in priority order
 SOLAR_MAGMA = MagmaLook(
-    t_min=5550.0,
-    t_max=6300.0,
+    t_min=800.0,
+    t_max=5500.0,
+    contrast=0.12,
     scales=(
-        MagmaScale(size=0.0015, weight=1.0, period_s=600.0),
-        MagmaScale(size=0.045, weight=0.2, period_s=86400.0),
-        MagmaScale(size=0.0007, weight=0.4, period_s=300.0),
+        MagmaScale(size=0.0015, weight=1.0, period_s=20.0),
+        MagmaScale(size=0.045, weight=0.6, period_s=600.0),
+        MagmaScale(size=0.0007, weight=0.4, period_s=10.0),
     ),
-    flow=0.6,
+    flow=2.0,
     flow_scale=10.0,
     seed=7,
 )

@@ -13,10 +13,11 @@
 
 uniform sampler3D uMagmaVolume;     // RGB the slope (signed, 0.5 = 0), A the height
 uniform sampler2D uBlackbody;       // the colour from t_min (0) to t_max (1)
-uniform sampler2D uMagmaMean;       // its mean: by footprint (u), scales drawn (v)
+uniform sampler2D uMagmaMean;       // its mean brightness: by footprint (u), scales drawn (v)
 uniform mat3  uMagmaRotation[4];    // each scale's frame
 uniform vec4  uMagmaScale[4];       // texels a surface unit, weight, 1 / period_s, mean height
 uniform vec3  uMagmaOrigin[4];      // each scale's read origin, texels
+uniform vec4  uMagmaPhase;          // each scale's flow phase: fract(time / period_s)
 uniform vec4  uMagma;               // flow, flow_scale, the heat's range (lo, hi)
 uniform vec2  uMagmaFootprint;      // the mean table's log footprints (first, last)
 uniform int   uMagmaCount;          // the look's scales
@@ -32,7 +33,6 @@ const float MAGMA_PAIR_OFFSET = 37.0;
 const float MAGMA_SECOND_OFFSET = 61.0;
 const float MAGMA_MEAN_SIZE = 32.0;
 const float MAGMA_MEAN_ROWS = 4.0;
-const float MAGMA_MEAN_FLOOR = 1e-6;
 const float MAGMA_STAGGER = 8.0;
 // A quarter turn about (1, 1, 1) (magma.MAGMA_TURN), column-major
 const mat3 MAGMA_TURN = mat3(
@@ -57,10 +57,11 @@ float magmaFlowed(vec3 q, vec4 slow, vec3 normal, float phase, mat3 turn) {
 }
 
 // The heat at point p (surface units) of a surface of normal (unit), a
-// pixel footprint wide there, the first scales of the look drawn, at time
-// (seconds): (heat in [0, 1], 1 the hottest; the mean table's column for
-// the footprint). A scale under its pixels (sunFadeIn's rule) is its mean.
-vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales, float time) {
+// pixel footprint wide there, the first scales of the look drawn, at the
+// node's clock (uMagmaPhase): (heat in [0, 1], 1 the hottest; the mean
+// table's column for the footprint). A scale under its pixels (sunFadeIn's
+// rule) is its mean.
+vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
     int drawn = clamp(scales, 1, uMagmaCount);
     uint seed = uint(uMagmaSeed);
     float wide = max(footprint, 1e-9);
@@ -86,7 +87,7 @@ vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales, float time) {
             vec3 q = uMagmaOrigin[i] + rotation * local + warp;
             vec4 slow = textureLod(uMagmaVolume, q / uMagma.y / MAGMA_VOLUME_SIZE, 0.0);
             vec3 nr = rotation * normal;
-            float phase = fract(time * scale.z + MAGMA_STAGGER * slow.a);
+            float phase = fract(uMagmaPhase[i] + MAGMA_STAGGER * slow.a);
             float flowed = magmaFlowed(q, slow, nr, phase, mat3(1.0));
             if (i == uMagmaBreaker) {
                 vec3 q2 = uMagmaOrigin[i] + (MAGMA_TURN * rotation) * local
@@ -111,16 +112,14 @@ vec3 magmaColour(float h) {
     return texture(uBlackbody, vec2(x, 0.5)).rgb;
 }
 
-// The colour at heatColumn.x against the mean colour with the first
-// scales drawn at the footprint's column heatColumn.y (magmaHeat's): 1 per
-// channel on average, near and far. A channel with no light on average (a
-// lava field's blue) stays 0.
+// The colour at heatColumn.x against the mean brightness with the first
+// scales drawn at the footprint's column heatColumn.y (magmaHeat's): 1 on
+// average (luminance), near and far; its colours (white hot, red cool) and
+// its mean hue are the look's.
 vec3 magmaLight(vec2 heatColumn, int scales) {
     float u = (clamp(heatColumn.y, 0.0, 1.0) * (MAGMA_MEAN_SIZE - 1.0) + 0.5) / MAGMA_MEAN_SIZE;
     float v = (float(clamp(scales, 1, uMagmaCount)) - 0.5) / MAGMA_MEAN_ROWS;
-    vec3 mean = texture(uMagmaMean, vec2(u, v)).rgb;
-    float floor_ = MAGMA_MEAN_FLOOR * max(mean.r, max(mean.g, mean.b));
-    return magmaColour(heatColumn.x) / max(mean, vec3(floor_));
+    return magmaColour(heatColumn.x) / texture(uMagmaMean, vec2(u, v)).r;
 }
 
 #endif

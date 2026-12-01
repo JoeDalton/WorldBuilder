@@ -142,26 +142,49 @@ rewrite of the idea of al-ro's "Magma elemental"
   main band 8 texels: 32 features of 4 texels a period) and its gradient, RGBA8,
   made once (0.2 s). Each scale of the look (`MagmaScale`: `size`, a
   feature's width in the surface's units, the sun's radii; `weight`;
-  `period_s`) reads it at its own size and rotation.
+  `period_s`) reads it at its own size and rotation; a scale's `weight` is its
+  share of the heat, its contrast against the others (the shipped sun's
+  supergranules 0.6 against the granules' 1). It is read at level 0
+  (no mipmaps): each scale fades to its mean before it would alias.
 - **The flow** (al-ro's texture distortion, in 3D): a read 10 times
   coarser (`flow_scale`) gives a slope, laid flat on the surface; two reads
-  slide along it (`flow`), each restarting in turn, crossfaded so no jump
-  shows. Each patch takes its phase from that coarse read, staggered 8
-  cycles over its height's range: they switch at their own moments, the
-  surface's contrast steady within 1 % through a period (nothing pulses).
+  slide along it (`flow` texels a cycle), each restarting in turn,
+  crossfaded so no jump shows. A cycle takes the scale's `period_s`: the
+  shipped sun's granules 20 s (they change by ~15 % a second; at the
+  physical 600 s, 0.5 %: no motion to see), its supergranules 600 s. Each
+  patch takes its phase from that coarse read, staggered 8 cycles over its
+  height's range: they switch at their own moments, the surface's contrast
+  steady within 0.5 % through a period (nothing pulses). The clock is each
+  scale's phase, `fract(time / period_s)` wrapped in float64 on the CPU
+  (`MagmaBinding.set_time`, `uMagmaPhase`): smooth at any time, where a
+  float32 time stepped by 1/16 s eleven days in.
 - **No repeat.** The scales' sizes and rotations differ; the heaviest
   scale (the granules) is read twice (a quarter turn apart) and blended by a
-  slow value noise, which also warps it, whatever the detail drawn. The heat's autocorrelation at the volume's
-  period is 0.03 (a plain read's, above 0.8).
+  slow value noise, which also warps it, whatever the detail drawn. Points a
+  period apart on its lattice (of the volume and of the coarse read) have
+  heats correlated by 0.18; without the blend and the warp, 1.0.
 - **Colour.** The heat (low height is hot) maps to a temperature between
-  `t_min` and `t_max` (kelvin, required: the sun's are 5550 and 6300, a
-  physical granulation; a lava field would span ~800 to 1500), then to
-  colour through a blackbody table (Planck's law against the CIE 1931
-  observer, linear Rec. 709). Divided by its mean colour for the scales
-  drawn and the pixel's footprint (a table per look, measured over the
-  sphere), its mean is 1 per channel near and far: the disc's light and hue
-  stay its radiance's (within 1 %; a lava field's wide range within a few
-  percent, a channel without light, its blue, staying 0).
+  `t_min` and `t_max` (kelvin, required: the shipped sun's 800 and 5500, red
+  to white; a physical granulation would be 5550 to 6300, a lava field ~800
+  to 1500), then to colour through a blackbody table (Planck's law against
+  the CIE 1931 observer, linear Rec. 709), its brightness against the
+  hottest's raised to `contrast` (required, in (0, 1]: 1 physical, where the
+  red end is black; the sun's 0.12 keeps it red; the hue is the
+  blackbody's). Divided by its mean brightness for the scales drawn and the
+  pixel's footprint (a table per look, measured over the sphere), its
+  brightness is 1 on average near and far (within 1 %; a lava field's wide
+  range within 5 %): the disc's light stays its radiance's, and its
+  colours (and their mean, orange) are the look's. Near, the mean is a
+  little whiter than far (its whitest granules' blue, up to 20 %).
+- **As shown** (`sun.frag`'s `sunRelief`, twin `sun_surface.relief`): on a
+  disc large on screen, the surface's colours times the limb's darkening go
+  through the tonemap per channel (exposure 1.25): the hottest granules past
+  white, the rest yellow, orange and red at their own brightness (it was
+  clamped to 1 over the sun's near-white hue: every hot part one flat
+  beige, only the darker ones showing, brown). The spots cool rather than
+  darken (`SUN_SPOT_COOLING`: green and blue fall faster than red): dark
+  red, not brown. The disc's light (the glare, what it casts) takes the
+  surface's brightness only; a small disc stays the overexposed white.
 - **Under its pixels**, a scale is its mean height (the fade-in rule of the
   other layers). `SunSettings.detail` draws the look's first 1, 2 or 3
   scales.

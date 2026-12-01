@@ -66,12 +66,11 @@ MAGMA_WARP_TEXELS = 4.0
 #: The second of each pair of reads is this far off the first (texels)
 MAGMA_PAIR_OFFSET = 37.0
 MAGMA_SECOND_OFFSET = 61.0
-#: Columns of the mean-colour table (footprints, from every scale drawn to
-#: every one faded); its rows are the count of scales drawn
+#: Columns of the mean-brightness table (footprints, from every scale drawn
+#: to every one faded); its rows are the count of scales drawn
 MAGMA_MEAN_SIZE = 32
-#: A channel's mean under this share of the brightest's is that (a lava
-#: field's blue: none, not a division by zero)
-MAGMA_MEAN_FLOOR = 1e-6
+#: Rec. 709 luminance: a colour's brightness
+LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 #: How much the slow height staggers the flow's phase from patch to patch
 #: (cycles a unit of height): enough that the patches never switch together
 MAGMA_STAGGER = 8.0
@@ -89,7 +88,9 @@ class MagmaScale:
     :ivar size: its features' width, in the surface's units (the sun's
         radii; a planet's metres)
     :ivar weight: its share of the heat (0: drawn as its mean)
-    :ivar period_s: one cycle of its flow, seconds
+    :ivar period_s: one cycle of its flow, seconds: each patch slides
+        ``flow`` texels along its slope and crossfades back in that time, so
+        it sets how fast the scale moves (and boils)
     """
 
     size: float
@@ -107,23 +108,30 @@ class MagmaScale:
 
 @dataclass(frozen=True)
 class MagmaLook:
-    """An animated, flowing emissive surface: its temperatures (there is no
-    default: a sun is near-white over a few hundred kelvin, a lava field a
-    dark crust over a thousand), its scales and its flow.
+    """An animated, flowing emissive surface: its temperatures and how much
+    brighter its hot parts are (there is no default: a physical sun is
+    near-white over a few hundred kelvin, a fiery one red to white, a lava
+    field a dark crust over a thousand), its scales and its flow.
 
     :ivar t_min: the coolest point's temperature, kelvin
     :ivar t_max: the hottest point's, kelvin
+    :ivar contrast: the power of the blackbody's brightness against the
+        hottest's, in (0, 1]: 1 physical (a lava field's crust dark), less
+        the cool end brighter (the shipped sun's 0.1: red, not black); its
+        hue is the blackbody's whatever it is
     :ivar scales: one to four, in priority order: the quality's ``detail``
         draws the first ones
     :ivar flow: how far the flow slides the noise along its slope (al-ro's
         0.6), in the volume's texels
     :ivar flow_scale: how many times larger than a scale the noise steering
         its flow is (al-ro's 10)
-    :ivar seed: the scales' rotations' seed
+    :ivar seed: the scales' rotations' and repeat breakers' seed, in
+        [0, 2^31)
     """
 
     t_min: float
     t_max: float
+    contrast: float
     scales: tuple[MagmaScale, ...]
     flow: float
     flow_scale: float
@@ -148,6 +156,13 @@ class MagmaLook:
             raise ValueError(f"flow: {self.flow!r} is negative")
         if not self.flow_scale >= 1.0:
             raise ValueError(f"flow_scale: {self.flow_scale!r} is under 1")
+        if not 0.0 < self.contrast <= 1.0:
+            raise ValueError(f"contrast: {self.contrast!r} is not in (0, 1]")
+        seed = self.seed
+        if isinstance(seed, bool) or not isinstance(seed, int | np.integer):
+            raise ValueError(f"seed: {seed!r} is not an integer")
+        if not 0 <= seed < 2**31:
+            raise ValueError(f"seed: {seed} is not in [0, 2^31)")
 
 
 #: The CIE 1931 2-degree standard observer, x-bar, y-bar, z-bar, 380 to 780 nm
@@ -262,10 +277,16 @@ def blackbody_rgb(t_kelvin: ArrayLike) -> np.ndarray:
     return rgb + lift
 
 
-def blackbody_table(t_min: float, t_max: float, size: int = 256) -> np.ndarray:
+def blackbody_table(
+    t_min: float, t_max: float, contrast: float, size: int = 256
+) -> np.ndarray:
     """:returns: (size, 3) float32 :func:`blackbody_rgb`, texel i at
-    ``t_min + i / (size - 1) * (t_max - t_min)``"""
-    return blackbody_rgb(np.linspace(t_min, t_max, size)).astype(np.float32)
+    ``t_min + i / (size - 1) * (t_max - t_min)``, its brightness against
+    the hottest's to the power *contrast* (1: physical; its hue kept)"""
+    rgb = blackbody_rgb(np.linspace(t_min, t_max, size))
+    brightness = rgb @ LUMINANCE
+    rgb *= ((brightness / brightness[-1]) ** (contrast - 1.0))[:, None]
+    return rgb.astype(np.float32)
 
 
 # ── the volume ───────────────────────────────────────────────────────────────
@@ -341,7 +362,8 @@ def sample_volume(volume: np.ndarray, coords: ArrayLike) -> np.ndarray:
 @functools.cache
 def make_volume_texture() -> Texture:
     """:returns: :func:`magma_volume` as a 3D texture, one shared by every
-    magma (linear, mipmapped, repeating on its three axes)"""
+    magma (linear, repeating on its three axes; no mipmaps: each scale is
+    faded to its mean before it would alias)"""
     from panda3d.core import SamplerState, Texture
 
     volume = magma_volume()
@@ -351,17 +373,17 @@ def make_volume_texture() -> Texture:
     tex.set_ram_image(np.ascontiguousarray(volume[..., [2, 1, 0, 3]]).tobytes())
     for set_wrap in (tex.set_wrap_u, tex.set_wrap_v, tex.set_wrap_w):
         set_wrap(SamplerState.WM_repeat)
-    tex.set_minfilter(SamplerState.FT_linear_mipmap_linear)
+    tex.set_minfilter(SamplerState.FT_linear)
     tex.set_magfilter(SamplerState.FT_linear)
     return tex
 
 
-def make_blackbody_texture(t_min: float, t_max: float) -> Texture:
+def make_blackbody_texture(t_min: float, t_max: float, contrast: float) -> Texture:
     """:returns: :func:`blackbody_table` over [t_min, t_max] as a 256 x 1
     float texture (linear, clamped, no mipmaps)"""
     from panda3d.core import SamplerState, Texture
 
-    table = blackbody_table(t_min, t_max)
+    table = blackbody_table(t_min, t_max, contrast)
     tex = Texture("magma_blackbody")
     tex.setup_2d_texture(len(table), 1, Texture.T_float, Texture.F_rgb32)
     tex.set_ram_image(np.ascontiguousarray(table[:, ::-1]).tobytes())
@@ -404,7 +426,7 @@ def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
 class MagmaInputs:
     """What ``shaders/magma.glsl`` is given for a look: the scales'
     rotations and frequencies, the heat's range, the blackbody and mean
-    tables, the volume. Measured once per look and shared
+    brightness tables, the volume. Measured once per look and shared
     (:func:`magma_inputs`); each node it is bound to gets its own
     :class:`MagmaBinding` (its read origins).
 
@@ -417,8 +439,8 @@ class MagmaInputs:
     :ivar footprint_range: the log footprints (surface units) from every
         scale drawn to every one faded: the mean table's columns
     :ivar table: (256, 3) float32, the blackbody table
-    :ivar mean_table: (4, 32, 3) the mean blackbody colour by the scales
-        drawn (rows: 1 to 4) and the footprint (columns)
+    :ivar mean_table: (4, 32) the blackbody colour's mean brightness by the
+        scales drawn (rows: 1 to 4) and the footprint (columns)
     """
 
     def __init__(self, look: MagmaLook) -> None:
@@ -429,7 +451,7 @@ class MagmaInputs:
             [_random_rotation(rng) for _ in range(MAGMA_MAX_SCALES)]
         )
         self.scales = np.zeros((MAGMA_MAX_SCALES, 4))
-        mean = _flowed_mean(look.flow)
+        mean = _flowed_mean(look.flow, look.flow_scale)
         for i, scale in enumerate(look.scales):
             self.scales[i] = (
                 MAGMA_FEATURE_TEXELS / scale.size,
@@ -438,14 +460,14 @@ class MagmaInputs:
                 mean,
             )
         self.breaker = int(np.argmax([scale.weight for scale in look.scales]))
-        self.table = blackbody_table(look.t_min, look.t_max)
+        self.table = blackbody_table(look.t_min, look.t_max, look.contrast)
         sizes = [scale.size for scale in look.scales]
         # Fade-in: whole at a feature over 4 pixels, gone under 1.5
         self.footprint_range = (
             math.log(min(sizes) / 4.0),
             math.log(max(sizes) / 1.5) + 1e-6,
         )
-        # The heat's range and the mean colours: over the sphere and the
+        # The heat's range and the mean brightness: over the sphere and the
         # flow's phases, every scale's height drawn whole, then faded as a
         # footprint fades it, for each count of scales drawn
         p = _fibonacci_sphere(20000)
@@ -458,7 +480,7 @@ class MagmaInputs:
             float(np.percentile(full, 0.5)),
             float(np.percentile(full, 99.5)),
         )
-        self.mean_table = np.zeros((MAGMA_MAX_SCALES, MAGMA_MEAN_SIZE, 3))
+        self.mean_table = np.zeros((MAGMA_MAX_SCALES, MAGMA_MEAN_SIZE))
         lo, hi = self.footprint_range
         for drawn in range(1, MAGMA_MAX_SCALES + 1):
             for j in range(MAGMA_MEAN_SIZE):
@@ -468,8 +490,8 @@ class MagmaInputs:
                     w * (f * h + (1.0 - f) * mean)
                     for w, f, h in zip(weights, fades, heights, strict=True)
                 )
-                rgb = colour(_heat_of(s, self), self).mean(axis=0)
-                self.mean_table[drawn - 1, j] = rgb
+                rgb = colour(_heat_of(s, self), self)
+                self.mean_table[drawn - 1, j] = (rgb @ LUMINANCE).mean()
         self._shared: dict | None = None
 
     @property
@@ -497,7 +519,9 @@ class MagmaInputs:
             look = self.look
             self._shared = {
                 "uMagmaVolume": make_volume_texture(),
-                "uBlackbody": make_blackbody_texture(look.t_min, look.t_max),
+                "uBlackbody": make_blackbody_texture(
+                    look.t_min, look.t_max, look.contrast
+                ),
                 "uMagmaMean": _mean_texture(self.mean_table),
                 "uMagmaRotation": rotations,
                 "uMagmaScale": scales,
@@ -509,30 +533,47 @@ class MagmaInputs:
             }
         return self._shared
 
+    def phases(self, time: ArrayLike) -> np.ndarray:
+        """(..., 4) each scale's flow phase at *time* (seconds), in [0, 1):
+        ``fract(time / period_s)`` in float64, exact at any time (a float32
+        time would step by 1/16 s eleven days in); zeros past the look's."""
+        t = np.asarray(time, dtype=np.float64)[..., None]
+        return np.mod(t * self.scales[:, 2], 1.0)
+
     def bind(self, node: NodePath) -> MagmaBinding:
         """Give *node*'s shader the look's inputs (``uMagma*``).
 
-        :returns: the node's own read origins (zeros: the sun's)
+        :returns: the node's own clock and read origins (time 0; zeros: the
+            sun's)
         """
         node.set_shader_inputs(**self._inputs())
-        return MagmaBinding(node)
+        return MagmaBinding(node, self)
 
 
 class MagmaBinding:
-    """A node's magma read origins (``uMagmaOrigin``): a planet's
-    camera-relative frame, each scale's wrapped to the volume's period in
-    float64 by the caller. Written in place: the shader sees them at its
-    next draw.
+    """A node's magma clock (``uMagmaPhase``: each scale's phase, per frame)
+    and read origins (``uMagmaOrigin``: a planet's camera-relative frame,
+    each scale's wrapped to the volume's period in float64 by the caller).
+    Written in place: the shader sees them at its next draw.
 
     :ivar origins: (4, 3) texels, a view of what the shader reads
     """
 
-    def __init__(self, node: NodePath) -> None:
-        from panda3d.core import PTA_LVecBase3f
+    def __init__(self, node: NodePath, inputs: MagmaInputs) -> None:
+        from panda3d.core import PTA_LVecBase3f, PTA_LVecBase4f
 
+        self._inputs = inputs
         self._array = PTA_LVecBase3f.empty_array(MAGMA_MAX_SCALES)
         node.set_shader_input("uMagmaOrigin", self._array)
+        self._phase = PTA_LVecBase4f.empty_array(1)
+        node.set_shader_input("uMagmaPhase", self._phase)
         self.origins = np.zeros((MAGMA_MAX_SCALES, 3))
+
+    def set_time(self, time: float) -> None:
+        """The flow's clock, seconds (any: each phase is wrapped in float64)."""
+        from panda3d.core import LVecBase4f
+
+        self._phase[0] = LVecBase4f(*self._inputs.phases(time))
 
     def set_origins(self, origins: ArrayLike) -> None:
         """Each scale's read origin, texels."""
@@ -550,13 +591,13 @@ def magma_inputs(look: MagmaLook) -> MagmaInputs:
 
 
 def _mean_texture(table: np.ndarray) -> Texture:
-    """(rows, columns, 3) as a float texture, row r at v = (r + 0.5) / rows"""
+    """(rows, columns) as a float texture, row r at v = (r + 0.5) / rows"""
     from panda3d.core import SamplerState, Texture
 
-    rows, columns = table.shape[:2]
+    rows, columns = table.shape
     tex = Texture("magma_mean")
-    tex.setup_2d_texture(columns, rows, Texture.T_float, Texture.F_rgb32)
-    data = np.ascontiguousarray(table[..., ::-1], dtype=np.float32)
+    tex.setup_2d_texture(columns, rows, Texture.T_float, Texture.F_r32)
+    data = np.ascontiguousarray(table, dtype=np.float32)
     tex.set_ram_image(data.tobytes())
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
@@ -574,15 +615,17 @@ def _fibonacci_sphere(n: int) -> np.ndarray:
 
 
 @functools.cache
-def _flowed_mean(flow: float) -> float:
+def _flowed_mean(flow: float, flow_scale: float) -> float:
     """The mean of a scale's flowed height (its value faded out), over the
-    volume and the flow's phases."""
+    volume and the flow's phases, its steering read *flow_scale* times
+    larger (as :func:`_scale_heights`: the phase staggered by it)."""
     rng = np.random.default_rng(3)
-    q = rng.uniform(0.0, MAGMA_VOLUME_SIZE, size=(40000, 3))
-    normal = rng.normal(size=(40000, 3))
+    n = 200000
+    q = rng.uniform(0.0, MAGMA_VOLUME_SIZE * flow_scale, size=(n, 3))
+    normal = rng.normal(size=(n, 3))
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    slow = sample_volume(magma_volume(), q / 10.0)
-    phase = rng.uniform(0.0, 1.0, 40000)
+    slow = sample_volume(magma_volume(), q / flow_scale)
+    phase = np.mod(rng.uniform(0.0, 1.0, n) + MAGMA_STAGGER * slow[..., 3], 1.0)
     return float(_flowed(q, slow, normal, phase, flow).mean())
 
 
@@ -629,7 +672,7 @@ def _scale_heights(
         q = origins[i] + local @ rotation.T + warp
         slow = sample_volume(inputs.volume, q / look.flow_scale)
         nr = normal @ rotation.T
-        phase = np.mod(time * inverse + MAGMA_STAGGER * slow[..., 3], 1.0)
+        phase = np.mod(np.mod(time * inverse, 1.0) + MAGMA_STAGGER * slow[..., 3], 1.0)
         h = _flowed(q, slow, nr, phase, look.flow)
         if i == inputs.breaker:
             turned = local @ (MAGMA_TURN @ rotation).T
@@ -701,13 +744,11 @@ def colour(h: ArrayLike, inputs: MagmaInputs) -> np.ndarray:
 def light(
     h: ArrayLike, column: ArrayLike, scales: int, inputs: MagmaInputs
 ) -> np.ndarray:
-    """``magmaLight``: the colour at heat *h* against the mean colour with
-    the first *scales* drawn at the footprint's *column* (from
-    :func:`heat`): 1 per channel on average, near and far. A channel with
-    no light on average (a lava field's blue) stays 0."""
+    """``magmaLight``: the colour at heat *h* against the mean brightness
+    with the first *scales* drawn at the footprint's *column* (from
+    :func:`heat`): 1 on average (luminance), near and far; its colours
+    (white hot, red cool) and its mean hue are the look's."""
     x = np.clip(np.asarray(column, dtype=np.float64), 0.0, 1.0) * (MAGMA_MEAN_SIZE - 1)
     row = inputs.mean_table[_drawn(scales, inputs) - 1]
-    grid = np.arange(MAGMA_MEAN_SIZE)
-    mean = np.stack([np.interp(x, grid, row[:, c]) for c in range(3)], axis=-1)
-    floor = MAGMA_MEAN_FLOOR * mean.max(axis=-1, keepdims=True)
-    return colour(h, inputs) / np.maximum(mean, floor)
+    mean = np.interp(x, np.arange(MAGMA_MEAN_SIZE), row)
+    return colour(h, inputs) / mean[..., None]

@@ -347,8 +347,7 @@ class SunImpostor:
             self.node.set_shader_input(name, self._floats[name])
         self._frame = PTA_LMatrix4f.empty_array(1)
         self._frame[0] = LMatrix4f.ident_mat()
-        self._time = PTA_float.empty_array(1)
-        self.node.set_shader_input("uSunTime", self._time)
+        self._time = 0.0
         # The sky's: it draws what is above the surface (sunAboveAlong).
         sky.node.set_shader_input("uSunFrame", self._frame)
         self._floats["uSunPixelAngle"][0] = 1e-3
@@ -398,7 +397,8 @@ class SunImpostor:
             ),
             uProminenceSteps=int(settings.prominence_steps),
         )
-        magma_inputs(surface.magma).bind(self.node)
+        self._magma = magma_inputs(surface.magma).bind(self.node)
+        self._magma.set_time(self._time)
         self.node.set_shader_inputs(
             uSunDetail=int(settings.detail),
             uSpots=LVecBase4f(
@@ -443,9 +443,9 @@ class SunImpostor:
         m = np.eye(4)
         m[:3, :3] = frame.T
         self._frame[0] = LMatrix4f(*m.ravel())
-        # The flow's clock: its phases are fract(time / period), so a
-        # float32 time keeps them smooth for days.
-        self._time[0] = float(time)
+        # The flow's clock: its phases, wrapped in float64.
+        self._time = float(time)
+        self._magma.set_time(self._time)
         scale = self._sky.node.get_sx()
         model = 0.0 if radius_m is None else float(radius_m) / max(scale, 1e-9)
         self._floats["uSunModelRadius"][0] = model

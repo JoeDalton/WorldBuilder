@@ -29,14 +29,17 @@ bodies:
         pole: [0.0, 0.0, 1.0]
         rotation_period_s: 2190000.0
         seed: 7
-        magma:                    # its surface (MagmaLook): physical, a narrow range
-          t_min: 5550.0           # kelvin: the coolest lanes
-          t_max: 6300.0           # the hottest granules
+        magma:                    # its surface (MagmaLook): fiery, red to white
+          t_min: 800.0            # kelvin: the coolest lanes (red)
+          t_max: 5500.0           # the hottest granules (white)
+          contrast: 0.12          # brightness: 1 physical (the cool end black), less brighter
           scales:                 # in priority order (SunSettings.detail draws the first n)
-            - {size: 0.0015, weight: 1.0, period_s: 600.0}    # granules, ~1 Mm
-            - {size: 0.045, weight: 0.2, period_s: 86400.0}   # supergranules, ~30 Mm
-            - {size: 0.0007, weight: 0.4, period_s: 300.0}    # finer granules
-          flow: 0.6               # how far the flow slides it (texels)
+            # size: a feature's width (radii); weight: its share of the heat (its contrast);
+            # period_s: one cycle of its flow (shorter: faster)
+            - {size: 0.0015, weight: 1.0, period_s: 20.0}    # granules
+            - {size: 0.045, weight: 0.6, period_s: 600.0}    # supergranules
+            - {size: 0.0007, weight: 0.4, period_s: 10.0}    # finer granules
+          flow: 2.0               # how far a cycle slides it along its slope (texels; a feature 4)
           flow_scale: 10.0        # its steering noise this many times larger
           seed: 7
         spot_cover: 0.02

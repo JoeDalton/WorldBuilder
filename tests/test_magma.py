@@ -38,13 +38,30 @@ def test_blackbody_brightens_with_temperature():
 
 
 def test_the_table_spans_its_range():
-    table = blackbody_table(5600.0, 6100.0)
+    table = blackbody_table(5600.0, 6100.0, 1.0)
     assert table.shape == (256, 3) and table.dtype == np.float32
     np.testing.assert_allclose(table[0], blackbody_rgb(5600.0), rtol=1e-6)
     np.testing.assert_allclose(table[-1], blackbody_rgb(6100.0), rtol=1e-6)
     np.testing.assert_allclose(
         table[128], blackbody_rgb(5600.0 + 128 / 255 * 500.0), rtol=1e-6
     )
+
+
+def test_a_lower_contrast_brightens_the_cool_end_and_keeps_its_hue():
+    """The contrast is the power of the brightness against the hottest's:
+    1 physical, 0.1 a red end bright enough to be red, not black."""
+    physical = blackbody_table(800.0, 5500.0, 1.0).astype(float)
+    soft = blackbody_table(800.0, 5500.0, 0.1).astype(float)
+    np.testing.assert_allclose(soft[-1], physical[-1], rtol=1e-6)
+    ratio = (physical @ LUMINANCE) / (physical[-1] @ LUMINANCE)
+    np.testing.assert_allclose(
+        (soft @ LUMINANCE) / (soft[-1] @ LUMINANCE), ratio**0.1, rtol=1e-5
+    )
+    hue = soft / soft.max(axis=1, keepdims=True)
+    np.testing.assert_allclose(
+        hue, physical / physical.max(axis=1, keepdims=True), atol=1e-6
+    )
+    assert (soft[0] @ LUMINANCE) / (soft[-1] @ LUMINANCE) > 0.05
 
 
 # ── the volume ───────────────────────────────────────────────────────────────
@@ -89,13 +106,16 @@ def test_the_textures_hold_the_volume_and_the_table():
     assert (volume.get_x_size(), volume.get_z_size()) == (128, 128)
     assert volume.get_texture_type() == Texture.TT_3d_texture
     assert volume.get_wrap_w() == SamplerState.WM_repeat
+    # read at level 0 only (each scale fades out before it would alias)
+    assert volume.get_minfilter() == SamplerState.FT_linear
+    assert not volume.uses_mipmaps()
     # Panda's RGBA RAM order is BGRA
     ram = np.frombuffer(volume.get_ram_image(), np.uint8).reshape(128, 128, 128, 4)
     np.testing.assert_array_equal(ram[..., [2, 1, 0, 3]], magma_volume())
-    table = make_blackbody_texture(5600.0, 6100.0)
+    table = make_blackbody_texture(5600.0, 6100.0, 0.5)
     assert table.get_x_size() == 256 and table.get_wrap_u() == SamplerState.WM_clamp
     ram = np.frombuffer(table.get_ram_image(), np.float32).reshape(256, 3)
-    np.testing.assert_allclose(ram[:, ::-1], blackbody_table(5600.0, 6100.0))
+    np.testing.assert_allclose(ram[:, ::-1], blackbody_table(5600.0, 6100.0, 0.5))
 
 
 # ── the looks ────────────────────────────────────────────────────────────────
@@ -113,6 +133,12 @@ SCALE = MagmaScale(size=0.01, weight=1.0, period_s=600.0)
         ({"scales": (replace(SCALE, weight=0.0),)}, "weight"),
         ({"flow": -0.1}, "flow"),
         ({"flow_scale": 0.5}, "flow_scale"),
+        ({"contrast": 0.0}, "contrast"),
+        ({"contrast": 1.5}, "contrast"),
+        ({"seed": -1}, "seed"),
+        ({"seed": 2**31}, "seed"),
+        ({"seed": 1.5}, "seed"),
+        ({"seed": True}, "seed"),
     ],
 )
 def test_a_bad_magma_look_is_refused(kwargs, message):
@@ -178,16 +204,22 @@ def window(showbase):
     return showbase
 
 
-def _gpu(window, tmp_path, inputs, expression, rows):
+def _gpu(window, tmp_path, inputs, expression, rows, time=0.0, origins=None):
+    """*expression* read back, the look bound at *time* (its clock) and
+    *origins*."""
     from test_atmosphere_tables import _evaluate
 
     from world_builder.atmosphere import Atmospheres
     from world_builder.magma import SHADER_PATH
 
+    def bind(node):
+        binding = inputs.bind(node)
+        binding.set_time(time)
+        if origins is not None:
+            binding.set_origins(origins)
+
     prelude = f'#pragma include "{SHADER_PATH}/magma.glsl"\n'
-    return _evaluate(
-        window, tmp_path, Atmospheres(), expression, rows, prelude, inputs.bind
-    )
+    return _evaluate(window, tmp_path, Atmospheres(), expression, rows, prelude, bind)
 
 
 @pytest.mark.parametrize("footprint", [1e-6, 3e-4, 0.5])
@@ -200,8 +232,9 @@ def test_the_shader_s_heat_is_the_twin(window, tmp_path, inputs, footprint):
         window,
         tmp_path,
         inputs,
-        f"vec3(magmaHeat(q.xyz, q.xyz, {footprint}, 3, 1234.5), 0.0)",
+        f"vec3(magmaHeat(q.xyz, q.xyz, {footprint}, 3), 0.0)",
         rows,
+        time=1234.5,
     )
     want_heat, want_column = heat(p, p, footprint, 3, 1234.5, inputs)
     # the GPU's 8-bit filter weights, through the flow's phase stagger
@@ -225,44 +258,58 @@ def test_the_shader_s_light_is_the_twin(window, tmp_path, inputs):
         np.testing.assert_allclose(got, want, rtol=5e-3)
 
 
-def test_the_light_s_mean_is_one_at_every_fade(inputs):
+def test_the_light_s_mean_brightness_is_one_at_every_fade(inputs):
     from world_builder.magma import heat, light
 
     p = _sphere(20000, 2)
     for footprint in (1e-6, 4e-4, 2e-3, 1.0):
         rgb = light(*heat(p, p, footprint, 3, 0.0, inputs), 3, inputs)
-        np.testing.assert_allclose(rgb.mean(axis=0), 1.0, rtol=0.01)
+        assert (rgb @ LUMINANCE).mean() == pytest.approx(1.0, rel=0.01)
 
 
-def test_the_heat_does_not_repeat(inputs):
-    """Along a great circle over six periods of the first scale: the heat's
-    autocorrelation at the volume's period is low, where a single plain read
-    of the volume (no rotations, blend or warp) repeats exactly."""
-    from world_builder.magma import (
-        MAGMA_VOLUME_SIZE,
-        MagmaInputs,
-        heat,
-        magma_volume,
-    )
+def test_the_light_keeps_its_colours(inputs):
+    """Its brightness is normalised, not each channel: the hottest light is
+    whiter than the coolest (red), and the mean is the look's own hue."""
+    from world_builder.magma import heat, light
+
+    p = _sphere(20000, 2)
+    h, column = heat(p, p, 1e-6, 3, 0.0, inputs)
+    rgb = light(h, column, 3, inputs)
+    hot, cool = rgb[np.argmax(h)], rgb[np.argmin(h)]
+    assert hot[2] / hot[0] > 0.5 and cool[2] / cool[0] < 0.05
+    mean = rgb.mean(axis=0)
+    assert mean[0] > 1.2 * mean[2]  # orange on the whole, not white
+
+
+def _repeat(inputs):
+    """The heat's correlation between points and the same points a period
+    of the volume and of its steering read further along the heaviest
+    scale's lattice (its x axis): where a plain read is the same texel and
+    flows the same way."""
+    from world_builder.magma import MAGMA_VOLUME_SIZE, heat
+
+    i = inputs.breaker
+    axis = inputs.rotations[i][0]  # the surface's direction to the lattice's x
+    flow_scale = inputs.look.flow_scale  # a whole number of volumes
+    period = flow_scale * MAGMA_VOLUME_SIZE / inputs.scales[i, 0]  # surface units
+    rng = np.random.default_rng(11)
+    p = rng.uniform(-50.0, 50.0, size=(4000, 3)) * period
+    normal = np.broadcast_to(np.cross(axis, (0.3, 0.5, 0.8)), p.shape)
+    a, _ = heat(p, normal, 1e-9, 1, 0.0, inputs)
+    b, _ = heat(p + period * axis, normal, 1e-9, 1, 0.0, inputs)
+    return float(np.corrcoef(a, b)[0, 1])
+
+
+def test_the_heat_does_not_repeat(monkeypatch):
+    """A volume's period apart on its lattice, the heat is all but
+    uncorrelated; without the repeat breakers (their noise flat: no warp,
+    no second read) it repeats."""
+    from world_builder import magma
 
     look = replace(SOLAR_MAGMA, scales=SOLAR_MAGMA.scales[:1])
-    one = MagmaInputs(look)
-    frequency = one.scales[0, 0]  # texels per radius
-    period = MAGMA_VOLUME_SIZE / frequency  # radians along a great circle
-    samples = 64
-    angle = np.arange(6 * samples) * period / samples
-    p = np.stack([np.cos(angle), np.sin(angle), np.zeros_like(angle)], axis=1)
-    h, _ = heat(p, p, 1e-9, 1, 0.0, one)
-    row = magma_volume()[0, 0, :, 3].astype(float)  # along x
-    x = np.arange(6 * samples) * MAGMA_VOLUME_SIZE / samples
-    plain = np.interp(x, np.arange(MAGMA_VOLUME_SIZE), row, period=MAGMA_VOLUME_SIZE)
-
-    def at_period(x):
-        x = x - x.mean()
-        return float(np.dot(x[:-samples], x[samples:]) / np.dot(x, x))
-
-    assert at_period(plain) > 0.8
-    assert abs(at_period(h)) < 0.3
+    assert abs(_repeat(magma.MagmaInputs(look))) < 0.3
+    monkeypatch.setattr(magma, "value_noise", lambda p, seed: np.zeros(p.shape[:-1]))
+    assert _repeat(magma.MagmaInputs(look)) > 0.9
 
 
 def test_the_flow_moves_and_never_jumps(inputs):
@@ -278,30 +325,60 @@ def test_the_flow_moves_and_never_jumps(inputs):
 
 
 def test_the_flow_is_smooth_at_large_times(window, tmp_path, inputs):
+    """Eleven days in, frame after frame (60 Hz): each frame is the twin's
+    and the steps between them are as small as they are at time 0."""
     from world_builder.magma import heat
 
     p = _sphere(256, 4)
     rows = np.concatenate([p, np.zeros((256, 1))], axis=1)
-    got = _gpu(
-        window,
-        tmp_path,
-        inputs,
-        "vec3(magmaHeat(q.xyz, q.xyz, 1e-6, 3, 1e6), 0.0)",
-        rows,
-    )
-    np.testing.assert_allclose(
-        got[:, 0], heat(p, p, 1e-6, 3, 1e6, inputs)[0], atol=6e-3
-    )
+    steps = {}
+    for start in (0.0, 1e6):
+        frames = []
+        for k in range(6):
+            t = start + k / 60.0
+            got = _gpu(
+                window,
+                tmp_path,
+                inputs,
+                "vec3(magmaHeat(q.xyz, q.xyz, 1e-6, 3), 0.0)",
+                rows,
+                time=t,
+            )
+            np.testing.assert_allclose(
+                got[:, 0], heat(p, p, 1e-6, 3, t, inputs)[0], atol=6e-3
+            )
+            frames.append(got[:, 0])
+        steps[start] = np.abs(np.diff(frames, axis=0))
+    assert steps[1e6].max() < 0.02
+    assert steps[1e6].mean() < 2.0 * steps[0.0].mean() + 1e-3
 
 
-def test_a_one_kelvin_range_is_a_factor_near_one():
-    from world_builder.magma import MagmaInputs, heat, light
+def test_a_one_kelvin_range_is_its_colour_everywhere():
+    from world_builder.magma import MagmaInputs, blackbody_rgb, heat, light
 
     one = MagmaInputs(replace(SOLAR_MAGMA, t_min=5800.0, t_max=5801.0))
     p = _sphere(5000, 5)
     rgb = light(*heat(p, p, 1e-6, 3, 0.0, one), 3, one)
     assert np.isfinite(rgb).all()
-    np.testing.assert_allclose(rgb, 1.0, atol=2e-3)
+    want = blackbody_rgb(5800.0)
+    want = np.broadcast_to(want / (want @ LUMINANCE), rgb.shape)
+    np.testing.assert_allclose(rgb, want, atol=2e-3)
+
+
+def test_a_scale_s_mean_is_its_flowed_height_s(monkeypatch):
+    """What a faded scale is drawn as: the mean of its flowed height for
+    the look's own flow and flow_scale (its steering read near its own at a
+    flow_scale of 1: their slopes and heights go together)."""
+    from world_builder.magma import MagmaInputs, _scale_heights
+
+    # the second scale: the first, the heaviest, has the repeat breakers
+    scales = (SOLAR_MAGMA.scales[0], replace(SOLAR_MAGMA.scales[0], weight=0.5))
+    look = replace(SOLAR_MAGMA, scales=scales, flow=3.0, flow_scale=1.0)
+    inputs = MagmaInputs(look)
+    p = _sphere(200000, 12) * 3.0
+    times = np.random.default_rng(13).uniform(0.0, 1e4, len(p))
+    measured = _scale_heights(p, p, times, inputs)[1].mean()
+    assert inputs.scales[1, 3] == pytest.approx(measured, rel=0.003)
 
 
 # ── the final review's findings ──────────────────────────────────────────────
@@ -312,6 +389,7 @@ LAVA = replace(
     SOLAR_MAGMA,
     t_min=700.0,
     t_max=1600.0,
+    contrast=1.0,
     scales=(
         MagmaScale(size=0.001, weight=1.0, period_s=600.0),
         MagmaScale(size=0.008, weight=0.5, period_s=3000.0),
@@ -337,8 +415,8 @@ def test_the_disc_does_not_breathe(inputs):
 )
 def test_the_light_s_mean_is_one_however_far(look, rtol):
     """Near (every scale drawn), between (the fine ones faded) and far (all
-    faded), at every detail: the light's mean is 1 per channel, a lava
-    field's wide range too, and never a NaN. (A lava field's red spans 1e4
+    faded), at every detail: the light's mean brightness is 1, a lava
+    field's wide range too, and never a NaN. (A lava field's light spans 1e4
     from its coolest to its hottest: its mean is its hottest half percent's,
     which the table's 20000 points measure to a few percent.)"""
     from world_builder.magma import heat, light, magma_inputs
@@ -350,9 +428,7 @@ def test_the_light_s_mean_is_one_however_far(look, rtol):
         for footprint in (min(sizes) / 8, min(sizes) / 2, max(sizes) / 3, 1.0):
             rgb = light(*heat(p, p, footprint, scales, 77.0, inputs), scales, inputs)
             assert np.isfinite(rgb).all()
-            # a channel with light (a lava field's blue is none below ~1600 K)
-            lit = inputs.mean_table.min(axis=(0, 1)) > 0.0
-            np.testing.assert_allclose(rgb.mean(axis=0)[lit], 1.0, rtol=rtol)
+            assert (rgb @ LUMINANCE).mean() == pytest.approx(1.0, rel=rtol)
 
 
 def test_origins_are_each_binding_s_own():
@@ -374,17 +450,38 @@ def test_origins_reach_the_shader(window, tmp_path, inputs):
     origins = np.arange(12.0).reshape(4, 3) * 9.5
     p = _sphere(256, 10)
     rows = np.concatenate([p, np.zeros((256, 1))], axis=1)
-
-    def bind(node):
-        inputs.bind(node).set_origins(origins)
-
-    from test_atmosphere_tables import _evaluate
-
-    from world_builder.atmosphere import Atmospheres
-    from world_builder.magma import SHADER_PATH
-
-    prelude = f'#pragma include "{SHADER_PATH}/magma.glsl"\n'
-    expression = "vec3(magmaHeat(q.xyz, q.xyz, 1e-6, 3, 10.0), 0.0)"
-    got = _evaluate(window, tmp_path, Atmospheres(), expression, rows, prelude, bind)
+    expression = "vec3(magmaHeat(q.xyz, q.xyz, 1e-6, 3), 0.0)"
+    got = _gpu(window, tmp_path, inputs, expression, rows, 10.0, origins)
     want = heat(p, p, 1e-6, 3, 10.0, inputs, origins)[0]
     np.testing.assert_allclose(got[:, 0], want, atol=6e-3)
+
+
+def test_the_clock_is_exact_at_any_time(inputs):
+    """Each scale's phase is wrapped in float64: a frame (1/60 s) moves it by
+    a frame's share of its period, a century in as at time 0."""
+    year = 3.156e7
+    period = np.array([s.period_s for s in SOLAR_MAGMA.scales])
+    for start in (0.0, year, 100 * year):
+        step = inputs.phases(start + 1.0 / 60.0) - inputs.phases(start)
+        step = np.mod(step[: len(period)], 1.0)
+        np.testing.assert_allclose(step, 1.0 / 60.0 / period, atol=1e-6)
+    assert np.all(inputs.phases(5.0)[len(period) :] == 0.0)
+
+
+def test_the_shown_relief_is_white_hot_and_red_cool(inputs):
+    """On a disc large on screen: the hottest granules past white, the
+    coolest lanes red (not brown: their red well above their green), the
+    whole warm (orange on the mean)."""
+    from world_builder.magma import heat, light
+    from world_builder.sky.sun_surface import relief
+
+    p = _sphere(20000, 14)
+    h, column = heat(p, p, 1e-9, 3, 5.0, inputs)
+    shown = relief(light(h, column, 3, inputs))
+    order = np.argsort(h)
+    hot = shown[order[-200:]].mean(axis=0)
+    cool = shown[order[:200]].mean(axis=0)
+    assert hot.min() > 0.85
+    assert cool[0] > 0.6 and cool[1] < 0.5 * cool[0]
+    mean = shown.mean(axis=0)
+    assert mean[0] - mean[2] > 0.2

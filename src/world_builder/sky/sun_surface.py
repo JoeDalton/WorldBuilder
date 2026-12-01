@@ -33,6 +33,7 @@ __all__ = [
     "prominence_threshold",
     "PROMINENCE_TOP",
     "prominences",
+    "relief",
     "spot_band",
     "spot_threshold",
     "surface",
@@ -47,6 +48,15 @@ SPOT_OCTAVES = 3
 PROMINENCE_FREQUENCY = 14.0
 #: The prominences' shell's top, radii (sun.frag's uProminence.w)
 PROMINENCE_TOP = 1.3
+#: The GLSL's SUN_PENUMBRA_FROM, _EDGE, SUN_UMBRA_FROM, _EDGE: the spots'
+#: soft edges, where each starts against their threshold and the fbm's rise
+#: it comes in over
+PENUMBRA_FROM = -0.03
+PENUMBRA_EDGE = 0.08
+UMBRA_FROM = 0.04
+UMBRA_EDGE = 0.06
+#: The GLSL's SUN_SPOT_COOLING: a spot's darkening's power per channel (red)
+SPOT_COOLING = np.array([1.0, 1.8, 2.6])
 #: The seeds' offsets per layer (the GLSL's seed + ...)
 SPOT_SEED = 31
 PROMINENCE_SEED = 71
@@ -167,8 +177,10 @@ def surface(
     inputs: MagmaInputs,
 ) -> np.ndarray:
     """``sunSurface``: the surface's light at points p ((..., 3), its frame,
-    unit) against a smooth disc's, per channel (..., 3): its magma (*inputs*:
-    the look's, :func:`~world_builder.magma.magma_inputs`) and its spots."""
+    unit) against a smooth disc's (..., 3): its magma (*inputs*: the look's,
+    :func:`~world_builder.magma.magma_inputs`; its colours, 1 in brightness
+    on average) at *time* (the shader's clock: the binding's
+    ``set_time``) and its spots."""
     p = np.asarray(p, dtype=np.float64)
     mu = np.asarray(mu, dtype=np.float64)
     wide = footprint / np.maximum(mu, 0.05)
@@ -177,17 +189,35 @@ def surface(
     band = spot_band(p)
     if cover > 0.0:
         n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
-        penumbra = _smoothstep(threshold, threshold + 0.015, n) * band
-        umbra = _smoothstep(threshold + 0.03, threshold + 0.045, n) * band
+        penumbra_at = threshold + PENUMBRA_FROM
+        penumbra = _smoothstep(penumbra_at, penumbra_at + PENUMBRA_EDGE, n) * band
+        umbra_at = threshold + UMBRA_FROM
+        umbra = _smoothstep(umbra_at, umbra_at + UMBRA_EDGE, n) * band
         spotted = (1 + (0.6 - 1) * penumbra) * (1 + (0.35 - 1) * umbra)
         mean = 1.0 - band * cover * 0.5
         kept = fade_in(0.03, wide)
-        light = light * (mean + (spotted - mean) * kept)[..., None]
+        darkening = (mean + (spotted - mean) * kept)[..., None]
+        light = light * darkening**SPOT_COOLING
         if detail >= 2:
             fac = _smoothstep(threshold - 0.08, threshold - 0.02, n) * band - penumbra
             fac = fac * (1.0 - mu) ** 2
             light = light + (faculae_gain * kept * np.maximum(fac, 0.0))[..., None]
     return light
+
+
+#: sun.frag's SUN_RELIEF_EXPOSURE
+RELIEF_EXPOSURE = 1.25
+
+
+def relief(light: ArrayLike) -> np.ndarray:
+    """``sunRelief`` (sun.frag): the surface's light (..., 3) as shown on a
+    disc large on screen, through the tonemap per channel: the hottest past
+    white, the rest at their own colour and brightness (display, [0, 1])."""
+    from world_builder.ocean.ocean import aces_tonemap
+
+    light = np.asarray(light, dtype=np.float64)
+    flat = light.reshape(-1, 3).T
+    return aces_tonemap(flat, RELIEF_EXPOSURE).T.reshape(light.shape)
 
 
 @functools.cache

@@ -18,6 +18,7 @@ from world_builder.sky import sun_surface as twin
 from world_builder.sky.sun import SHADER_PATH, sun_frame
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/sun_surface.glsl"\n'
+LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
 
 @pytest.fixture(scope="module")
@@ -169,29 +170,41 @@ const vec4 SPOTS = vec4({spots[0]}, {spots[1]}, {spots[2]}, 0.0);
     got = _gpu(
         window,
         tmp_path,
-        f"sunSurface(normalize(q.xyz), q.w, {footprint}, {detail}, 41.0, SPOTS, 7u)",
+        f"sunSurface(normalize(q.xyz), q.w, {footprint}, {detail}, SPOTS, 7u)",
         np.concatenate([p, mu[:, None]], axis=1),
         prelude,
-        inputs.bind,
+        lambda node: inputs.bind(node).set_time(41.0),
     )
     want = twin.surface(p, mu, footprint, detail, 41.0, spots, 7, inputs)
-    np.testing.assert_allclose(got, want, rtol=5e-3, atol=5e-3)
+    # the heat's 8-bit error (magma's twin, 6e-3) through the table's slope
+    np.testing.assert_allclose(got, want, rtol=5e-3, atol=1.5e-2)
     if footprint < 1e-3:
         assert want.std(axis=0).min() > 0.01  # every layer drawn
     else:  # every one faded to its mean (no shimmer): the spots' band's
         mean = 1.0 - twin.spot_band(p) * 0.2 * 0.5
-        np.testing.assert_allclose(want, mean[:, None] * np.ones(3), rtol=0.01)
+        hue = want / mean[:, None] ** twin.SPOT_COOLING  # the look's mean colour
+        np.testing.assert_allclose(hue, np.broadcast_to(hue[0], hue.shape), rtol=0.01)
+        assert hue[0] @ LUMINANCE == pytest.approx(1.0, rel=0.01)
 
 
 def test_the_disc_s_mean_light_is_the_spots_only():
-    """The magma's colour averages to 1 per channel: the disc's light and hue
-    stay its radiance's (the spots aside), near and far."""
+    """The magma's brightness averages to 1: the disc's light stays its
+    radiance's (the spots aside), near and far; its mean hue is the
+    look's, near and far (near, its whitest granules' blue a little more:
+    the mean of the colours, not the colour of the mean heat)."""
     inputs = magma_inputs(SOLAR_SURFACE.magma)
     spots = (twin.spot_threshold(0.0, 7), 0.0, 0.0)  # none
     p = _sphere(20000, 6)
+    hues = []
     for footprint in (1e-6, 1e-3, 0.3):
         light = twin.surface(p, np.ones(20000), footprint, 3, 0.0, spots, 7, inputs)
-        np.testing.assert_allclose(light.mean(axis=0), 1.0, rtol=0.01)
+        assert (light @ LUMINANCE).mean() == pytest.approx(1.0, rel=0.01)
+        hues.append(light.mean(axis=0))
+    hues = np.array(hues)
+    np.testing.assert_allclose(
+        hues[:, :2], np.broadcast_to(hues[-1, :2], (3, 2)), rtol=0.02
+    )
+    np.testing.assert_allclose(hues[:, 2], hues[-1, 2], rtol=0.25)
 
 
 def test_the_surface_is_finite_on_it_and_at_the_limb():
