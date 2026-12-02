@@ -24,6 +24,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.hash_noise import value_noise
+from world_builder.utils import filled
 
 if TYPE_CHECKING:  # Panda is imported where used: the twins need none
     from panda3d.core import NodePath, Texture
@@ -508,8 +509,8 @@ class MagmaInputs:
                 PTA_LVecBase4f,
             )
 
-            rotations = PTA_LMatrix3f.empty_array(MAGMA_MAX_SCALES)
-            scales = PTA_LVecBase4f.empty_array(MAGMA_MAX_SCALES)
+            rotations = filled(PTA_LMatrix3f, MAGMA_MAX_SCALES)
+            scales = filled(PTA_LVecBase4f, MAGMA_MAX_SCALES)
             for i in range(MAGMA_MAX_SCALES):
                 # GLSL's M * v is Panda's v * M: the transpose
                 rotations[i] = LMatrix3f(*self.rotations[i].T.ravel())
@@ -563,9 +564,9 @@ class MagmaBinding:
         from panda3d.core import PTA_LVecBase3f, PTA_LVecBase4f
 
         self._inputs = inputs
-        self._array = PTA_LVecBase3f.empty_array(MAGMA_MAX_SCALES)
+        self._array = filled(PTA_LVecBase3f, MAGMA_MAX_SCALES)
         node.set_shader_input("uMagmaOrigin", self._array)
-        self._phase = PTA_LVecBase4f.empty_array(1)
+        self._phase = filled(PTA_LVecBase4f, 1)
         node.set_shader_input("uMagmaPhase", self._phase)
         self.origins = np.zeros((MAGMA_MAX_SCALES, 3))
 

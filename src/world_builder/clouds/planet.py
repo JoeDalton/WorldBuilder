@@ -33,7 +33,14 @@ from world_builder.atmosphere import Atmospheres
 from world_builder.clouds.cloud import PRESETS, CloudSettings, CloudType
 from world_builder.clouds.genera import HIGH_SLAB, GeneraSpec, genus_specs
 from world_builder.clouds.march import MAX_SKY_BANDS, CloudMarch, sky_bands
-from world_builder.clouds.motion import STILL, CloudWind, motion_at, wind_frame
+from world_builder.clouds.motion import (
+    STILL,
+    CloudWind,
+    Winds,
+    motion_at,
+    weather_winds,
+    wind_frame,
+)
 from world_builder.clouds.noise import MAX_GENERA, DensityField
 from world_builder.clouds.weather import WeatherSpec
 from world_builder.terrain.chart import TangentFrame
@@ -261,8 +268,12 @@ class PlanetClouds:
             spec = weather.planet
             self._reference = (spec.reference_lat_deg, spec.reference_lon_deg)
         self._clock = clock
-        self._wind = wind
-        self._wind_frame = None if wind is None else wind_frame(wind, self._reference)
+        self._wind: CloudWind | None = None
+        #: The winds the clouds move with: the weather's own at the
+        #: reference (:func:`motion.weather_winds`); None: they stand
+        self.winds: Winds | None = None
+        self._wind_frame: TangentFrame | None = None
+        self._resolve_wind(wind)
         # The live state a new volume is given (set_sun, set_sky_light,
         # set_debug).
         self._sun: tuple = ((0.0, 0.0, 1.0), None, None)
@@ -507,11 +518,18 @@ class PlanetClouds:
         """How the clouds move (:meth:`set_wind`), None: they do not."""
         return self._wind
 
+    def _resolve_wind(self, wind: CloudWind | None) -> None:
+        self._wind = wind
+        if wind is None:
+            self.winds = self._wind_frame = None
+            return
+        self._wind_frame = wind_frame(wind, self._reference)
+        self.winds = weather_winds(wind, self.weather, self._wind_frame)
+
     def set_wind(self, wind: CloudWind | None) -> None:
         """How the clouds move with the time from now on (None: they stand,
         as at time 0)."""
-        self._wind = wind
-        self._wind_frame = None if wind is None else wind_frame(wind, self._reference)
+        self._resolve_wind(wind)
         if wind is None:  # back to time 0
             self.volume.set_motion(
                 motion_at(STILL, 0.0, TangentFrame.at(0.0, 0.0), self.radius)
@@ -523,11 +541,11 @@ class PlanetClouds:
         if self._wind is None:
             return
         motion = self.volume.motion
-        if motion is not None and motion.time_s == time_s and motion.wind is self._wind:
+        if motion is not None and motion.time_s == time_s and motion.wind is self.winds:
             self.volume.set_motion(motion)  # the same: nothing moved this frame
             return
         self.volume.set_motion(
-            motion_at(self._wind, time_s, self._wind_frame, self.radius)
+            motion_at(self.winds, time_s, self._wind_frame, self.radius)
         )
 
     @property

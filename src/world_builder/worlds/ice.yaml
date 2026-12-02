@@ -123,14 +123,10 @@ clouds:                           # its planet clouds; null = none (needs air)
   sky_occlusion: 0.55             # the volume's share of sky light reaching its slab's underside
   exposure: 0.9                   # radiance scale before the sky's tonemap
   genera: null                    # the low clouds by genus
-  wind:                           # how the clouds move with the game time (CloudWind); null = they stand
-    speed_mps: 8.0                # the low clouds' wind, metres a second
-    toward_deg: 90.0              # the compass direction it blows toward, degrees clockwise from north
-    high_speed_mps: 25.0          # the high layer's (the cirrus's) wind
-    high_toward_deg: 90.0         # its direction
+  wind:                           # how the clouds move with the game time, on the weather's own winds (CloudWind); null = they stand
     boil: 1.0                     # a factor on every genus's boiling rate (motion.BOIL_MPS; 0: none)
     morph: 1.0                    # a factor on octave 2's drift against octave 1 (0: none)
-    at_deg: null                  # (lat, lon) where the winds blow as given; null = the planet's reference point
+    at_deg: null                  # (lat, lon) where the weather's winds are read; null = the planet's reference point
 ocean: null                       # its sea's near look; null = the terrain draws its sea as flat water only
 ambient: [0.36, 0.44, 0.58]       # the sky light on its ground, linear: the sky's with air, next to nothing without
 exposure: 0.9                     # its terrain's exposure (shared tonemap)

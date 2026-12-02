@@ -66,6 +66,7 @@ from panda3d.core import (
 from world_builder.atmosphere import MAX_ATMOSPHERES
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
 from world_builder.sun import StarGeometry
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Bodies one shader can take (must match MAX_SHADOW_BODIES in the GLSL).
@@ -293,33 +294,33 @@ class Shadows:
         :param sun_angular_radius: the sun's angular radius, radians
         :param settings: what the shadows cost; None = the HIGH preset
         """
-        self._cloud_steps = PTA_int.empty_array(1)
-        self._cloud_far = PTA_float.empty_array(1)
+        self._cloud_steps = filled(PTA_int, 1)
+        self._cloud_far = filled(PTA_float, 1)
         self.set_settings(settings or ShadowSettings())
         self._bodies: list[list] = []  # [radius, position, reach]
         self._sun = np.array([0.0, 0.0, 1.0])
-        self._count = PTA_int.empty_array(1)
+        self._count = filled(PTA_int, 1)
         self._sun_angular_radius = float(sun_angular_radius)
-        self._sun_radius = PTA_float.empty_array(1)
+        self._sun_radius = filled(PTA_float, 1)
         self._sun_radius[0] = self._sun_angular_radius
         # sun.glsl's inputs: a direction until set_star_geometry (a part alone)
         self._geometry: StarGeometry | None = None
-        self._sun_input = PTA_LVecBase4f.empty_array(1)
+        self._sun_input = filled(PTA_LVecBase4f, 1)
         self._sun_input[0] = LVecBase4f(0.0, 0.0, 1.0, 0.0)
-        self._sun_metres = PTA_float.empty_array(1)
+        self._sun_metres = filled(PTA_float, 1)
         self._sun_metres[0] = 1.0
-        self._gain_range = PTA_LVecBase4f.empty_array(1)
+        self._gain_range = filled(PTA_LVecBase4f, 1)
         self._gain = _gain_texture(None, self._gain_range)
-        self._spheres = PTA_LVecBase4f.empty_array(MAX_SHADOW_BODIES)
+        self._spheres = filled(PTA_LVecBase4f, MAX_SHADOW_BODIES)
         # Per body, a bit per body whose penumbra can reach it.
-        self._casters = PTA_int.empty_array(MAX_SHADOW_BODIES)
-        self._atmosphere_bodies = PTA_int.empty_array(MAX_ATMOSPHERES)
+        self._casters = filled(PTA_int, MAX_SHADOW_BODIES)
+        self._atmosphere_bodies = filled(PTA_int, MAX_ATMOSPHERES)
         for index in range(MAX_ATMOSPHERES):
             self._atmosphere_bodies[index] = -1
         # Rings: [centre, normal, inner, outer, depths across, slant floor]
         self._rings: list[list] = []
-        self._ring_count = PTA_int.empty_array(1)
-        self._ring_params = PTA_LVecBase4f.empty_array(3 * MAX_SHADOW_RINGS)
+        self._ring_count = filled(PTA_int, 1)
+        self._ring_params = filled(PTA_LVecBase4f, 3 * MAX_SHADOW_RINGS)
         self._ring_depth = _ring_texture(np.zeros((MAX_SHADOW_RINGS, RING_SAMPLES)))
 
     @property
@@ -815,17 +816,17 @@ def bind_defaults(node: NodePath) -> None:
     always be set)."""
     global _DEFAULTS
     if _DEFAULTS is None:
-        count = PTA_int.empty_array(1)
+        count = filled(PTA_int, 1)
         count[0] = 0
-        spheres = PTA_LVecBase4f.empty_array(MAX_SHADOW_BODIES)
-        casters = PTA_int.empty_array(MAX_SHADOW_BODIES)
+        spheres = filled(PTA_LVecBase4f, MAX_SHADOW_BODIES)
+        casters = filled(PTA_int, MAX_SHADOW_BODIES)
         for index in range(MAX_SHADOW_BODIES):
             spheres[index] = LVecBase4f(0.0, 0.0, 0.0, 1.0)
             casters[index] = 0
-        sun_radius = PTA_float.empty_array(1)
+        sun_radius = filled(PTA_float, 1)
         sun_radius[0] = SUN_ANGULAR_RADIUS
-        gain_range = PTA_LVecBase4f.empty_array(1)
-        owners = PTA_int.empty_array(MAX_ATMOSPHERES)
+        gain_range = filled(PTA_LVecBase4f, 1)
+        owners = filled(PTA_int, MAX_ATMOSPHERES)
         for index in range(MAX_ATMOSPHERES):
             owners[index] = -1
         _DEFAULTS = {
@@ -845,9 +846,9 @@ def bind_defaults(node: NodePath) -> None:
             "uTerrainShadowOn": 0,
             "uLocalShadow": _no_local_shadow(),
             "uLocalShadowOn": 0,
-            "uLocalChart": PTA_LVecBase4f.empty_array(4),
+            "uLocalChart": filled(PTA_LVecBase4f, 4),
             "uRingCount": 0,
-            "uRings": PTA_LVecBase4f.empty_array(3 * MAX_SHADOW_RINGS),
+            "uRings": filled(PTA_LVecBase4f, 3 * MAX_SHADOW_RINGS),
             "uRingDepth": _ring_texture(np.zeros((1, 1))),
             "uCasterMap": _no_caster_map(),
             "uCasterOn": 0,

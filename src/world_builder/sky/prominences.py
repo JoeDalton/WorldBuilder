@@ -28,6 +28,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
+from world_builder.utils import filled
+
 __all__ = [
     "PROMINENCE_MAX",
     "PROMINENCE_VEC4S",
@@ -534,7 +536,7 @@ class ProminenceInputs:
 
         from world_builder.magma import make_volume_texture
 
-        self._array = PTA_LVecBase4f.empty_array(PROMINENCE_MAX * PROMINENCE_VEC4S)
+        self._array = filled(PTA_LVecBase4f, PROMINENCE_MAX * PROMINENCE_VEC4S)
         node.set_shader_input("uProm", self._array)
         node.set_shader_input("uPromVolume", make_volume_texture())
         self._node = node

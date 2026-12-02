@@ -57,6 +57,7 @@ from world_builder.atmosphere.tables import (
     write_rows,
 )
 from world_builder.quality import QualityLevel, QualitySettings, knob
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Atmospheres one shader can take (must match MAX_ATMOSPHERES in the GLSL).
@@ -198,11 +199,11 @@ class Atmospheres:
         #: Per atmosphere, its sun's brightness gain (World: the sun's
         #: distance, StarGeometry.gain_at its centre): sun_intensity's factor
         self._sun_gains: list[float] = []
-        self._count = PTA_int.empty_array(1)
-        self._steps = PTA_int.empty_array(1)
-        self._vertex_steps = PTA_int.empty_array(1)
+        self._count = filled(PTA_int, 1)
+        self._steps = filled(PTA_int, 1)
+        self._vertex_steps = filled(PTA_int, 1)
         self._arrays = {
-            name: PTA_LVecBase4f.empty_array(MAX_ATMOSPHERES) for name in _ARRAYS
+            name: filled(PTA_LVecBase4f, MAX_ATMOSPHERES) for name in _ARRAYS
         }
         #: The transmittance tables (:mod:`.tables`), every atmosphere's.
         self.transmittance = table_texture(
@@ -218,16 +219,16 @@ class Atmospheres:
         self.aerial_texture.set_minfilter(SamplerState.FT_linear)
         self.aerial_texture.set_wrap_u(SamplerState.WM_clamp)
         self.aerial_texture.set_wrap_v(SamplerState.WM_clamp)
-        self._aerial_on = PTA_int.empty_array(1)
-        self._aerial_to_clip = PTA_LMatrix4f.empty_array(1)
+        self._aerial_on = filled(PTA_int, 1)
+        self._aerial_to_clip = filled(PTA_LMatrix4f, 1)
         self._aerial_to_clip[0] = LMatrix4f.ident_mat()
-        self._aerial_range = PTA_LVecBase4f.empty_array(1)
+        self._aerial_range = filled(PTA_LVecBase4f, 1)
         self._aerial_range[0] = LVecBase4f(0.0, 1.0, 0.0, 0.0)
         self.aerial = None
         #: The god rays' switch and the atmosphere they shade (-1: none), the
         #: aerial bake's (god_rays.glsl).
-        self._god_rays = PTA_int.empty_array(1)
-        self._god_rays_atmo = PTA_int.empty_array(1)
+        self._god_rays = filled(PTA_int, 1)
+        self._god_rays_atmo = filled(PTA_int, 1)
         self._god_rays_atmo[0] = -1
         self._god_ray_roots: list[NodePath] = []
         self._god_ray_binders: list = []
@@ -630,11 +631,11 @@ def bind_defaults(node: NodePath) -> None:
     them (a GLSL uniform the shader reads must always be set)."""
     global _DEFAULTS
     if _DEFAULTS is None:
-        count = PTA_int.empty_array(1)
+        count = filled(PTA_int, 1)
         count[0] = 0
-        steps = PTA_int.empty_array(1)
+        steps = filled(PTA_int, 1)
         steps[0] = AtmosphereSettings.steps
-        vertex_steps = PTA_int.empty_array(1)
+        vertex_steps = filled(PTA_int, 1)
         vertex_steps[0] = AtmosphereSettings.vertex_steps
         _DEFAULTS = {
             "uAtmoCount": count,
@@ -648,7 +649,7 @@ def bind_defaults(node: NodePath) -> None:
             "uAerialRange": LVecBase4f(0.0, 1.0, 0.0, 0.0),
         }
         for name in _ARRAYS:
-            array = PTA_LVecBase4f.empty_array(MAX_ATMOSPHERES)
+            array = filled(PTA_LVecBase4f, MAX_ATMOSPHERES)
             for i in range(MAX_ATMOSPHERES):
                 array[i] = LVecBase4f(0.0, 0.0, 1.0, 1.0)
             _DEFAULTS[name] = array

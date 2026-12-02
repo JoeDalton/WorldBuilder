@@ -46,6 +46,7 @@ from world_builder.depth import DEPTH_STANDARD, depth_mode_input, far_plane_test
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.sky.starfield import NebulaStyle, StarCatalogue, Starfield
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The sky's cull bin: after the opaque bin (20), so its per-pixel atmosphere
@@ -195,7 +196,7 @@ class Sky:
         self.view: SkyView | None = None
         if atmospheres is not None:
             atmospheres.bind(self.node)
-        self._sun = PTA_LVecBase3f.empty_array(1)
+        self._sun = filled(PTA_LVecBase3f, 1)
         self._sun[0] = LVecBase3f(0.0, 0.0, 1.0)
         procedural = isinstance(stars, Starfield)
         self.node.set_shader_inputs(
@@ -229,7 +230,7 @@ class Sky:
             uPromCount=0,
             uPromLook=LVecBase4f(1.0, 0.0, 0.0, 1.0),
             uPromOpacity=0.0,
-            uProm=PTA_LVecBase4f.empty_array(84),
+            uProm=filled(PTA_LVecBase4f, 84),
             uPromVolume=_empty_volume(),
         )
         self.set_nebula(nebula)
@@ -308,7 +309,7 @@ class Sky:
             uMilkyWay=LVecBase3f(*style.milky_way),
             uNebulaIntensity=float(style.intensity),
         )
-        palette = PTA_LVecBase3f.empty_array(3)
+        palette = filled(PTA_LVecBase3f, 3)
         for index, colour in enumerate(style.palette):
             palette[index] = LVecBase3f(*colour)
         self.node.set_shader_input("uNebulaPalette", palette)

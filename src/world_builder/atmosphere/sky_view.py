@@ -42,6 +42,7 @@ from panda3d.core import (
 )
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The table's directions (sky_view.glsl's SKY_VIEW_SIZE): powers of two,
@@ -64,7 +65,7 @@ def bind_sky_view_defaults(node: NodePath) -> None:
     march), until :meth:`SkyView.bind` overrides them."""
     global _DEFAULTS
     if _DEFAULTS is None:
-        off = PTA_int.empty_array(1)
+        off = filled(PTA_int, 1)
         off[0] = 0
         _DEFAULTS = {"uSkyView": _fallback(), "uSkyViewOn": off}
     for name, value in _DEFAULTS.items():
@@ -147,7 +148,7 @@ class SkyView:
         camera = self.root.attach_new_node(Camera("sky_view", OrthographicLens()))
         region = self.buffer.make_display_region()
         region.set_camera(camera)
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._on[0] = 1
 
     def bind(self, node: NodePath) -> None:

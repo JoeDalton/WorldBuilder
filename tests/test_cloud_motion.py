@@ -1,6 +1,7 @@
 """The clouds' motion (world_builder.clouds.motion): wind, morph, boiling, a
 pure function of the game time."""
 
+import math
 import re
 from dataclasses import replace
 from pathlib import Path
@@ -15,6 +16,7 @@ from world_builder.clouds.motion import (
     MOTION_ROWS,
     STILL,
     CloudWind,
+    Winds,
     genus_motion_rows,
     motion_at,
     turn_chart_rows,
@@ -35,7 +37,10 @@ FRAME = TangentFrame.at(20.0, 30.0)
 FIELD = DensityField(noise_scale=(0.002, 0.002, 0.002), threshold=(0.5, 0.6))
 
 
-def _motion(t, wind=CloudWind()):
+WINDS = Winds(8.0, 90.0, 25.0, 90.0)
+
+
+def _motion(t, wind=WINDS):
     return motion_at(wind, t, FRAME, RADIUS)
 
 
@@ -57,7 +62,7 @@ def test_a_pure_function_of_time():
 
 
 def test_the_wind_carries_the_clouds_downwind_at_its_speed_keeping_heights():
-    wind = CloudWind(speed_mps=10.0, toward_deg=90.0)
+    wind = Winds(10.0, 90.0, 25.0, 90.0)
     later, now = _motion(600.0, wind), _motion(0.0, wind)
     p = FRAME.up * (RADIUS + 2000.0)
     q = later.carried(now, p)
@@ -68,7 +73,7 @@ def test_the_wind_carries_the_clouds_downwind_at_its_speed_keeping_heights():
 
 
 def test_toward_north_blows_north():
-    wind = CloudWind(speed_mps=5.0, toward_deg=0.0)
+    wind = Winds(5.0, 0.0, 25.0, 90.0)
     q = _motion(100.0, wind).carried(_motion(0.0, wind), FRAME.up * (RADIUS + 2000.0))
     assert np.dot(q, FRAME.north) == pytest.approx(500.0, rel=1e-3)
 
@@ -89,7 +94,7 @@ def test_the_wrap_never_shows():
 
 
 def test_stratus_is_calm_and_cumulus_boils():
-    motion = _motion(300.0, CloudWind(morph=0.0))
+    motion = _motion(300.0, replace(WINDS, morph=0.0))
     assert BOIL_MPS["stratus"] == 0.0
     assert not np.any(motion.offsets(FIELD, "stratus", 24.0))
     assert np.any(motion.offsets(FIELD, "cumulus", 24.0)[1:])
@@ -99,7 +104,6 @@ def test_still_moves_nothing():
     motion = motion_at(STILL, 5000.0, FRAME, RADIUS)
     assert np.allclose(motion.spin, np.eye(3))
     assert not np.any(motion.offsets(FIELD, "cumulus", 24.0))
-    assert STILL.still
 
 
 def test_moved_field_offsets_the_fine_octaves():
@@ -126,7 +130,7 @@ def test_a_chart_turned_with_the_clouds_finds_them_where_they_were_baked():
 
 
 def test_turned_since_is_the_spin_angle():
-    wind = CloudWind(speed_mps=10.0)
+    wind = Winds(10.0, 90.0, 25.0, 90.0)
     angle = turned_since(_motion(0.0, wind).spin, _motion(1000.0, wind).spin)
     assert angle == pytest.approx(10.0 * 1000.0 / (RADIUS + 2000.0), rel=1e-6)
 
@@ -150,7 +154,9 @@ def test_wind_frame_defaults_to_the_reference_point():
 
 def test_negative_speed_is_refused():
     with pytest.raises(ValueError):
-        CloudWind(speed_mps=-1.0)
+        Winds(-1.0, 90.0, 0.0, 90.0)
+    with pytest.raises(ValueError):
+        CloudWind(boil=-1.0)
 
 
 def test_billow_turn_matches_the_shader():
@@ -167,7 +173,7 @@ def test_a_cloud_moves_with_the_wind_on_the_cpu():
     from world_builder.clouds.noise import fbm
 
     volume = _noise(7)
-    wind = CloudWind(speed_mps=10.0, morph=0.0, boil=0.0)
+    wind = Winds(10.0, 90.0, 25.0, 90.0, boil=0.0, morph=0.0)
     then, now = _motion(0.0, wind), _motion(1800.0, wind)
     p = (
         FRAME.up[None] * (RADIUS + 1500.0)
@@ -198,16 +204,45 @@ def test_shadow_defaults_rows_match_the_motion():
 def test_a_bake_goes_stale_past_the_tolerances():
     from world_builder.clouds.motion import DRIFT_TOLERANCE, SPIN_TOLERANCE, stale
 
-    wind = CloudWind(speed_mps=10.0)
+    wind = Winds(10.0, 90.0, 25.0, 90.0)
     baked = _motion(0.0, wind)
     assert not stale(baked, _motion(1.0, wind))
     turn_time = SPIN_TOLERANCE * (RADIUS + 2000.0) / 10.0  # about 52 s
     assert stale(baked, _motion(turn_time * 1.05, wind))
     assert not stale(baked, _motion(turn_time * 0.9, wind))
-    morph_only = CloudWind(speed_mps=10.0, morph=1.0)
+    morph_only = Winds(10.0, 90.0, 25.0, 90.0, morph=1.0)
     drift_time = DRIFT_TOLERANCE / (10.0 * 0.1)
     assert drift_time > turn_time  # the turn decides first at the defaults
     assert stale(baked, _motion(0.0, replace(wind, boil=0.5)))  # another wind
     assert not stale(None, None)
     assert stale(None, _motion(5.0, morph_only))
     assert not stale(None, _motion(0.0, morph_only))
+
+
+def test_the_winds_are_the_weathers_own():
+    """The low wind is the weather's geostrophic wind aloft at the point, the
+    high one its upper wind at the fastest jet's speed."""
+    from world_builder.clouds.genera import upper_wind_at
+    from world_builder.clouds.motion import weather_winds
+    from world_builder.clouds.synoptic.fields import wind
+    from world_builder.clouds.synoptic.state import synoptic_state
+    from world_builder.clouds.weather import WeatherSpec
+    from world_builder.world_file import load_planet
+
+    weather = WeatherSpec(load_planet("earthlike"), seed=11)
+    state = synoptic_state(weather)
+    for lat, lon in ((42.0, 10.0), (-30.0, 120.0), (60.0, -40.0)):
+        frame = TangentFrame.at(lat, lon)
+        winds = weather_winds(CloudWind(boil=0.5, morph=2.0), weather, frame)
+        east, north = wind(frame.up[None], state.systems, state.scales, state.t, False)[
+            0
+        ]
+        assert winds.speed_mps == pytest.approx(math.hypot(east, north))
+        toward = np.radians(winds.toward_deg)
+        assert east == pytest.approx(winds.speed_mps * math.sin(toward), abs=1e-9)
+        assert north == pytest.approx(winds.speed_mps * math.cos(toward), abs=1e-9)
+        jet = max(j.speed for j in state.jets)
+        high = upper_wind_at(weather, frame.up) * jet
+        assert winds.high_speed_mps == pytest.approx(float(np.hypot(*high)))
+        assert 0.0 <= winds.high_speed_mps <= 1.5 * jet
+        assert (winds.boil, winds.morph) == (0.5, 2.0)

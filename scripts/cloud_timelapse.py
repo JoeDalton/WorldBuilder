@@ -73,8 +73,8 @@ def main() -> None:
         args.start if args.start is not None else (demo.start["lat"], demo.start["lon"])
     )
     ground = tools.ground_height(home.look.spec, lat, lon)
-    wind = home.clouds.wind
-    toward = 90.0 if wind is None else wind.toward_deg
+    winds = home.clouds.winds  # the weather's own
+    toward = 90.0 if winds is None else winds.toward_deg
     for name in args.view or list(VIEWS):
         altitude, turn, pitch = VIEWS[name]
         # Panda's heading is counter-clockwise from north; the wind's

@@ -60,6 +60,7 @@ from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.sky import sun_surface
 from world_builder.sky.corona import CoronaLook, shader_inputs
 from world_builder.sky.prominences import ProminenceInputs, ProminenceLook, instances
+from world_builder.utils import filled
 
 if TYPE_CHECKING:
     from world_builder.sky.sky import Sky
@@ -345,10 +346,10 @@ class StarImpostor:
         self.node.set_bin(SKY_BIN, SUN_DRAW_ORDER)
         # The disc's depth hides the stars behind it, and what is beyond it.
         self.node.set_depth_write(True)
-        self._disc = PTA_LVecBase4f.empty_array(1)
+        self._disc = filled(PTA_LVecBase4f, 1)
         self._disc[0] = LVecBase4f(0.0, 0.0, 1.0, 1e9)
         self._floats = {
-            name: PTA_float.empty_array(1)
+            name: filled(PTA_float, 1)
             for name in ("uSunCap", "uSunModelRadius", "uSunPixelAngle")
         }
         # The sky's too: it draws the glare (sun_surface.glsl's sunLightAlong).
@@ -356,7 +357,7 @@ class StarImpostor:
         sky.node.set_shader_input("uSunPixelAngle", self._floats["uSunPixelAngle"])
         for name in ("uSunCap", "uSunModelRadius"):
             self.node.set_shader_input(name, self._floats[name])
-        self._frame = PTA_LMatrix4f.empty_array(1)
+        self._frame = filled(PTA_LMatrix4f, 1)
         self._frame[0] = LMatrix4f.ident_mat()
         self._time = 0.0
         #: world -> the sun's own frame now (``sun_frame``; turned with it)

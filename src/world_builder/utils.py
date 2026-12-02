@@ -58,3 +58,33 @@ def sun_moved(drawn: np.ndarray | None, sun: np.ndarray) -> bool:
         return True
     cosine = float(np.clip(np.dot(drawn, sun), -1.0, 1.0))
     return cosine < math.cos(SUN_TOLERANCE)
+
+
+def filled(kind, size: int):
+    """A Panda shader-input array (``PTA_int``, ``PTA_float``,
+    ``PTA_LVecBase4f``, ``PTA_LMatrix4f``, ...) of *size* elements, each set:
+    0, zero vectors, identity matrices. Panda's ``empty_array`` does not
+    initialise its elements (they hold whatever was in memory), so an
+    element a shader reads before it is written would be garbage.
+
+    :param kind: the PTA class
+    :returns: ``kind.empty_array(size)``, filled
+    """
+    array = kind.empty_array(size)
+    if size <= 0:
+        return array
+    # Its class is PointerToArray_<element>, the element's name maybe
+    # prefixed Unaligned (PTA_LVecBase4f's: UnalignedLVecBase4f)
+    name = kind.__name__.split("_", 1)[1].removeprefix("Unaligned")
+    if name == "int":
+        value = 0
+    elif name in ("float", "double"):
+        value = 0.0
+    else:
+        import panda3d.core as core
+
+        element = getattr(core, name)
+        value = element.ident_mat() if hasattr(element, "ident_mat") else element()
+    for index in range(size):
+        array[index] = value
+    return array

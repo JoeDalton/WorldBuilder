@@ -1471,14 +1471,20 @@ cumulonimbus) stays where it is while its turrets drift through it.
 Three motions, each an offset in noise space, so none costs a texture fetch
 (`CloudWind`, world file `clouds.wind`; null: still):
 
-- **The wind** (`speed_mps`, `toward_deg`, and the high layer's
-  `high_speed_mps`, `high_toward_deg`) turns the whole noise about the
+- **The wind**, the weather's own (`motion.weather_winds`, resolved once
+  into `Winds`, `PlanetClouds.winds`): the low clouds' its geostrophic wind
+  aloft (the pressure systems' steering flow,
+  `synoptic.fields.wind(surface=False)`), the high layer's its upper wind
+  (the meandering jets, `genera.upper_wind_at`) at the fastest jet's speed,
+  both read at one point. It turns the whole noise about the
   planet's centre: the noise is read at `uCloudSpin * p`, the weather at `p`
   (`noiseCoord`, `recipePosition`, `macroCover`; the cirrus's patterns at
   `uHighSpin * q`). A rotation keeps every cloud's height anywhere on the
   sphere (a flat offset would tilt out of the horizontal, 10 degrees at
-  100 km on a 600 km planet). The winds blow as given at `at_deg`, else the
-  planet's reference point (the genera's focus with genera).
+  100 km on a 600 km planet). The winds are read at `at_deg`, else the
+  planet's reference point (the genera's focus with genera), and blow so
+  over the whole planet (one rotation each): a calm there (a high's
+  centre) is a calm everywhere.
 - **The morph** (`morph`): octave 2 drifts against octave 1, at
   `MORPH_SHARE` (0.1) of the wind, `MORPH_TURN_DEG` (60 degrees) off it. The
   shapes change instead of sliding rigidly, as in the two reference
@@ -1531,7 +1537,7 @@ reading the weather's feature discs moved, with their calibration); the
 boil's velocity varying in space (rising by the convective depth, spreading
 at the tops) needs two phases crossfaded with a histogram-preserving blend
 (the design's phase 2), one more fetch a sample in the cloud's skin; the
-winds from the weather's own (they are given); a lean of the towers
+winds varying over the planet (one rotation each, read at one point); a lean of the towers
 downwind.
 
 ## Testing

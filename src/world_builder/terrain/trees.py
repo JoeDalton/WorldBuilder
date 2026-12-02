@@ -60,6 +60,7 @@ from panda3d.core import (
 
 from world_builder.datafiles import TREES_PATH, tree_assets
 from world_builder.terrain import forest
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 IMPOSTORS_PATH = TREES_PATH / "impostors"
@@ -118,7 +119,7 @@ class Trees:
         self._root = terrain.root.attach_new_node("trees")
         self._root.hide(BitMask32.all_on())
         self._root.show(_main_cameras())
-        self._pixel_scale = PTA_float.empty_array(1)
+        self._pixel_scale = filled(PTA_float, 1)
         self.set_pixel_angle(math.radians(70.0) / 1440.0)
         self._meshes: list[NodePath | None] = []
         self._buffers: list[Texture | None] = []
@@ -201,7 +202,7 @@ class Trees:
         meta = json.loads((IMPOSTORS_PATH / "impostors.json").read_text())
         self._frames = int(meta["frames"])
         layers = {e["name"]: e for e in meta["assets"]}
-        table = PTA_LVecBase4f.empty_array(len(forest.ASSETS))
+        table = filled(PTA_LVecBase4f, len(forest.ASSETS))
         for k, name in enumerate(forest.ASSETS):
             e = layers.get(name)
             table[k] = (

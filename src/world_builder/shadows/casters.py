@@ -66,6 +66,7 @@ from panda3d.core import (
 )
 
 from world_builder.depth import CASTER_BIT
+from world_builder.utils import filled
 
 #: The map's camera's mask: its bit alone.
 CASTER_CAMERA_MASK = BitMask32.bit(CASTER_BIT)
@@ -133,11 +134,11 @@ class CasterMap:
         self._render = render
         self._to_ram = to_ram
         render.hide(CASTER_CAMERA_MASK)
-        self._matrix = PTA_LMatrix4f.empty_array(1)
+        self._matrix = filled(PTA_LMatrix4f, 1)
         self._matrix[0] = LMatrix4f.ident_mat()
-        self._on = PTA_int.empty_array(1)
-        self._bias = PTA_LVecBase4f.empty_array(1)
-        self._soft = PTA_LVecBase4f.empty_array(1)
+        self._on = filled(PTA_int, 1)
+        self._bias = filled(PTA_LVecBase4f, 1)
+        self._soft = filled(PTA_LVecBase4f, 1)
         #: The penumbra's samples a side (ShadowSettings.caster_soft_samples)
         self.soft_samples = 0
         self.texture = Texture("caster_map")

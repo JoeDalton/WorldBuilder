@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 
 import numpy as np
-from panda3d.core import LMatrix4f, LVecBase4f, NodePath, PTA_LVecBase4f, Texture, Vec3
+from panda3d.core import LMatrix4f, NodePath, PTA_LVecBase4f, Texture, Vec3
 
 from world_builder.clouds.noise import (
     DETAIL_LEVELS,
@@ -20,6 +20,7 @@ from world_builder.clouds.noise import (
     build_deck_light_texture,
 )
 from world_builder.clouds.weather import build_coverage_texture, build_shift_texture
+from world_builder.utils import filled
 
 #: motion.MOTION_ROWS (not imported: motion imports the terrain's chart)
 MOTION_ROWS = 4
@@ -77,11 +78,8 @@ def _no_cells() -> Texture:
 
 
 def _still_motion() -> PTA_LVecBase4f:
-    """``uGenusMotion`` with nothing moving (an empty array is not zeroed)."""
-    rows = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * MOTION_ROWS)
-    for k in range(len(rows)):
-        rows[k] = LVecBase4f(0.0, 0.0, 0.0, 0.0)
-    return rows
+    """``uGenusMotion`` with nothing moving."""
+    return filled(PTA_LVecBase4f, (MAX_GENERA + 1) * MOTION_ROWS)
 
 
 def cloud_shadow_defaults(node: NodePath) -> None:
@@ -90,13 +88,13 @@ def cloud_shadow_defaults(node: NodePath) -> None:
     includes it (the terrain's) runs without clouds, until
     :meth:`march.CloudMarch.bind_shadow_inputs` overrides them.
     """
-    params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
+    params = filled(PTA_LVecBase4f, (MAX_GENERA + 1) * GENUS_VEC4S)
     node.set_shader_inputs(
         cloudNoise=_no_noise(),
         cloudCells=_no_cells(),
         layerParams=params,
-        genusLevelOffset=PTA_LVecBase4f.empty_array(MAX_GENERA * DETAIL_LEVELS // 4),
-        detailOctaves=PTA_LVecBase4f.empty_array(DETAIL_LEVELS // 4),
+        genusLevelOffset=filled(PTA_LVecBase4f, MAX_GENERA * DETAIL_LEVELS // 4),
+        detailOctaves=filled(PTA_LVecBase4f, DETAIL_LEVELS // 4),
         weatherMap=_no_weather(),
         deckLight=_no_deck_light(),
         deckLightCosMin=0.0,
@@ -109,18 +107,18 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         uCloudShadowLayer=-1,
         cloudShadowNear=_no_cloud_map(),
         cloudShadowFar=_no_cloud_map(),
-        cloudNearChart=PTA_LVecBase4f.empty_array(4),
-        cloudFarChart=PTA_LVecBase4f.empty_array(4),
+        cloudNearChart=filled(PTA_LVecBase4f, 4),
+        cloudFarChart=filled(PTA_LVecBase4f, 4),
         cloudShadowMapOn=0,
         uCloudGenera=0,
-        uSkyBands=PTA_LVecBase4f.empty_array(4),
+        uSkyBands=filled(PTA_LVecBase4f, 4),
         uSkyBandCount=0,
         genusCoverA=_no_coverage(),
         genusCoverB=_no_coverage(),
         genusShift=_no_shift(),
         genusDeckLight=_no_deck_light_array(),
         cloudLight=_no_cloud_map(),
-        cloudLightChart=PTA_LVecBase4f.empty_array(4),
+        cloudLightChart=filled(PTA_LVecBase4f, 4),
         cloudLightOn=0,
     )
 

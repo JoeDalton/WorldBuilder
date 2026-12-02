@@ -99,7 +99,7 @@ from world_builder.clouds.noise import (
     shadow_calibration,
 )
 from world_builder.terrain.chart import TangentFrame, latlon
-from world_builder.utils import sun_moved
+from world_builder.utils import filled, sun_moved
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: ``uGenusMotion``'s rows (cloud_field.glsl)
@@ -413,7 +413,7 @@ class _Atlas:
         self.buffer.set_clear_color_active(False)  # slices kept between frames
         self.buffer.set_active(False)
         self.region = self.buffer.make_display_region()
-        self.chart = PTA_LVecBase4f.empty_array(4)
+        self.chart = filled(PTA_LVecBase4f, 4)
         #: (centre's up, sun, steps, layer, reach, base) baked; None: not whole
         self.baked: tuple | None = None
         #: The clouds' motion it was baked at (None: none) and its chart as
@@ -475,15 +475,13 @@ class _Volume:
         card.set_depth_test(False)
         card.set_depth_write(False)
         card.set_shader(_bake_shader())
-        self._sun = PTA_LVecBase3f.empty_array(1)
-        self._steps = PTA_int.empty_array(1)
-        self._chart = PTA_LVecBase4f.empty_array(4)
+        self._sun = filled(PTA_LVecBase3f, 1)
+        self._steps = filled(PTA_int, 1)
+        self._chart = filled(PTA_LVecBase4f, 4)
         # The clouds' motion the bake started with, kept the same way
-        self._spin = PTA_LMatrix4f.empty_array(1)
+        self._spin = filled(PTA_LMatrix4f, 1)
         self._spin[0] = LMatrix4f.ident_mat()
-        self._motion_rows = PTA_LVecBase4f.empty_array(MOTION_SLOTS)
-        for k in range(MOTION_SLOTS):  # (not zeroed when made)
-            self._motion_rows[k] = LVecBase4f(0.0, 0.0, 0.0, 0.0)
+        self._motion_rows = filled(PTA_LVecBase4f, MOTION_SLOTS)
         card.set_shader_inputs(
             sunDir=self._sun,
             uLightSteps=self._steps,
@@ -649,7 +647,7 @@ class CloudLightVolumes:
         self._output = output
         self._clouds = clouds
         self._to_ram = to_ram
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._nodes: list[NodePath] = []
         self._caster_bound: Any = None
         self.volume: _Volume | None = None

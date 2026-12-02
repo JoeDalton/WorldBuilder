@@ -199,6 +199,7 @@ from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils import filled
 
 if TYPE_CHECKING:
     from world_builder.terrain.workers import ChunkExecutor
@@ -1485,11 +1486,11 @@ class _ResolveInputs:
     (:meth:`_MarchLayer.update`)."""
 
     def __init__(self) -> None:
-        self.clip_to_rel = PTA_LMatrix4f.empty_array(1)
-        self.previous = PTA_LMatrix4f.empty_array(1)
-        self.offset = PTA_LVecBase2i.empty_array(1)
-        self.valid = PTA_int.empty_array(1)
-        self.still = PTA_float.empty_array(1)
+        self.clip_to_rel = filled(PTA_LMatrix4f, 1)
+        self.previous = filled(PTA_LMatrix4f, 1)
+        self.offset = filled(PTA_LVecBase2i, 1)
+        self.valid = filled(PTA_int, 1)
+        self.still = filled(PTA_float, 1)
 
 
 #: OpenGL's [-1, 1] clip z to clip control's 0-1 (row vectors, as Panda's):
@@ -1581,17 +1582,17 @@ class _MarchLayer:
         self._still_frames = MOVING_HOLD
         # The block's inputs, written in place as it changes (no new render
         # state a frame): uBlock (march, resolves), uSmooth.
-        self._block_input = PTA_LVecBase2i.empty_array(1)
-        self._resolve_block = PTA_LVecBase2i.empty_array(1)
-        self._smooth = PTA_float.empty_array(1)
-        self._moving_weight = PTA_float.empty_array(1)
+        self._block_input = filled(PTA_LVecBase2i, 1)
+        self._resolve_block = filled(PTA_LVecBase2i, 1)
+        self._smooth = filled(PTA_float, 1)
+        self._moving_weight = filled(PTA_float, 1)
         # The view's depth, last frame's (ReversedDepthCamera.depth_texture):
         # no pass of its own drawing the scene again (Task 7).
         self.scene_depth = scene_depth
         self.camera = camera  # the view's camera
         #: 1: the composite's depth no farther than the scene's (A/B: 0, the
         #: resolved distance's alone; cloud_composite.frag)
-        self.scene_cut = PTA_int.empty_array(1)
+        self.scene_cut = filled(PTA_int, 1)
         self.scene_cut[0] = 1
         #: The clouds' shadow on the scene (None: its readers shade it per pixel)
         self.ground = (
@@ -1638,7 +1639,7 @@ class _MarchLayer:
             uBlueNoise=_blue_noise_texture(),
         )
         # The jitter's index: this layer's visits (visit_of).
-        self.visit = PTA_int.empty_array(1)
+        self.visit = filled(PTA_int, 1)
         self.card.set_shader_input("uFrame", self.visit)
 
         # The result, gathered over the frames.
@@ -1681,9 +1682,9 @@ class _MarchLayer:
         # new values given as inputs would make each card a new render state
         # every frame. Until the first update they hold neutral values.
         identity = LMatrix4f.ident_mat()
-        self._clip_to_render = PTA_LMatrix4f.empty_array(1)
+        self._clip_to_render = filled(PTA_LMatrix4f, 1)
         self._clip_to_render[0] = identity
-        self._march_offset = PTA_LVecBase2i.empty_array(1)
+        self._march_offset = filled(PTA_LVecBase2i, 1)
         self.card.set_shader_inputs(
             uClipToRender=self._clip_to_render,
             uOffset=self._march_offset,
@@ -2216,12 +2217,12 @@ class CloudMarch:
         self._settings = settings
         #: The shadow's layer (uCloudShadowLayer: genus 0's far level; genus
         #: g's is g * DETAIL_LEVELS past it), -1 until ready
-        self._shadow_layer = PTA_int.empty_array(1)
+        self._shadow_layer = filled(PTA_int, 1)
         self._shadow_layer[0] = -1
         #: The sky bands (uSkyBands): (base, top, genus mask, 0)
         slabs = [tuple(f.field.slab) for f in self._genera]
         self.sky_bands = sky_bands(slabs)
-        self._sky_bands = PTA_LVecBase4f.empty_array(MAX_SKY_BANDS)
+        self._sky_bands = filled(PTA_LVecBase4f, MAX_SKY_BANDS)
         for k, ((base, thickness), mask) in enumerate(
             zip(self.sky_bands, band_masks(slabs, self.sky_bands))
         ):
@@ -2232,12 +2233,10 @@ class CloudMarch:
         self._genus_casters = [_GenusCaster(self, i) for i in range(len(self._genera))]
         self._union = _UnionCaster(self)
         self._textures: dict[str, Any] = {}
-        self._layer_far = PTA_float.empty_array(DETAIL_LEVELS)
-        self._layer_params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
-        self._level_offsets = PTA_LVecBase4f.empty_array(
-            MAX_GENERA * DETAIL_LEVELS // 4
-        )
-        self._level_octaves = PTA_LVecBase4f.empty_array(DETAIL_LEVELS // 4)
+        self._layer_far = filled(PTA_float, DETAIL_LEVELS)
+        self._layer_params = filled(PTA_LVecBase4f, (MAX_GENERA + 1) * GENUS_VEC4S)
+        self._level_offsets = filled(PTA_LVecBase4f, MAX_GENERA * DETAIL_LEVELS // 4)
+        self._level_octaves = filled(PTA_LVecBase4f, DETAIL_LEVELS // 4)
         params, self._deck_jobs = self._configure(settings)
         self._write_params(params)
 
@@ -2261,38 +2260,36 @@ class CloudMarch:
             )
         )
 
-        self._camera_planet = PTA_LVecBase3f.empty_array(1)
-        self._camera_render = PTA_LVecBase3f.empty_array(1)
-        self._planet_render = PTA_LVecBase3f.empty_array(1)
-        self._sun = PTA_LVecBase3f.empty_array(1)
+        self._camera_planet = filled(PTA_LVecBase3f, 1)
+        self._camera_render = filled(PTA_LVecBase3f, 1)
+        self._planet_render = filled(PTA_LVecBase3f, 1)
+        self._sun = filled(PTA_LVecBase3f, 1)
         self._sun[0] = LVecBase3f(0.0, 0.0, 1.0)
-        self._steps = PTA_int.empty_array(1)
+        self._steps = filled(PTA_int, 1)
         # (least distance, growth) between two takes of the light along a ray
         # (CloudSettings.light_refresh_*; cloud_march.glsl's uLightRefresh)
-        self._light_refresh = PTA_LVecBase2f.empty_array(1)
+        self._light_refresh = filled(PTA_LVecBase2f, 1)
         # uSplit: where the march's near step budget ends (cloud_march.glsl's
         # two budgets, kept from the split cameras' two ranges): 0, one range.
-        self._split = PTA_float.empty_array(1)
-        self._frame = PTA_int.empty_array(1)
+        self._split = filled(PTA_float, 1)
+        self._frame = filled(PTA_int, 1)
         #: The genera drawn, a bit each, the high genera's past the low
         #: genera's (set_genus_visible, HIGH_MASK_SHIFT)
-        self._genus_mask = PTA_int.empty_array(1)
+        self._genus_mask = filled(PTA_int, 1)
         self._genus_mask[0] = ALL_GENERA_MASK
-        self._layer_count = PTA_int.empty_array(1)
+        self._layer_count = filled(PTA_int, 1)
         self._layer_count[0] = self._layers_used
         # The clouds' motion (set_motion; cloud_field.glsl's uCloudSpin,
         # uGenusMotion; cloud_march.glsl's uHighSpin): still until set.
         self._cloud_type = cloud_type
         # (mat3 uniforms: Panda takes a 4 x 4's upper-left 3 x 3)
-        self._spin = PTA_LMatrix4f.empty_array(1)
+        self._spin = filled(PTA_LMatrix4f, 1)
         self._spin[0] = LMatrix4f.ident_mat()
-        self._high_spin = PTA_LMatrix4f.empty_array(1)
+        self._high_spin = filled(PTA_LMatrix4f, 1)
         self._high_spin[0] = LMatrix4f.ident_mat()
-        self._genus_motion = PTA_LVecBase4f.empty_array(
-            (MAX_GENERA + 1) * cloud_motion.MOTION_ROWS
+        self._genus_motion = filled(
+            PTA_LVecBase4f, (MAX_GENERA + 1) * cloud_motion.MOTION_ROWS
         )
-        for k in range(len(self._genus_motion)):  # (not zeroed when made)
-            self._genus_motion[k] = LVecBase4f(0.0, 0.0, 0.0, 0.0)
         #: The motion now (:meth:`set_motion`), and the one before it
         self.motion: cloud_motion.CloudMotion | None = None
         self._last_motion: cloud_motion.CloudMotion | None = None
@@ -2356,7 +2353,7 @@ class CloudMarch:
         # The clouds' shadow on the scene (bind_ground_shadow): its texture
         # kept across the passes' rebuilds, on while a pass draws it.
         self._ground_texture = _target("cloud_ground_shadow")
-        self._ground_on = PTA_int.empty_array(1)
+        self._ground_on = filled(PTA_int, 1)
         self._ground_binders: list[Any] = []
         self._app: Any = None
         self._depth: ReversedDepthCamera | None = None

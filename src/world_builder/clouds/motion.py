@@ -34,6 +34,7 @@ from __future__ import annotations
 import functools
 import math
 from dataclasses import dataclass, replace
+from typing import Any
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -82,46 +83,85 @@ MOTION_ROWS = 4
 
 @dataclass(frozen=True)
 class CloudWind:
-    """The winds the clouds move with, and how much they morph and boil.
+    """How the clouds move with the game time: their winds are the weather's
+    own (:func:`weather_winds`), this says how much they morph and boil and
+    where the winds are read.
+
+    :ivar boil: a factor on every genus's boiling rate (:data:`BOIL_MPS`;
+        0: none)
+    :ivar morph: a factor on octave 2's drift (:data:`MORPH_SHARE`; 0: none)
+    :ivar at_deg: (lat, lon) where the weather's winds are read (they blow
+        so over the whole planet); None = the planet's reference point (the
+        genera's focus with genera)
+    """
+
+    boil: float = 1.0
+    morph: float = 1.0
+    at_deg: tuple[float, float] | None = None
+
+    def __post_init__(self) -> None:
+        for name in ("boil", "morph"):
+            if getattr(self, name) < 0.0:
+                raise ValueError(f"CloudWind.{name} is >= 0")
+
+
+@dataclass(frozen=True)
+class Winds:
+    """The winds the clouds move with (:func:`weather_winds`: the weather's
+    at a point), and how much they morph and boil.
 
     :ivar speed_mps: the low clouds' wind, metres a second
     :ivar toward_deg: the compass direction it blows toward, degrees
         clockwise from north (90: toward the east)
     :ivar high_speed_mps: the high layer's (the cirrus's)
     :ivar high_toward_deg: its direction
-    :ivar boil: a factor on every genus's boiling rate (:data:`BOIL_MPS`;
-        0: none)
-    :ivar morph: a factor on octave 2's drift (:data:`MORPH_SHARE`; 0: none)
-    :ivar at_deg: (lat, lon) where the winds blow as given; None = the
-        planet's reference point
+    :ivar boil: :attr:`CloudWind.boil`
+    :ivar morph: :attr:`CloudWind.morph`
     """
 
-    speed_mps: float = 8.0
-    toward_deg: float = 90.0
-    high_speed_mps: float = 25.0
-    high_toward_deg: float = 90.0
+    speed_mps: float
+    toward_deg: float
+    high_speed_mps: float
+    high_toward_deg: float
     boil: float = 1.0
     morph: float = 1.0
-    at_deg: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
         for name in ("speed_mps", "high_speed_mps", "boil", "morph"):
             if getattr(self, name) < 0.0:
-                raise ValueError(f"CloudWind.{name} is >= 0")
-
-    @property
-    def still(self) -> bool:
-        """Nothing moves."""
-        return (
-            self.speed_mps == 0.0
-            and self.high_speed_mps == 0.0
-            and (self.boil == 0.0 or not any(BOIL_MPS.values()))
-            and self.morph == 0.0
-        )
+                raise ValueError(f"Winds.{name} is >= 0")
 
 
 #: No wind, no morph, no boiling.
-STILL = CloudWind(0.0, 90.0, 0.0, 90.0, 0.0, 0.0)
+STILL = Winds(0.0, 90.0, 0.0, 90.0, 0.0, 0.0)
+
+
+def _toward(east: float, north: float) -> tuple[float, float]:
+    """:returns: (speed, compass direction toward) of an (east, north) wind"""
+    return math.hypot(east, north), math.degrees(math.atan2(east, north)) % 360.0
+
+
+def weather_winds(wind: CloudWind, weather: Any, frame: TangentFrame) -> Winds:
+    """The weather's own winds at *frame*'s point, at its time: the low
+    clouds' its geostrophic wind aloft (:func:`synoptic.fields.wind`, the
+    pressure systems' steering flow), the high layer's its upper wind (the
+    meandering jets, :func:`genera.upper_wind_at`) at the fastest jet's
+    speed.
+
+    :param weather: the :class:`weather.WeatherSpec`
+    """
+    from world_builder.clouds.genera import upper_wind_at
+    from world_builder.clouds.synoptic.fields import wind as synoptic_wind
+    from world_builder.clouds.synoptic.state import synoptic_state
+
+    state = synoptic_state(weather)
+    up = np.asarray(frame.up, dtype=np.float64)
+    low = synoptic_wind(up[None], state.systems, state.scales, state.t, surface=False)
+    speed, toward = _toward(float(low[0, 0]), float(low[0, 1]))
+    jet = max((j.speed for j in state.jets), default=0.0)
+    high = upper_wind_at(weather, up) * jet
+    high_speed, high_toward = _toward(float(high[0]), float(high[1]))
+    return Winds(speed, toward, high_speed, high_toward, wind.boil, wind.morph)
 
 
 def rotation(axis: ArrayLike, angle: float) -> np.ndarray:
@@ -173,7 +213,7 @@ class CloudMotion:
     """
 
     time_s: float
-    wind: CloudWind
+    wind: Winds
     frame: TangentFrame
     spin: np.ndarray
     high_spin: np.ndarray
@@ -228,7 +268,7 @@ def _velocities(
     field: DensityField,
     key: str | None,
     detail_scale: float,
-    wind: CloudWind,
+    wind: Winds,
     up: tuple,
     east: tuple,
     north: tuple,
@@ -287,7 +327,7 @@ def turn_chart_rows(rows: ArrayLike, baked: np.ndarray, now: np.ndarray) -> np.n
 
 
 def motion_at(
-    wind: CloudWind, time_s: float, frame: TangentFrame, radius: float
+    wind: Winds, time_s: float, frame: TangentFrame, radius: float
 ) -> CloudMotion:
     """The clouds' motion at *time_s*: a pure function of it.
 

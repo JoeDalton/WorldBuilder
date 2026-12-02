@@ -367,7 +367,7 @@ def test_a_moving_bake_is_the_cpus_and_its_chart_follows_the_clouds(window):
     past the tolerances (motion.stale)."""
     from world_builder.clouds.cloud import CloudSettings
     from world_builder.clouds.march import CloudMarch
-    from world_builder.clouds.motion import CloudWind, motion_at, turn_chart_rows
+    from world_builder.clouds.motion import Winds, motion_at, turn_chart_rows
     from world_builder.terrain.workers import ChunkExecutor
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
@@ -384,7 +384,7 @@ def test_a_moving_bake_is_the_cpus_and_its_chart_follows_the_clouds(window):
         window.win, clouds, tile=tile, per_frame=8, steps=steps, to_ram=True
     )
     caster = clouds.shadow_caster()
-    wind = CloudWind(speed_mps=10.0, toward_deg=90.0)
+    wind = Winds(10.0, 90.0, 25.0, 90.0)
     try:
         clouds.update(TangentFrame.at(20.0, 40.0).up * (R + 1000.0))
         places = [(lat, lon) for lat in range(-60, 61, 20) for lon in range(0, 360, 30)]

@@ -53,7 +53,7 @@ from panda3d.core import (
 
 from world_builder.clouds.motion import stale, turn_chart_rows
 from world_builder.terrain.chart import TangentFrame, latlon
-from world_builder.utils import sun_moved
+from world_builder.utils import filled, sun_moved
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The near map's and the far map's texel spacing, metres.
@@ -108,8 +108,8 @@ class _Map:
         card.set_shader(_bake_shader())
         self.card, self._bind = card, bind
         bind(card)  # the field's inputs: its volume's bind_shadow_inputs
-        self.chart = PTA_LVecBase4f.empty_array(4)  # the receivers' too
-        self.steps = PTA_int.empty_array(1)
+        self.chart = filled(PTA_LVecBase4f, 4)  # the receivers' too
+        self.steps = filled(PTA_int, 1)
         card.set_shader_inputs(uMapChart=self.chart, uMapSteps=self.steps)
         self.drawn: tuple | None = None  # (centre, sun, steps, layer) drawn
         #: The clouds' motion it was drawn at and its chart then: the
@@ -215,7 +215,7 @@ class CloudShadowMaps:
         self._output = output
         self._clouds = clouds
         self._to_ram = to_ram
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._nodes: list[NodePath] = []
         #: The caster the maps were baked from (a new one: rebind)
         self._caster_bound: Any = None

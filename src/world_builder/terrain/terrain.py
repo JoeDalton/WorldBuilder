@@ -97,6 +97,7 @@ from world_builder.terrain.strata import strata_lut
 from world_builder.terrain.trees import Trees
 from world_builder.terrain.vegetation import Vegetation, VegetationSettings
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 
@@ -895,10 +896,10 @@ class Terrain:
         root.set_shader_input("uAlbedoH", albedo)
         root.set_shader_input("uNormRA", normal)
         root.set_shader_input("uNoise", make_noise_texture())
-        tile = PTA_float.empty_array(len(m.tile_m))
-        mean = PTA_LVecBase3f.empty_array(len(m.tile_m))
-        mean_ra = PTA_LVecBase2f.empty_array(len(m.tile_m))
-        flat = PTA_LVecBase3f.empty_array(len(m.tile_m))
+        tile = filled(PTA_float, len(m.tile_m))
+        mean = filled(PTA_LVecBase3f, len(m.tile_m))
+        mean_ra = filled(PTA_LVecBase2f, len(m.tile_m))
+        flat = filled(PTA_LVecBase3f, len(m.tile_m))
         for i in range(len(m.tile_m)):
             tile[i] = float(m.tile_m[i])
             mean[i] = LVecBase3f(*m.mean_albedo[i])
@@ -927,7 +928,7 @@ class Terrain:
             ("uSunColour", (1.0, 1.0, 1.0)),
             ("uAmbient", (0.0, 0.0, 0.0)),
         ):
-            array = PTA_LVecBase3f.empty_array(1)
+            array = filled(PTA_LVecBase3f, 1)
             array[0] = LVecBase3f(*value)
             self._frame_inputs[name] = array
             root.set_shader_input(name, array)

@@ -75,6 +75,7 @@ from world_builder.terrain.materials import (
     make_texture_array,
 )
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Texels per row of the instance and index textures (asteroid.vert).
@@ -594,7 +595,7 @@ class AsteroidField:
                 node.set_bounds(OmniBoundingVolume())
                 node.set_final(True)
                 path = self.root.attach_new_node(node)
-                offset = PTA_int.empty_array(1)
+                offset = filled(PTA_int, 1)
                 path.set_shader_input("uOffset", offset)
                 path.stash()
                 self._draws.append((path, offset, 0))
@@ -766,9 +767,9 @@ class AsteroidField:
         )
         root.set_shader_input("uAlbedoH", self.rock_textures[0])
         root.set_shader_input("uNormRA", self.rock_textures[1])
-        tile = PTA_float.empty_array(6)
-        mean = PTA_LVecBase3f.empty_array(6)
-        mean_ra = PTA_LVecBase2f.empty_array(6)
+        tile = filled(PTA_float, 6)
+        mean = filled(PTA_LVecBase3f, 6)
+        mean_ra = filled(PTA_LVecBase2f, 6)
         for i in range(6):
             tile[i] = float(m.tile_m[min(i, 1)])
             mean[i] = LVecBase3f(*m.mean_albedo[min(i, 1)])
@@ -789,7 +790,7 @@ class AsteroidField:
         bind_atmosphere_defaults(root)
         bind_sky_view_defaults(root)
         root.set_shader_input("uRockUvPeriod", ROCK_UV_PERIOD)
-        cells = PTA_float.empty_array(MAX_CLASSES)
+        cells = filled(PTA_float, MAX_CLASSES)
         for k, c in enumerate(self.scatter.classes):
             cells[k] = c.cell
         root.set_shader_input("uCellSize", cells)
@@ -804,11 +805,11 @@ class AsteroidField:
             ("uSunColour", 1),
             ("uAmbient", 1),
         ):
-            array = PTA_LVecBase3f.empty_array(size)
+            array = filled(PTA_LVecBase3f, size)
             self._frame[name] = array
             root.set_shader_input(name, array)
         for name in ("uTime", "uPixelsPerRadian", "uMinPixels", "uFieldSunGain"):
-            array = PTA_float.empty_array(1)
+            array = filled(PTA_float, 1)
             self._frame[name] = array
             root.set_shader_input(name, array)
         self.set_sun(sun_direction, sun_colour, ambient)

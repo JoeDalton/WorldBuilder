@@ -151,6 +151,19 @@ then the default) is measured, not built. What is left:
 
 ### Steadiness
 
+- **Salvage the TXAA of the `cloud_2` reference shader (its Buffer D)**
+  (user's request, 2026-12-02, while planning the clouds' motion:
+  [design](docs/superpowers/specs/2026-12-02-cloud-motion-design.md)). It is a
+  full-resolution pass after the clouds are drawn: the 3 x 3 neighbourhood's
+  mean and spread (Salvi's variance clipping, as written up by Wyman), the
+  history clamped to mean +- 0.75 sigma, then 95 % history, 5 % current. Our
+  resolve (`cloud_resolve.frag`) already clamps its history the same way, but
+  wider (1.25 sigma over a 4 x 4 bump) and on the reconstruction of the 1-in-N
+  samples. So what is worth taking is a *second*, full-resolution
+  temporal pass after the resolve, which would hide the block's noise and the
+  ghosting of moving clouds, and whose cost (one full-screen pass, 9 reads)
+  must be measured against the budget. To be tried once the clouds move.
+
 - **Horizontal lines across the deck seen edge-on from just above it**
   (reported 2026-11-27 in `demo_world.py` at rest; there with the split
   cameras already, `a9297a6`, as with the reversed camera and with Task 7's

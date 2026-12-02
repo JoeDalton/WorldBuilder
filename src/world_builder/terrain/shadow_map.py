@@ -58,7 +58,7 @@ from world_builder.sky.starfield import (
     texel_directions,
 )
 from world_builder.terrain.chart import AzimuthalEquidistantChart, latlon
-from world_builder.utils import sun_moved
+from world_builder.utils import filled, sun_moved
 
 #: The bake's step toward the sun, in texels at a face's centre (2 / n
 #: radians each, the widest): its nearest occluder (a texel's own ground
@@ -626,7 +626,7 @@ class ShadowMap:
         self._texture = Texture("terrain_shadow")
         self._texture.setup_cube_map(1, Texture.T_half_float, Texture.F_rg16)
         self._texture.set_ram_image(bytes(6 * 4))
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._on[0] = 0
         self.cube: np.ndarray | None = None  # (6, n, n, 2) metres, as baked
         self._heights_jobs: list = []
@@ -946,8 +946,8 @@ class LocalShadowMap:
         self._texture = Texture("local_terrain_shadow")
         self._texture.setup_2d_texture(1, 1, Texture.T_float, Texture.F_rg32)
         self._texture.set_ram_image(bytes(8))
-        self._on = PTA_int.empty_array(1)
-        self._chart_inputs = PTA_LVecBase4f.empty_array(4)
+        self._on = filled(PTA_int, 1)
+        self._chart_inputs = filled(PTA_LVecBase4f, 4)
         self.size = 0
         self.spacing = 50.0
         self.drawn: tuple | None = None  # (chart, (n, n, 2) map) as shown

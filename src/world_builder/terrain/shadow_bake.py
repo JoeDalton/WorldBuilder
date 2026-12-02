@@ -52,6 +52,7 @@ from world_builder.terrain.shadow_map import (
     TOPS_REACH_TEXELS,
     march_limits,
 )
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The most texels a bake draws a frame: the global map's (~0.4 ms a frame
@@ -343,7 +344,7 @@ class LocalBake(_Bake):
         self._regions = [region]
         self._frames = []
         self._next = 0
-        self._chart = PTA_LVecBase4f.empty_array(3)
+        self._chart = filled(PTA_LVecBase4f, 3)
         self.root.set_shader_input("uChart", self._chart)
         self.buffer.set_active(False)
 

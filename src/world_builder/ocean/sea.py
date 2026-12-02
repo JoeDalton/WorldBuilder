@@ -74,7 +74,7 @@ from world_builder.ocean.ocean import (
 )
 from world_builder.ocean.swell import Swell
 from world_builder.terrain.chart import AzimuthalEquidistantChart, TangentFrame, latlon
-from world_builder.utils import compute_next_power_of_2
+from world_builder.utils import compute_next_power_of_2, filled
 
 if TYPE_CHECKING:
     from world_builder.terrain.terrain import Terrain
@@ -191,19 +191,19 @@ class Sea:
         # Rewritten every frame: arrays bound once and written in place, so
         # the terrain root's render state is not rebuilt each frame.
         self._frame_inputs = {
-            "iTime": PTA_float.empty_array(1),
-            "uSeaNear": PTA_float.empty_array(1),
-            "uSeaPixelAngle": PTA_float.empty_array(1),
-            "uSeaChart": PTA_LVecBase2f.empty_array(1),
-            "uSeaReflMVP": PTA_LMatrix4f.empty_array(1),
-            "uWavePhase": PTA_float.empty_array(_MAX_WAVE_ITER),
-            "iWaterLight": PTA_LVecBase3f.empty_array(1),
-            "iWaterSun": PTA_LVecBase3f.empty_array(1),
-            "uSwellRotA": PTA_LMatrix4f.empty_array(1),  # mat3s, as Panda takes them
-            "uSwellRotB": PTA_LMatrix4f.empty_array(1),
+            "iTime": filled(PTA_float, 1),
+            "uSeaNear": filled(PTA_float, 1),
+            "uSeaPixelAngle": filled(PTA_float, 1),
+            "uSeaChart": filled(PTA_LVecBase2f, 1),
+            "uSeaReflMVP": filled(PTA_LMatrix4f, 1),
+            "uWavePhase": filled(PTA_float, _MAX_WAVE_ITER),
+            "iWaterLight": filled(PTA_LVecBase3f, 1),
+            "iWaterSun": filled(PTA_LVecBase3f, 1),
+            "uSwellRotA": filled(PTA_LMatrix4f, 1),  # mat3s, as Panda takes them
+            "uSwellRotB": filled(PTA_LMatrix4f, 1),
         }
         for axis in ("uSeaOrigin", "uSeaEast", "uSeaNorth", "uSeaUp", "uSeaCamForward"):
-            self._frame_inputs[axis] = PTA_LVecBase3f.empty_array(1)
+            self._frame_inputs[axis] = filled(PTA_LVecBase3f, 1)
         frame = self._frame_inputs
         frame["iWaterLight"][0] = LVecBase3f(1.0, 1.0, 1.0)
         frame["iWaterSun"][0] = LVecBase3f(0.0, 0.0, 0.0)
