@@ -127,25 +127,12 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
   layer, the glow along the horizon and above it, to 3 % of the integral
   along the ray. `chromosphere: 0` turns it off (`demo_world.py`: H, live);
   `chromosphere_color` its glow (linear);
-- the **prominences** (a march through the 1 to 1.3 radii shell beyond the
-  limb), their glow `prominence_color` (linear; shown at its hue, which the
-  display raises to 1 / 2.2: the shipped `[1.0, 0.15, 0.04]` shows
-  red-orange; it was a hard-coded pink). Their fbm of direction is baked in
-  a 256^2 cube map (`sun_surface.prominence_noise`, 0.3 s per seed: one
-  fetch a step for sixteen hashes, within 0.02 of the fbm). A ray's steps
-  follow the angle it sweeps round the sun inside the shell (one each 0.008
-  radians, from `prominence_steps` to 8 times them): a ray climbing from a
-  camera near the surface sweeps tens of degrees, where 12 steps drew each
-  flame as a stack of blobs.
+- the **prominences** (below);
 
-  Seen from near the surface, the chromosphere and the prominences were
-  cut flat a few degrees over the horizon: a ray climbing from there has
-  its closest approach behind the camera, under a radius from the centre,
-  and both drew nothing for such a ray (the corona had the same fault,
-  fixed before). They now stop only at the disc ahead. Cost at 2560 x 1440,
-  636 km over the surface looking along it: 5.5 ms a frame (6.2 with the
-  old 12 hashed steps; 13.4 with the finer steps hashed); from 3 and 10
-  radii, the sky pass 1.57 and 1.06 ms (1.73 and 1.11);
+  Seen from near the surface, the chromosphere and the corona were cut flat
+  a few degrees over the horizon: a ray climbing from there has its closest
+  approach behind the camera, under a radius from the centre, and they drew
+  nothing for such a ray. They now stop only at the disc ahead;
 - the **corona**, the star's envelope (below).
 
 They stop at what is in front of the sky (a bloom over foreground edges needs
@@ -156,6 +143,55 @@ glare, spot cover, faculae, rotation, the chromosphere and prominences);
 `StarLook.corona` the corona's (`CoronaLook`); `SunSettings` what they cost
 (`glare`, `detail`, `prominence_steps`, `corona_steps`;
 [Quality settings](quality.md)).
+
+## The prominences: magnetic loops
+
+The star's prominences (`StarLook.prominences`, a
+`world_builder.sky.prominences.ProminenceLook`; world file
+`star.prominences`, null for none; `sky/shaders/prominences.glsl`) are 3D
+volumes of fine glowing threads, good from afar and from inside:
+
+- **Shapes** (`arch`, `arcade`, `hedgerow`: their shares): an arch is a tube
+  along a circular arc between two feet on the surface (its top `height`
+  over it, its feet `span` heights apart: from 2, a half circle), leaning up
+  to 20 degrees; an arcade, `arcade_loops` of them side by side; a hedgerow,
+  a sheet of near-vertical threads under a wider arc. `thickness`: a tube's
+  radius against its height.
+- **Threads**: one read of the magma's tiling noise volume (`uPromVolume`,
+  1/f^3) a sample, `threads` across a tube and 12 times longer than wide,
+  through a step (sparse bright strands; `thread_contrast`), twisted along
+  an eruption. Brighter toward the feet (`foot_glow`).
+- **Life** (`instances(look, time)`, a pure function of the time: no state,
+  the CPU's and the shader's the same): `count` slots (at most 12), each one
+  prominence at a time, which fades in, grows to its height (the first 30 %
+  of its life), lives and fades out over its `lifetime_s`, then is replaced
+  elsewhere: no pop. Their feet in the sunspot latitudes (5 to 35 degrees),
+  their line up to 30 degrees off east-west, in the star's own frame (they
+  turn with it). `erupt`: the share of arches that, from half their life,
+  lift (`eruption_speed`), swell, twist and fade. Gas streams down the
+  threads toward the feet (`flow_speed`: coronal rain).
+- **The march** (`prominencesAlong`): each live prominence only inside its
+  bounding sphere (most rays meet none), front to back, from the camera if
+  it is inside one; samples on a grid of distances from the camera (the
+  same for every ray: a sample count changing between pixels moved every
+  sample and the threads with them, an edge across a loop), half a tube
+  apart at `prominence_steps` 12, doubled as often as it takes to stay
+  under 8 times the steps. A tube narrower than its pixels is widened to
+  them and thinned as much (its column kept), its threads faded to their
+  mean: no shimmer far away. Stopped at the surface where the ray meets it.
+- **Shown** as the disc's relief is: their light (`gain` times `color`,
+  per channel through the tonemap: dense and bright, yellow to white; thin,
+  deep red) over what is behind, dimmed through them (`opacity`): over the
+  disc too (`sun.frag`), and the sky (`sky.frag`) the same way, so no seam
+  at the cap's edge. Over the stars: they are drawn after.
+- **Cost** at 2560 x 1440: from 3 radii the sky pass 1.61 ms (1.57 before);
+  a loop filling the screen (`prominence_under`) 5.6 ms a frame. The CPU
+  makes the instances 4 times a second (0.8 ms) and only moves their flow
+  in between (`ProminenceInputs.update`).
+- **To look at them**: `terrain_shots.py` poses `prominence` (1.6 radii out,
+  the biggest live one just over the limb, seen across its arc) and
+  `prominence_under` (under its arch, looking up); `demo_world.py`'s P turns
+  them off and on.
 
 ## The corona: the star's envelope
 

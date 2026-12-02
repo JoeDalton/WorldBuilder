@@ -93,7 +93,9 @@ The star (SunView, skipped without one): sun_far (400 km
 over the point under it, looking up at it), sun_10r, sun_3r, sun_1_2r (that
 many of its radii from its centre, on a line 20 degrees off the one to the
 home planet, looking at it), eclipse_corona (in the moon's shadow in space,
-where it looks 5 % wider than the sun, looking at it: the corona round it).
+where it looks 5 % wider than the sun, looking at it: the corona round it),
+prominence (1.6 radii out, the biggest live prominence on the limb seen across
+its arc), prominence_under (under that one's arch, looking up at its top).
 
 Every other pose has the sun at azimuth 210, elevation 35, as seen there.
 """
@@ -151,6 +153,9 @@ class SunView:
 
     radii: float | None = None
     eclipse: bool = False
+    #: at its biggest live prominence instead (tools.prominence_view_pose):
+    #: from *radii*, or (None) under its arch
+    prominence: bool = False
 
 
 #: Sun per pose: (azimuth, elevation) as seen there, an :class:`AimedSun`,
@@ -179,6 +184,8 @@ SUNS = {
     "sun_3r": SunView(3.0),
     "sun_1_2r": SunView(1.2),
     "eclipse_corona": SunView(eclipse=True),
+    "prominence": SunView(radii=1.6, prominence=True),
+    "prominence_under": SunView(prominence=True),
 }
 
 
@@ -281,7 +288,14 @@ def _poses(demo: WorldDemo) -> dict:
         poses["beach"] = beach
     # The sun with a position (SunView: placed from it, in main)
     reference = (ref_lat, ref_lon, 3000.0, 0.0, 0.0, 0, 0)
-    for name in ("sun_far", "sun_10r", "sun_3r", "sun_1_2r"):
+    for name in (
+        "sun_far",
+        "sun_10r",
+        "sun_3r",
+        "sun_1_2r",
+        "prominence",
+        "prominence_under",
+    ):
         poses[name] = reference
     if len(demo.planets) > 1:
         poses["eclipse_corona"] = reference
@@ -343,6 +357,9 @@ def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
         alpha = float(geometry.angular_radius_at(moon.position))
         distance = moon.radius / math.sin(min(1.05 * alpha, 1.5))
         return (lat, lon, distance - moon.radius, 0.0, -89.9, 0, 1)
+    if view.prominence:
+        pose = tools.prominence_view_pose(demo, view.radii)
+        return None if pose is None else (*pose, 0, 0)
     if view.radii is None:  # 400 km over the point under it, looking up
         home = demo.home
         toward = (centre - home.position) / np.linalg.norm(centre - home.position)

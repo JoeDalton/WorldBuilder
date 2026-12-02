@@ -47,9 +47,27 @@ bodies:
         chromosphere: 0.0003         # its light at the limb (0: none)
         chromosphere_height: 0.003   # its scale height (radii): its light falls by e each
         chromosphere_color: [1.0, 0.15, 0.04]  # its glow, linear
-        prominences: 0.003
-        prominence_cover: 0.04
-        prominence_color: [1.0, 0.15, 0.04]  # their glow, linear
+      prominences:                # its prominences (ProminenceLook): magnetic loops
+        count: 6                  # alive at once (0 to 12)
+        gain: 60.0                # their brightness as shown (over ~1: yellow to white)
+        color: [1.0, 0.15, 0.04]  # their glow, linear
+        opacity: 30.0             # how much they hide what is behind
+        arch: 0.45                # the kinds' shares: single loops,
+        arcade: 0.35              #   loops side by side,
+        hedgerow: 0.2             #   sheets of near-vertical threads
+        erupt: 0.3                # the share of arches that erupt (lift, swell, twist)
+        height: [0.04, 0.15]      # their tops over the surface (radii)
+        span: [1.6, 3.0]          # their feet apart, in their heights (2: a half circle)
+        thickness: 0.2            # a loop's tube radius against its height
+        arcade_loops: [3, 6]
+        arcade_spacing: 1.6       # its loops apart, in tube diameters
+        threads: 6.0              # threads across a tube
+        thread_contrast: 1.0
+        foot_glow: 1.5            # brighter at the feet
+        flow_speed: 0.0003        # gas streaming down the threads (radii a second)
+        lifetime_s: [1800.0, 7200.0]
+        eruption_speed: 0.0003    # radii a second
+        seed: 7
       corona:                     # its envelope (CoronaLook): its light round it
         gain: 0.0001              # just past the limb, a share of the disc's light
         falloff: 4.0              # its light falls as r^-falloff

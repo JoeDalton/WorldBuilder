@@ -117,7 +117,7 @@ bodies:
         glare: 1e-4                 # lens glare at the disc's edge, share of its light
         pole: [0, 0, 1]             # its rotation axis
         rotation_period_s: 2.19e6   # 0: none
-        seed: 7                     # its spots', prominences' and corona's noises
+        seed: 7                     # its spots' noise
         magma:                      # MagmaLook, every key required (docs: sun.md)
           t_min: 800.0              # kelvin: the coolest lanes (red)
           t_max: 5500.0             # the hottest granules (white)
@@ -137,9 +137,27 @@ bodies:
         chromosphere: 3e-4          # gains: shares of the disc's light (0: none)
         chromosphere_height: 0.003  # its scale height (radii): no top edge
         chromosphere_color: [1.0, 0.15, 0.04]  # its glow, linear
-        prominences: 3e-3
-        prominence_cover: 0.04      # share of the limb
-        prominence_color: [1.0, 0.15, 0.04]  # their glow, linear
+      prominences:                  # ProminenceLook, magnetic loops; null: none
+        count: 6                    # alive at once (0 to 12)
+        gain: 60.0                  # brightness as shown (over ~1: yellow to white)
+        color: [1.0, 0.15, 0.04]    # their glow, linear
+        opacity: 30.0               # how much they hide what is behind
+        arch: 0.45                  # the kinds' shares: single loops,
+        arcade: 0.35                #   loops side by side,
+        hedgerow: 0.2               #   sheets of near-vertical threads
+        erupt: 0.3                  # the share of arches that erupt
+        height: [0.04, 0.15]        # their tops over the surface (radii)
+        span: [1.6, 3.0]            # feet apart, in heights (2: a half circle)
+        thickness: 0.2              # tube radius against the height
+        arcade_loops: [3, 6]
+        arcade_spacing: 1.6         # in tube diameters
+        threads: 6.0                # across a tube
+        thread_contrast: 1.0
+        foot_glow: 1.5              # brighter at the feet
+        flow_speed: 3e-4            # gas down the threads, radii a second
+        lifetime_s: [1800.0, 7200.0]
+        eruption_speed: 3e-4        # radii a second
+        seed: 7
       corona:                       # CoronaLook, the star's envelope; null: none
         gain: 1e-4                  # just past the limb (the Sun's ~1e-6)
         falloff: 4.0                # light as r^-k

@@ -48,6 +48,7 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     C          the star's corona: its file's field, the other, none (to
                compare the dipole field with the random rays)
     H          the star's chromosphere off / on (as its file has it)
+    P          the star's prominences off / on (as its file has them)
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -482,6 +483,7 @@ class WorldDemo(ShowBase):
             f"render: {depth.describe()}   auto-exposure (V) {exposure}"
             f"   corona (C) {self._corona_name()}"
             f"   chromosphere (H) {self._chromosphere_name()}"
+            f"   prominences (P) {self._prominences_name()}"
         )
         self._show_hud(lines)
 
@@ -542,6 +544,7 @@ class WorldDemo(ShowBase):
             ("v", self._toggle_exposure, []),
             ("c", self._cycle_corona, []),
             ("h", self._toggle_chromosphere, []),
+            ("p", self._toggle_prominences, []),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -697,6 +700,22 @@ class WorldDemo(ShowBase):
         gain = 0.0 if disc.surface.chromosphere > 0.0 else own.chromosphere
         disc.set_surface(replace(disc.surface, chromosphere=gain))
         print(f"chromosphere: {self._chromosphere_name()}")
+
+    def _prominences_name(self) -> str:
+        disc = self.world.world.sun_disc
+        return "off" if disc is None or disc.prominences is None else "on"
+
+    def _toggle_prominences(self) -> None:
+        """The star's prominences off, and back to its file's (live)."""
+        world = self.world.world
+        disc = world.sun_disc
+        if disc is None or world.star is None:
+            return
+        own = world.star.look.star.prominences
+        if own is None:
+            return
+        disc.set_prominences(None if disc.prominences is not None else own)
+        print(f"prominences: {self._prominences_name()}")
 
     def _toggle_native(self) -> None:
         """Native (scale 1, no AA, no FSR), and back to what it was."""

@@ -66,7 +66,11 @@ def test_the_shader_sees_the_sun_at_infinity_as_one_direction(window, tmp_path):
 def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
     centre = (D_REF, 3e9, -2e9)
     star = StarLook(
-        reference_distance=D_REF, gain_points=gain_points, surface=None, corona=None
+        reference_distance=D_REF,
+        gain_points=gain_points,
+        surface=None,
+        corona=None,
+        prominences=None,
     )
     sun = SunGeometry(centre, R, star)
     shadows = Shadows()

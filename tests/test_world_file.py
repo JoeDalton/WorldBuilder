@@ -19,6 +19,7 @@ from world_builder.asteroids.spec import KeepOut
 from world_builder.config import ConfigError, load_yaml, parse_yaml, to_config
 from world_builder.shadows import SUN_ANGULAR_RADIUS
 from world_builder.sky.corona import CoronaField, CoronaLook
+from world_builder.sky.prominences import ProminenceLook
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
 from world_builder.world import BodyLook, ExposureLook, StarLook
 from world_builder.world_file import (
@@ -177,6 +178,7 @@ def test_a_star_and_the_home_are_written_and_read_back():
             gain_points=((2.0, 0.5), (10.0, 1.0)),
             surface=SOLAR_SURFACE,
             corona=CoronaLook(field=CoronaField.RAYS, reach=5.0),
+            prominences=ProminenceLook(count=3),
         ),
     )
     home = parse_world(moon_world(mass=1.0)).bodies[0]
@@ -267,6 +269,7 @@ FILE_STAR = {
     "gain_points": [],
     "surface": to_config(SOLAR_SURFACE),
     "corona": to_config(CoronaLook()),
+    "prominences": to_config(ProminenceLook()),
 }
 
 

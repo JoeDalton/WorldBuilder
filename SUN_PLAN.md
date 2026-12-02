@@ -441,7 +441,9 @@ switch to the sun: it kept the nearest planet for its terrain
 
 ## Look remarks (2026-12-01, to treat later)
 
-- The prominences ("eruptions") are ugly.
+- The prominences ("eruptions") are ugly. **Replaced 2026-12-02** by
+  magnetic loops, arcades, hedgerows and eruptions (`sky/prominences.py`,
+  docs/source/sun.md "The prominences").
 - The surface's noises (granulation, the network: small and large scales)
   are ugly. **Replaced 2026-12-01** by the magma material
   (`docs/superpowers/specs/2026-12-01-magma-material-design.md`).
@@ -498,4 +500,6 @@ Later, not in K (the user's ideas, 2026-12-01):
   second envelope kind (a gas giant's air) makes a shared slot worth it.
 - The prominences as the star's emissive clouds (loops along field lines,
   flares) through the same march frame: the redo of the "ugly eruptions".
+  **Done 2026-12-02** as explicit loop volumes (not through the clouds'
+  frame: their shape and light are not clouds').
 

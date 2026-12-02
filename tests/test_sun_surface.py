@@ -82,8 +82,6 @@ def test_a_bad_surface_is_refused():
     for bad in (
         {"spot_cover": 2.0},
         {"pole": (0.0, 0.0, 0.0)},
-        {"prominences": -1.0},
-        {"prominence_color": (1.0, -0.5, 0.0)},
         {"chromosphere_height": 0.0},
         {"chromosphere": -1.0},
         {"chromosphere_color": (1.0, -0.5, 0.0)},
@@ -171,75 +169,6 @@ def test_the_surface_is_finite_on_it_and_at_the_limb():
         assert np.isfinite(light).all()
 
 
-def _rays(count, seed, top=6.0):
-    """Rays from 2 to 40 radii out, past the sun at impacts 1 to *top*."""
-    rng = np.random.default_rng(seed)
-    rows = []
-    for _ in range(count):
-        distance = rng.uniform(2.0, 40.0)
-        o = _sphere(1, rng.integers(1 << 30))[0] * distance
-        h = rng.uniform(1.0, min(top, distance * 0.99))
-        side = np.cross(o, rng.normal(size=3))
-        side /= np.linalg.norm(side)
-        angle = math.asin(h / distance)
-        d = -o / distance * math.cos(angle) + side * math.sin(angle)
-        rows.append((o, d, float(h), float(-(o @ d))))
-    return rows
-
-
-def _noise_bound(node):
-    node.set_shader_input("uProminenceNoise", twin.prominence_noise_texture(7))
-
-
-def test_the_prominences_noise_cube_reads_as_the_fbm(window, tmp_path):
-    """The baked fbm read back in any direction (OpenGL's faces, filtered)
-    is the fbm there."""
-    p = _sphere(256, 12)
-    got = _gpu(
-        window,
-        tmp_path,
-        "vec3(textureLod(uProminenceNoise, q.xyz, 0.0).r)",
-        p,
-        bind=_noise_bound,
-    )
-    want = twin.fbm(p * twin.PROMINENCE_FREQUENCY, 7 + twin.PROMINENCE_SEED, 2)
-    # its texels interpolated linearly (the fbm's own are smooth): within
-    # 0.02, most within 0.006
-    np.testing.assert_allclose(got[:, 0], want, atol=0.02)
-    assert np.mean(np.abs(got[:, 0] - want) < 6e-3) > 0.95
-
-
-def test_the_shader_s_prominences_are_the_twin(window, tmp_path):
-    rays = _rays(24, 9, top=1.25) + _climbing(1.0009, [1.0, 5.0, 20.0])
-    threshold = twin.prominence_threshold(0.1, 7)
-    prominences = []
-    for o, d, h, tc in rays:
-        prelude = f"""
-const vec3 O = vec3({float(o[0])!r}, {float(o[1])!r}, {float(o[2])!r});
-const vec3 D = vec3({float(d[0])!r}, {float(d[1])!r}, {float(d[2])!r});
-"""
-        got = _gpu(
-            window,
-            tmp_path,
-            f"vec3(sunProminences(O, D, {h!r}, {tc!r}, {threshold!r}, "
-            f"0.1, 1.3, 1e-4, 12, 7u), 0.0, 0.0)",
-            np.zeros((1, 1)),
-            prelude,
-            _noise_bound,
-        )
-        prominences.append(got[0, 0])
-    want = np.array(
-        [
-            twin.prominences(o, d, h, tc, threshold, 0.1, 1.3, 1e-4, 12, 7)
-            for o, d, h, tc in rays
-        ]
-    )
-    # the noise's texels filtered (the twin reads the fbm itself), through
-    # the threshold's steep step
-    np.testing.assert_allclose(prominences, want, rtol=0.05, atol=3e-3)
-    assert max(want) > 0.0  # some rays met them
-
-
 def test_the_frame_reaches_the_shader_as_it_turns_points(window, tmp_path):
     frame = sun_frame((1.0, 2.0, 2.0), 0.7)
     m = np.eye(4)
@@ -297,51 +226,6 @@ def _climbing(distance, elevations_deg):
         h = float(np.linalg.norm(o + d * tc))
         rows.append((o, d, h, tc))
     return rows
-
-
-def test_prominences_over_a_near_camera_are_not_cut():
-    """636 km up, a ray climbing more than 2.4 degrees has its closest
-    approach behind the camera, under a radius: it still crosses the
-    prominences' shell ahead (they were cut there, a flat line over them)."""
-    elevations = np.linspace(0.5, 30.0, 60)
-    values = [
-        twin.prominences(o, d, h, tc, -2.0, 1.0, 1.3, 1e-6, 12, 7)
-        for o, d, h, tc in _climbing(1.0009, elevations)
-    ]
-    assert min(values) > 0.0
-    steps = np.abs(np.diff(values))
-    assert steps.max() < 0.2 * max(values)  # smooth: no edge
-
-
-def test_prominences_over_a_near_camera_are_sampled_finely_enough():
-    """From near the surface a climbing ray sweeps tens of degrees round the
-    sun inside the shell: its steps follow that sweep (they were 12 over it,
-    each a separate blob: a column showed as a stack of them, its light
-    going up and down ten times as much as the column's own)."""
-    threshold = twin.prominence_threshold(0.04, 7)
-    rows = _climbing(1.0009, np.linspace(2.0, 30.0, 200))
-    for lon in (0.0, 0.7, 1.9):
-        turn = np.array(
-            [
-                [math.cos(lon), -math.sin(lon), 0],
-                [math.sin(lon), math.cos(lon), 0],
-                [0, 0, 1],
-            ]
-        )
-        turned = [(turn @ o, turn @ d, h, tc) for o, d, h, tc in rows]
-
-        def column(steps, turned=turned):
-            return np.array(
-                [
-                    twin.prominences(o, d, h, tc, threshold, 0.04, 1.3, 1e-6, steps, 7)
-                    for o, d, h, tc in turned
-                ]
-            )
-
-        got, fine = column(12), column(400)
-        variation = np.abs(np.diff(got)).sum()
-        assert variation < 3.0 * np.abs(np.diff(fine)).sum()
-        assert np.abs(got - fine).mean() < 0.1 * fine.mean()
 
 
 # ── the chromosphere ─────────────────────────────────────────────────────────

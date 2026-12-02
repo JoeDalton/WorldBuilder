@@ -51,6 +51,7 @@ void main() {
     vec3 transmittance;
     vec3 colour = skyAlong(dir, transmittance);
     vec3 relief = vec3(1.0);
+    vec4 prominences = vec4(0.0, 0.0, 0.0, 1.0);  // in front: light, transmittance
     if (!atmoHitsGround(dir)) {
         // The camera from the sun's centre and the ray, in its own frame,
         // its radii; tc: the ray's closest approach to the centre.
@@ -78,9 +79,16 @@ void main() {
         float strength = smoothstep(SUN_RELIEF_FROM_PIXELS, SUN_RELIEF_TO_PIXELS, radiusPixels);
         relief = mix(vec3(1.0), sunRelief(limb * surface), strength);
         colour += uSunRadiance * transmittance * sunAboveAlong(dir, disc);
+        // The prominences, in front of the disc too (stopped at its surface)
+        prominences = sunProminencesAlong(dir, disc);
+        prominences.rgb *= transmittance;
     }
     vec3 shown = skyDisplay(colour, disc.x);
-    fragColor = vec4(mix(shown, shown * relief, disc.x), 1.0);
+    // The prominences shown as the relief is (per channel: bright and dense,
+    // yellow to white; thin, deep red), over the disc and the sky dimmed
+    // through them (sky.frag's, the same: no seam at the cap's edge).
+    fragColor = vec4(mix(shown, shown * relief, disc.x) * prominences.a
+                     + aces_tonemap(prominences.rgb), 1.0);
     // The disc at its own depth (a sun with a position), the rest on the far
     // plane (the camera's clear: its far-plane test passes there).
     float depth = depthClear();

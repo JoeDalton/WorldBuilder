@@ -59,6 +59,7 @@ from world_builder.magma import MagmaLook, magma_inputs
 from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.sky import sun_surface
 from world_builder.sky.corona import CoronaLook, shader_inputs
+from world_builder.sky.prominences import ProminenceInputs, ProminenceLook, instances
 
 if TYPE_CHECKING:
     from world_builder.sky.sky import Sky
@@ -89,8 +90,9 @@ class SunSettings(QualitySettings):
     :ivar detail: the surface's layers: the first n scales of its magma
         (the shipped sun's: 1 granules and spots, 2 with the supergranules
         and faculae, 3 with finer granules). Live
-    :ivar prominence_steps: the prominences' march, samples a ray (0: none).
-        Live
+    :ivar prominence_steps: the prominences' march: its samples' density
+        through one (12: half a tube apart; at most 8 times as many; 0:
+        none). Live
     :ivar corona_steps: the corona's integral, samples a ray (its
         streamers). Live
     """
@@ -115,7 +117,8 @@ class SunSettings(QualitySettings):
         unit="samples",
         range=(0, 32),
         advanced=True,
-        help="The flames over the sun's edge: samples a pixel (0: none).",
+        help="The loops of glowing gas over the sun: how finely they are "
+        "sampled (0: none).",
     )
     corona_steps: int = knob(
         12,
@@ -161,11 +164,6 @@ class SunSurfaceLook:
     :ivar chromosphere_height: its scale height, radii: its light falls by
         e every that much higher (no top edge)
     :ivar chromosphere_color: its glow, linear, against the disc's light
-    :ivar prominences: the prominences' light, a radius of them through
-    :ivar prominence_cover: their share of the limb
-    :ivar prominence_color: their glow, linear, against the disc's light
-        (shown at its hue: past white, a light keeps its hue raised to
-        1 / 2.2, so a saturated red is needed for a red glow)
 
     The corona is the star's envelope, not its surface
     (:class:`~world_builder.sky.corona.CoronaLook`, ``StarLook.corona``).
@@ -183,9 +181,6 @@ class SunSurfaceLook:
     chromosphere: float = 3e-4
     chromosphere_height: float = 0.003
     chromosphere_color: tuple[float, float, float] = (1.0, 0.15, 0.04)
-    prominences: float = 3e-3
-    prominence_cover: float = 0.04
-    prominence_color: tuple[float, float, float] = (1.0, 0.15, 0.04)
 
     def __post_init__(self) -> None:
         mean = self.limb_mean()
@@ -196,17 +191,15 @@ class SunSurfaceLook:
             "rotation_period_s",
             "faculae",
             "chromosphere",
-            "prominences",
         ):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}: must not be negative")
-        if not 0.0 <= self.spot_cover <= 1.0 or not 0.0 <= self.prominence_cover <= 1.0:
-            raise ValueError("spot_cover, prominence_cover: shares in [0, 1]")
+        if not 0.0 <= self.spot_cover <= 1.0:
+            raise ValueError("spot_cover: a share in [0, 1]")
         if not self.chromosphere_height > 0.0:
             raise ValueError("chromosphere_height: must be positive")
-        for name in ("chromosphere_color", "prominence_color"):
-            if any(not c >= 0.0 for c in getattr(self, name)):
-                raise ValueError(f"{name}: must not be negative")
+        if any(not c >= 0.0 for c in self.chromosphere_color):
+            raise ValueError("chromosphere_color: must not be negative")
         if not np.linalg.norm(self.pole) > 0.0:
             raise ValueError("pole: cannot be the zero vector")
 
@@ -314,12 +307,14 @@ class SunImpostor:
         surface: SunSurfaceLook,
         settings: SunSettings | None = None,
         corona: CoronaLook | None = None,
+        prominences: ProminenceLook | None = None,
     ) -> None:
         """
         :param sky: the sky it is drawn over (its node's inputs, its bin)
         :param surface: its look
         :param settings: what it costs; None = the HIGH preset
         :param corona: its envelope; None: none
+        :param prominences: its prominences; None: none
         """
         from world_builder.sky.sky import SKY_BIN
 
@@ -349,12 +344,31 @@ class SunImpostor:
         self._frame = PTA_LMatrix4f.empty_array(1)
         self._frame[0] = LMatrix4f.ident_mat()
         self._time = 0.0
+        #: world -> the sun's own frame now (``sun_frame``; turned with it)
+        self.frame = np.eye(3)
         # The sky's: it draws what is above the surface (sunAboveAlong).
         sky.node.set_shader_input("uSunFrame", self._frame)
         self._floats["uSunPixelAngle"][0] = 1e-3
         self._settings = settings or SunSettings()
         self.corona = corona
+        # The prominences: the sky's node (the cap, its child, inherits)
+        self._prominences = ProminenceInputs(sky.node)
+        self.prominences = prominences
         self.set_surface(surface)
+
+    def frame_at(self, time: float) -> np.ndarray:
+        """:returns: (3, 3) world -> its own frame at *time* (seconds):
+        turned about its pole (``sun_frame``)"""
+        surface = self.surface
+        angle = 0.0
+        if surface.rotation_period_s > 0.0:
+            angle = 2.0 * math.pi * math.fmod(time / surface.rotation_period_s, 1.0)
+        return sun_frame(surface.pole, angle)
+
+    @property
+    def time(self) -> float:
+        """Its clock, seconds (:meth:`update`'s)."""
+        return self._time
 
     @property
     def settings(self) -> SunSettings:
@@ -385,6 +399,22 @@ class SunImpostor:
             uCoronaSteps=int(settings.corona_steps),
         )
 
+    def set_prominences(self, prominences: ProminenceLook | None) -> None:
+        """Its prominences (live; None: none)."""
+        self.prominences = prominences
+        look = prominences
+        gain = (
+            (0.0, 0.0, 0.0)
+            if look is None
+            else tuple(look.gain * c for c in look.color)
+        )
+        self._sky.node.set_shader_inputs(
+            uPromColour=LVecBase3f(*gain),
+            uPromSteps=int(self._settings.prominence_steps) if look is not None else 0,
+        )
+        insts = [] if look is None else instances(look, self._time)
+        self._prominences.set(look, insts)
+
     def set_surface(self, surface: SunSurfaceLook) -> None:
         """Its look (live)."""
         self.surface = surface
@@ -396,30 +426,18 @@ class SunImpostor:
         )
         glare = float(surface.glare) if self._settings.glare else 0.0
         self._sky.node.set_shader_input("uSunGlare", glare)
-        settings = self._settings
-        prominence = sun_surface.prominence_threshold(
-            surface.prominence_cover, surface.seed
-        )
         # What is above the surface: the sky's node (it draws it too).
         self._sky.node.set_shader_inputs(
             uSunSeed=int(surface.seed),
             uChromosphere=LVecBase2f(surface.chromosphere, surface.chromosphere_height),
             uChromosphereColour=LVecBase3f(*surface.chromosphere_color),
-            uProminenceColour=LVecBase3f(*surface.prominence_color),
-            uProminenceNoise=sun_surface.prominence_noise_texture(int(surface.seed)),
-            uProminence=LVecBase4f(
-                surface.prominences,
-                prominence,
-                surface.prominence_cover,
-                sun_surface.PROMINENCE_TOP,
-            ),
-            uProminenceSteps=int(settings.prominence_steps),
         )
-        self.set_corona(self.corona)  # its steps are the settings'
+        self.set_corona(self.corona)  # their steps are the settings'
+        self.set_prominences(self.prominences)
         self._magma = magma_inputs(surface.magma).bind(self.node)
         self._magma.set_time(self._time)
         self.node.set_shader_inputs(
-            uSunDetail=int(settings.detail),
+            uSunDetail=int(self._settings.detail),
             uSpots=LVecBase4f(
                 sun_surface.spot_threshold(surface.spot_cover, surface.seed),
                 surface.faculae,
@@ -452,11 +470,8 @@ class SunImpostor:
         self._disc[0] = LVecBase4f(*toward, float(distance_radii))
         angular = math.asin(min(1.0 / distance_radii, 1.0))
         self._floats["uSunCap"][0] = cap_radius(angular, pixel)
-        surface = self.surface
-        angle = 0.0
-        if surface.rotation_period_s > 0.0:
-            angle = 2.0 * math.pi * math.fmod(time / surface.rotation_period_s, 1.0)
-        frame = sun_frame(surface.pole, angle)
+        frame = self.frame_at(time)
+        self.frame = frame
         # A mat3 input is a 4x4's upper 3x3, and GLSL's M * v is Panda's
         # v * M: the transpose.
         m = np.eye(4)
@@ -465,6 +480,8 @@ class SunImpostor:
         # The flow's clock: its phases, wrapped in float64.
         self._time = float(time)
         self._magma.set_time(self._time)
+        # The prominences alive now (their lifecycle and flow: the clock's)
+        self._prominences.update(self.prominences, self._time)
         scale = self._sky.node.get_sx()
         model = 0.0 if radius_m is None else float(radius_m) / max(scale, 1e-9)
         self._floats["uSunModelRadius"][0] = model

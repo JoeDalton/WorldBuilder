@@ -17,6 +17,7 @@ D_REF = R / math.sin(SUN_ANGULAR_RADIUS)
 def geometry(position=(D_REF, 0.0, 0.0), anchor=None, radius=R, **star) -> SunGeometry:
     star.setdefault("surface", None)  # its light alone
     star.setdefault("corona", None)
+    star.setdefault("prominences", None)
     return SunGeometry(position, radius, StarLook(**star), anchor=anchor)
 
 
@@ -24,7 +25,7 @@ def geometry(position=(D_REF, 0.0, 0.0), anchor=None, radius=R, **star) -> SunGe
 
 
 def test_the_default_star_holds_its_colour_at_the_home_body():
-    star = StarLook(surface=None, corona=None)
+    star = StarLook(surface=None, corona=None, prominences=None)
     assert star.reference_distance is None and star.gain_points == ()
 
 
@@ -40,7 +41,7 @@ def test_the_default_star_holds_its_colour_at_the_home_body():
 )
 def test_a_star_is_checked(kwargs, message):
     with pytest.raises(ValueError, match=message):
-        StarLook(surface=None, corona=None, **kwargs)
+        StarLook(surface=None, corona=None, prominences=None, **kwargs)
 
 
 def test_a_star_states_its_surface_and_corona():
@@ -48,6 +49,8 @@ def test_a_star_states_its_surface_and_corona():
         StarLook()  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="corona"):
         StarLook(surface=None)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="prominences"):
+        StarLook(surface=None, corona=None)  # type: ignore[call-arg]
 
 
 def test_a_star_is_a_body_without_terrain():
@@ -57,7 +60,7 @@ def test_a_star_is_a_body_without_terrain():
         (D_REF, 0.0, 0.0),
         mass=2e30,
         radius=R,
-        star=StarLook(surface=None, corona=None),
+        star=StarLook(surface=None, corona=None, prominences=None),
     )
     assert sun.radius == R and sun.star is not None
 
@@ -85,7 +88,12 @@ def test_a_body_with_terrain_takes_its_planet_s_radius():
     with pytest.raises(ValueError, match="radius"):
         BodyLook("p", spec, mass=1.0, radius=spec.radius * 2)
     with pytest.raises(ValueError, match="a star has no terrain"):
-        BodyLook("p", spec, mass=1.0, star=StarLook(surface=None, corona=None))
+        BodyLook(
+            "p",
+            spec,
+            mass=1.0,
+            star=StarLook(surface=None, corona=None, prominences=None),
+        )
 
 
 def test_a_geometry_is_checked():

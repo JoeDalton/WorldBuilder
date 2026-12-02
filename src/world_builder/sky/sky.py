@@ -31,6 +31,7 @@ from panda3d.core import (
     NodePath,
     OmniBoundingVolume,
     PTA_LVecBase3f,
+    PTA_LVecBase4f,
     Shader,
     ShaderAttrib,
     TexGenAttrib,
@@ -55,12 +56,12 @@ SKY_BIN = "sky"
 SKY_BIN_SORT = 21
 
 
-def _empty_cube() -> Texture:
-    """A 1-texel cube map of 0: a sampler's input before the sun sets its
-    own (the prominences' noise)."""
-    tex = Texture("empty_cube")
-    tex.setup_cube_map(1, Texture.T_float, Texture.F_r32)
-    tex.set_ram_image(np.zeros(6, dtype=np.float32).tobytes())
+def _empty_volume() -> Texture:
+    """A 1-texel 3D texture: a sampler's input before the sun sets its own
+    (the prominences' noise)."""
+    tex = Texture("empty_volume")
+    tex.setup_3d_texture(1, 1, 1, Texture.T_unsigned_byte, Texture.F_rgba8)
+    tex.set_ram_image(bytes(4))
     return tex
 
 
@@ -223,10 +224,13 @@ class Sky:
             uCoronaSteps=0,
             uChromosphere=LVecBase2f(0.0, 0.003),
             uChromosphereColour=LVecBase3f(1.0, 0.15, 0.04),
-            uProminenceColour=LVecBase3f(1.0, 0.15, 0.04),
-            uProminenceNoise=_empty_cube(),
-            uProminence=LVecBase4f(0.0, 2.0, 0.0, 1.3),
-            uProminenceSteps=0,
+            uPromColour=LVecBase3f(0.0, 0.0, 0.0),
+            uPromSteps=0,
+            uPromCount=0,
+            uPromLook=LVecBase4f(1.0, 0.0, 0.0, 1.0),
+            uPromOpacity=0.0,
+            uProm=PTA_LVecBase4f.empty_array(84),
+            uPromVolume=_empty_volume(),
         )
         self.set_nebula(nebula)
         self.set_star_rotation(star_hpr)

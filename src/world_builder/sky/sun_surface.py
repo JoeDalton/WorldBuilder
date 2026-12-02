@@ -2,8 +2,8 @@
 The sun's surface and what is above it, on the CPU: the twins of
 ``shaders/sun_surface.glsl``'s functions of the same names (the GPU tests read
 the shader's back against them), and what the impostor's inputs are made of
-(:func:`spot_threshold`, :func:`prominence_threshold`); the corona is
-:mod:`world_builder.sky.corona`'s.
+(:func:`spot_threshold`); the corona is :mod:`world_builder.sky.corona`'s,
+the prominences :mod:`world_builder.sky.prominences`'.
 
 Points are in the sun's own frame (turned with it), in its radii. The hash is
 pcg3d on 32-bit integers, the shader's exactly; its numbers keep 24 bits, so
@@ -24,16 +24,10 @@ from world_builder.magma import MagmaInputs
 
 __all__ = [
     "chromosphere",
-    "PROMINENCE_FREQUENCY",
     "SPOT_FREQUENCY",
     "fbm",
     "hash01",
     "pcg3d",
-    "prominence_noise",
-    "prominence_noise_texture",
-    "prominence_threshold",
-    "PROMINENCE_TOP",
-    "prominences",
     "relief",
     "spot_band",
     "spot_threshold",
@@ -45,10 +39,6 @@ __all__ = [
 #: The GLSL's SUN_SPOT_FREQUENCY, SUN_SPOT_OCTAVES
 SPOT_FREQUENCY = 9.0
 SPOT_OCTAVES = 3
-#: The GLSL's SUN_PROMINENCE_FREQUENCY
-PROMINENCE_FREQUENCY = 14.0
-#: The prominences' shell's top, radii (sun.frag's uProminence.w)
-PROMINENCE_TOP = 1.3
 #: The GLSL's SUN_PENUMBRA_FROM, _EDGE, SUN_UMBRA_FROM, _EDGE: the spots'
 #: soft edges, where each starts against their threshold and the fbm's rise
 #: it comes in over
@@ -60,99 +50,12 @@ UMBRA_EDGE = 0.06
 SPOT_COOLING = np.array([1.0, 1.8, 2.6])
 #: The seeds' offsets per layer (the GLSL's seed + ...)
 SPOT_SEED = 31
-PROMINENCE_SEED = 71
 
 
 def spot_band(p: ArrayLike) -> np.ndarray:
     """``sunSpotBand``: the spots' latitudes, 5 to 35 degrees."""
     z = np.abs(np.asarray(p, dtype=np.float64)[..., 2])
     return _smoothstep(0.06, 0.12, z) * (1.0 - _smoothstep(0.52, 0.62, z))
-
-
-#: The prominences' noise cube map's side, texels: its features (the fbm's
-#: finer octave, 1/28 radian) 6 texels wide or more
-PROMINENCE_CUBE_SIZE = 256
-
-
-@functools.cache
-def prominence_noise(seed: int, size: int = PROMINENCE_CUBE_SIZE) -> np.ndarray:
-    """:returns: (6, size, size) float32, the prominences' fbm of direction
-    (:func:`prominences`' ``n``) at every texel of a cube map, in OpenGL's
-    face order and layout (:func:`world_builder.sky.starfield.cube_directions`)"""
-    from world_builder.sky.starfield import cube_directions
-
-    dirs = cube_directions(size)
-    n = fbm(dirs * PROMINENCE_FREQUENCY, seed + PROMINENCE_SEED, 2)
-    return n.astype(np.float32)
-
-
-@functools.cache
-def prominence_noise_texture(seed: int):
-    """:returns: :func:`prominence_noise` as a float cube map (linear, no
-    mipmaps): what the shader reads (``uProminenceNoise``), one fetch a step
-    for the fbm's sixteen hashes"""
-    from panda3d.core import SamplerState, Texture
-
-    data = prominence_noise(seed)
-    tex = Texture("sun_prominence_noise")
-    tex.setup_cube_map(data.shape[1], Texture.T_float, Texture.F_r32)
-    tex.set_ram_image(np.ascontiguousarray(data).tobytes())
-    tex.set_minfilter(SamplerState.FT_linear)
-    tex.set_magfilter(SamplerState.FT_linear)
-    tex.set_wrap_u(SamplerState.WM_clamp)
-    tex.set_wrap_v(SamplerState.WM_clamp)
-    return tex
-
-
-#: The GLSL's SUN_PROMINENCE_STEP_ANGLE, SUN_PROMINENCE_MAX_STEPS
-PROMINENCE_STEP_ANGLE = 0.008
-PROMINENCE_MAX_STEPS = 8
-
-
-def prominence_steps(o, d, ta: float, tb: float, steps: int) -> int:
-    """``sunProminenceSteps``: a ray's steps from ta to tb, following the
-    angle it sweeps round the sun (one each PROMINENCE_STEP_ANGLE), from
-    *steps* to PROMINENCE_MAX_STEPS times them."""
-    a = np.asarray(o, dtype=np.float64) + np.asarray(d) * ta
-    b = np.asarray(o, dtype=np.float64) + np.asarray(d) * tb
-    cos = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
-    wanted = math.ceil(math.acos(min(max(cos, -1.0), 1.0)) / PROMINENCE_STEP_ANGLE)
-    return min(max(wanted, steps), PROMINENCE_MAX_STEPS * steps)
-
-
-def prominences(
-    o: np.ndarray,
-    d: np.ndarray,
-    h: float,
-    tc: float,
-    threshold: float,
-    mean: float,
-    top: float,
-    footprint: float,
-    steps: int,
-    seed: int,
-) -> float:
-    """``sunProminences`` for one ray."""
-    if (h < 1.0 and tc > 0.0) or h >= top or steps <= 0:
-        return 0.0
-    half = math.sqrt(top * top - h * h)
-    ta, tb = max(tc - half, 0.0), tc + half
-    if tb <= ta:
-        return 0.0
-    kept = float(_smoothstep(1.5, 4.0, 0.03 / max(footprint, 1e-9)))
-    steps = prominence_steps(o, d, ta, tb, steps)
-    dt = (tb - ta) / steps
-    t = ta + (np.arange(steps) + 0.5) * dt
-    q = o + d * t[:, None]
-    r = np.linalg.norm(q, axis=1)
-    above = r - 1.0
-    thinning = 1.0 - _smoothstep(0.0, top - 1.0, above)
-    density = mean * thinning
-    if kept > 0.0:
-        n = fbm(q / r[:, None] * PROMINENCE_FREQUENCY, seed + PROMINENCE_SEED, 2)
-        at = threshold + above * 0.5
-        density = density + (_smoothstep(at, at + 0.1, n) - density) * kept
-    return float(np.sum(density) * dt)
 
 
 #: Abramowitz & Stegun 7.1.26: erfc(x) = P(x) exp(-x^2) for x >= 0, within
@@ -270,19 +173,6 @@ def spot_threshold(cover: float, seed: int, samples: int = 20000) -> float:
         return 2.0  # past any fbm: none
     p = _band_points(samples, seed)
     n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
-    return float(np.quantile(n, 1.0 - min(cover, 1.0)))
-
-
-@functools.cache
-def prominence_threshold(cover: float, seed: int, samples: int = 20000) -> float:
-    """:returns: the prominences' fbm threshold at the limb for a *cover*
-    (their share of it: what a pixel too wide for them shows)"""
-    if cover <= 0.0:
-        return 2.0
-    rng = np.random.default_rng(5)
-    p = rng.normal(size=(samples, 3))
-    p /= np.linalg.norm(p, axis=1, keepdims=True)
-    n = fbm(p * PROMINENCE_FREQUENCY, seed + PROMINENCE_SEED, 2)
     return float(np.quantile(n, 1.0 - min(cover, 1.0)))
 
 
