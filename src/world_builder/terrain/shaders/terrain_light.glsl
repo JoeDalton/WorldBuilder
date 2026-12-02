@@ -184,7 +184,7 @@ void airAlong(vec3 relPos, vec3 L, out vec3 transmittance, out vec3 inscatter) {
 }
 
 // The exposure and the display encoding of a radiance seen through the air.
-vec4 displayColour(vec3 C) {
+vec4 displayEncoded(vec3 C) {
     C *= uExposure;
     return vec4(uTonemap == 1 ? aces_tonemap(C)
                               : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);

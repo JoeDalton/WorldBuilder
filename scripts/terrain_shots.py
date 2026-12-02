@@ -300,7 +300,7 @@ def _poses(demo: WorldDemo) -> dict:
     if len(demo.planets) > 1:
         poses["eclipse_corona"] = reference
     if demo.world.spec.fields and len(demo.planets) > 0:
-        field = np.array(demo.world.spec.fields[0].position)
+        field = np.array(demo.world.spec.fields[0].position_m)
         index = min(
             range(len(demo.planets)),
             key=lambda i: np.linalg.norm(demo.planets[i].position - field),
