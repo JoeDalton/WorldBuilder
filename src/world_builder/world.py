@@ -127,7 +127,11 @@ from world_builder.sky.starfield import NebulaStyle, Starfield
 from world_builder.sky.sun import ChromosphereLook, StarImpostor, StarSurfaceLook
 from world_builder.sun import SOLAR_RADIUS_M, StarGeometry
 from world_builder.terrain.collision import TerrainCollision
-from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS, PlanetSpec
+from world_builder.terrain.planet import (
+    LOW_TEMPERATURE,
+    PLANET_HEIGHT_BOUNDS,
+    PlanetSpec,
+)
 from world_builder.terrain.shadow_map import ShadowMap
 from world_builder.terrain.terrain import Terrain
 from world_builder.terrain.workers import ChunkExecutor
@@ -143,6 +147,8 @@ COLLISION_RANGE_FIELDS_M = 20_000.0
 #: A gravity weaker than this (norm of the raw vector, in the units of the
 #: bodies' masses and the gravity constant) gives no "up" (:meth:`World.up_at`)
 MIN_GRAVITY_NORM = 0.1
+#: Absolute zero, degrees Celsius: the floor of :meth:`World.temperature_at`
+ABSOLUTE_ZERO_C = -273.15
 #: The auto-exposure's step: a factor this near 1 (in log) is 1, and the
 #: parts are given a new one only when it moved this much (every input
 #: written anew is a new render state)
@@ -1210,16 +1216,109 @@ class World:
         """
         if not self.bodies:
             return None
-        fields = self.__dict__.setdefault("_gravity_fields", {})
-        if g_constant not in fields:
-            fields[g_constant] = self.gravity_field(g_constant)
-        gravity = fields[g_constant].acceleration(
-            np.asarray(point_world, dtype=np.float64)
-        )
+        gravity = self.gravity_at(point_world, g_constant)
         norm = float(np.linalg.norm(gravity))
         if not np.isfinite(norm) or norm < minimum:
             return None
         return -gravity / norm
+
+    # ── physics helpers: what a game's physics reads at a point ──────────────
+
+    def gravity_at(self, point_world: ArrayLike, g_constant: float = 1.0) -> np.ndarray:
+        """The bodies' gravity at a point (:meth:`gravity_field`, built once
+        per *g_constant*).
+
+        :param point_world: world frame, metres
+        :param g_constant: G, in the units of the bodies' masses
+        :returns: (3,) acceleration, world frame (m/s^2 with SI masses and
+            G); zeros in open space (no body)
+        """
+        if not self.bodies:
+            return np.zeros(3)
+        fields = self.__dict__.setdefault("_gravity_fields", {})
+        if g_constant not in fields:
+            fields[g_constant] = self.gravity_field(g_constant)
+        return fields[g_constant].acceleration(
+            np.asarray(point_world, dtype=np.float64).reshape(3)
+        )
+
+    def _air_at(self, point: np.ndarray) -> tuple[AtmosphereParams, float] | None:
+        """:returns: the air of the nearest body and the height above its sea
+        level (0 under it), if the point is in that air; else None"""
+        if not self.bodies:
+            return None
+        body = self.nearest(point)
+        if body.atmosphere is None:
+            return None
+        params = self.atmospheres.params(body.atmosphere)
+        height = max(float(np.linalg.norm(point - body.position)) - body.radius, 0.0)
+        if height >= params.height_m:
+            return None
+        return params, height
+
+    def in_atmosphere_at(self, point_world: ArrayLike) -> bool:
+        """:param point_world: world frame, metres
+        :returns: whether the point is in the nearest body's air (below the
+            top of its atmosphere); False in open space and over airless
+            bodies
+        """
+        return self._air_at(np.asarray(point_world, dtype=np.float64)) is not None
+
+    def air_density_at(self, point_world: ArrayLike) -> float:
+        """The air density at a point, relative to the nearest body's at sea
+        level: an exponential fall-off with the height above sea level, over
+        the air's Rayleigh scale height (as the sky draws it), 0 above the top
+        of the atmosphere.
+
+        :param point_world: world frame, metres
+        :returns: 1 at sea level and below, falling toward 0 at the top; 0
+            in open space and over airless bodies
+        """
+        air = self._air_at(np.asarray(point_world, dtype=np.float64))
+        if air is None:
+            return 0.0
+        params, height = air
+        return math.exp(-height / params.rayleigh_height_m)
+
+    def temperature_at(self, point_world: ArrayLike) -> float:
+        """The air temperature at a point, degrees Celsius: the nearest
+        body's climate at sea level under it (its terrain's
+        :class:`~world_builder.terrain.planet.ClimateParams`: mean, regional
+        patches, latitude), cooled by its lapse rate over the height above
+        sea level, not below absolute zero.
+
+        Not modelled yet (0 until it is): open space, bodies without
+        terrain (the star), day and night, seasons, the upper atmosphere.
+        About 0.35 ms a call (the climate's noise is evaluated): not for
+        many points every frame.
+
+        :param point_world: world frame, metres
+        :returns: degrees Celsius
+        """
+        if not self.bodies:
+            return 0.0
+        point = np.asarray(point_world, dtype=np.float64)
+        body = self.nearest(point)
+        if body.terrain is None:
+            return 0.0
+        relative = point - body.position
+        distance = float(np.linalg.norm(relative))
+        if distance == 0.0:
+            return 0.0
+        planet = body.terrain.planet
+        low = planet.low_band((relative / distance)[None, :])
+        height = np.array([distance - body.radius])
+        temperature = float(planet.lapse(low[:, LOW_TEMPERATURE], height)[0])
+        return max(temperature, ABSOLUTE_ZERO_C)
+
+    def wind_at(self, point_world: ArrayLike) -> np.ndarray:
+        """The wind at a point. Not modelled yet: always still air.
+
+        :param point_world: world frame, metres
+        :returns: (3,) velocity of the air, world frame, m/s (zeros)
+        """
+        np.asarray(point_world, dtype=np.float64).reshape(3)
+        return np.zeros(3)
 
     def light_at(self, point_world: ArrayLike) -> tuple[np.ndarray, np.ndarray]:
         """The light at a point, as the terrain's shader lights the ground

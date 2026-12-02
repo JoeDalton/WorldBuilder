@@ -41,9 +41,10 @@ from world_builder.sky.prominences import ProminenceLook
 from world_builder.sky.sun import ChromosphereLook
 from world_builder.sun import StarGeometry
 from world_builder.terrain.chart import TangentFrame
-from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS
+from world_builder.terrain.planet import LOW_TEMPERATURE, PLANET_HEIGHT_BOUNDS, Planet
 from world_builder.terrain.quadtree import UNKNOWN_BOUNDS
 from world_builder.world import (
+    ABSOLUTE_ZERO_C,
     COLLISION_RANGE_FIELDS_M,
     LIGHT_STAGES,
     MIN_GRAVITY_NORM,
@@ -776,6 +777,76 @@ def test_altitude_and_up_in_open_space():
     world = _world()
     assert world.altitude_at([1e6, 0.0, 0.0]) == np.inf
     assert world.up_at([1e6, 0.0, 0.0]) is None
+
+
+def test_gravity_is_the_bodies_pull():
+    planet = _body(mass=9.8 * R**2)  # 9.8 m/s2 at the surface, G = 1
+    world = _world(planet)
+    surface = np.array([0.0, 0.0, R])
+    np.testing.assert_allclose(world.gravity_at(surface), [0.0, 0.0, -9.8])
+    # The same field as up_at's, built once per G
+    assert world._gravity_fields[1.0] is not None
+    np.testing.assert_allclose(world.up_at(surface), [0.0, 0.0, 1.0])
+    np.testing.assert_allclose(
+        world.gravity_at(surface, g_constant=2.0), [0.0, 0.0, -19.6]
+    )
+    # Open space: none
+    np.testing.assert_array_equal(_world().gravity_at([1e6, 0.0, 0.0]), np.zeros(3))
+
+
+def test_air_is_the_nearest_bodys_up_to_its_top():
+    planet = _body()
+    rock = _body("rock", MOON, position=(1e8, 0.0, 0.0))
+    planet.atmosphere = 0
+    world = _world(planet, rock)
+    params = AtmosphereParams()
+    world.atmospheres.params.return_value = params
+    up = np.array([0.0, 0.0, 1.0])
+
+    assert world.in_atmosphere_at(up * R)
+    assert world.air_density_at(up * R) == pytest.approx(1.0)
+    # Below sea level: as at sea level
+    assert world.air_density_at(up * (R - 100.0)) == pytest.approx(1.0)
+    # One scale height up: 1/e
+    point = up * (R + params.rayleigh_height_m)
+    assert world.air_density_at(point) == pytest.approx(math.exp(-1.0))
+    # At the top and above: none
+    for point in (up * (R + params.height_m), up * (R + 2.0 * params.height_m)):
+        assert not world.in_atmosphere_at(point)
+        assert world.air_density_at(point) == 0.0
+    world.atmospheres.params.assert_called_with(0)
+    # Airless body, open space: none
+    near_rock = np.array([1e8, 0.0, MOON.radius_m + 10.0])
+    assert not world.in_atmosphere_at(near_rock)
+    assert world.air_density_at(near_rock) == 0.0
+    assert not _world().in_atmosphere_at(up)
+    assert _world().air_density_at(up) == 0.0
+
+
+def test_temperature_is_the_climates_cooled_with_height():
+    planet = _body()
+    planet.terrain.planet = Planet(EARTHLIKE)
+    world = _world(planet)
+    direction = np.array([0.6, 0.0, 0.8])
+    sea_level = planet.terrain.planet.low_band(direction[None, :])[0, LOW_TEMPERATURE]
+
+    assert world.temperature_at(direction * R) == pytest.approx(sea_level)
+    lapse = EARTHLIKE.climate.lapse_rate_c_per_m
+    assert world.temperature_at(direction * (R + 1000.0)) == pytest.approx(
+        sea_level - 1000.0 * lapse
+    )
+    # Not below absolute zero
+    assert world.temperature_at(direction * 1e9) == ABSOLUTE_ZERO_C
+    # Not modelled: open space, a body without terrain
+    assert _world().temperature_at(direction) == 0.0
+    planet.terrain = None
+    assert world.temperature_at(direction * R) == 0.0
+
+
+def test_wind_is_still_for_now():
+    world = _world(_body())
+    np.testing.assert_array_equal(world.wind_at([0.0, 0.0, R]), np.zeros(3))
+    np.testing.assert_array_equal(_world().wind_at([0.0, 0.0, R]), np.zeros(3))
 
 
 def test_translucent_surfaces_read_the_nearest_cloudy_bodys_clouds():

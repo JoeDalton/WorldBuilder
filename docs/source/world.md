@@ -368,6 +368,22 @@ shader) is tracked once, as one node.
   already generated unless `generate`) and "up", against the bodies' gravity there
   (`up_at(point, g_constant=1.0, minimum=MIN_GRAVITY_NORM)` (0.1): None in open space or where
   gravity is weaker than `minimum`, for the game to choose).
+- **Physics helpers**, what a game's physics reads at a point (world frame,
+  metres), each by the nearest body; the interface is stable, the
+  quantities not modelled yet give 0:
+  - `gravity_at(point, g_constant=1.0)`: the bodies' gravity vector (the
+    field `up_at` reads; zeros in open space).
+  - `in_atmosphere_at(point)`: whether the point is below the top of the
+    nearest body's air.
+  - `air_density_at(point)`: the air density relative to sea level's,
+    `exp(-h / rayleigh_height_m)` over the height above sea level (1 at sea
+    level and below), 0 above the top, over airless bodies and in open space.
+  - `temperature_at(point)`: degrees Celsius, the terrain's climate at sea
+    level under the point (mean, regional patches, latitude) cooled by its
+    `lapse_rate_c_per_m`, not below absolute zero (`ABSOLUTE_ZERO_C`). 0 in
+    open space and near a body without terrain; no day and night, seasons or
+    upper atmosphere yet. About 0.35 ms a call.
+  - `wind_at(point)`: the air's velocity, m/s: zeros for now.
 - **`set_sun(direction)`**: moves the sun; every part follows.
 - **`light_at(point)`, `lights_at(points)`**: the light (direct, ambient)
   at one point or many, each by its nearest body, in the world's shadows;

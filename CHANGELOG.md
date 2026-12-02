@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- Physics helpers for client games on `World` (#76), beside `up_at` and `altitude_at`, each by the nearest body: `gravity_at(point, g_constant=1.0)` (the bodies' gravity vector, the field `up_at` reads, which now goes through it; zeros in open space), `in_atmosphere_at(point)`, `air_density_at(point)` (relative to sea level's: `exp(-h / rayleigh_height_m)` over the height above sea level, 0 above the top of the air), `temperature_at(point)` (degrees Celsius: the terrain's climate at sea level cooled by its lapse rate, floored at `ABSOLUTE_ZERO_C`; 0 in open space and near a body without terrain) and `wind_at(point)` (zeros: not modelled yet). A stable interface: what is not modelled gives 0. Docs: `world.md`
 
 ## [0.8.0] 2026-12-02
 
