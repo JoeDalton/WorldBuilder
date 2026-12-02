@@ -55,6 +55,15 @@ SKY_BIN = "sky"
 SKY_BIN_SORT = 21
 
 
+def _empty_cube() -> Texture:
+    """A 1-texel cube map of 0: a sampler's input before the sun sets its
+    own (the prominences' noise)."""
+    tex = Texture("empty_cube")
+    tex.setup_cube_map(1, Texture.T_float, Texture.F_r32)
+    tex.set_ram_image(np.zeros(6, dtype=np.float32).tobytes())
+    return tex
+
+
 @dataclass(frozen=True)
 class SkySettings(QualitySettings):
     """What the procedural sky costs (:mod:`world_builder.quality`); neither
@@ -205,9 +214,17 @@ class Sky:
             uSunFrame=LMatrix4f.ident_mat(),
             uSunSeed=0,
             uCorona=LVecBase4f(4.0, 1.5707963, 0.0, 6.0),
+            uCoronaDipole=LVecBase4f(0.0, 1.0, 2.5, 0.1),
+            uCoronaShape=LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            uCoronaColour=LVecBase3f(1.0, 1.0, 1.0),
+            uCoronaField=0,
+            uCoronaSeed=0,
             uCoronaGain=0.0,
             uCoronaSteps=0,
-            uChromosphere=LVecBase2f(0.0, 0.01),
+            uChromosphere=LVecBase2f(0.0, 0.003),
+            uChromosphereColour=LVecBase3f(1.0, 0.15, 0.04),
+            uProminenceColour=LVecBase3f(1.0, 0.15, 0.04),
+            uProminenceNoise=_empty_cube(),
             uProminence=LVecBase4f(0.0, 2.0, 0.0, 1.3),
             uProminenceSteps=0,
         )

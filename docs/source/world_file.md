@@ -134,14 +134,27 @@ bodies:
           seed: 7                   # the scales' rotations, in [0, 2^31)
         spot_cover: 0.02            # share of the 5-35 degree bands
         faculae: 0.3                # brightening near the limb, round the spots
-        chromosphere: 3e-4          # gains: shares of the disc's light
-        chromosphere_height: 0.01
+        chromosphere: 3e-4          # gains: shares of the disc's light (0: none)
+        chromosphere_height: 0.003  # its scale height (radii): no top edge
+        chromosphere_color: [1.0, 0.15, 0.04]  # its glow, linear
         prominences: 3e-3
         prominence_cover: 0.04      # share of the limb
-        corona: 1e-4                # just past the limb (the Sun's ~1e-6)
-        corona_falloff: 4.0         # light as r^-k
-        streamers: 0.5
-        corona_reach: 6.0           # radii: where it has faded out
+        prominence_color: [1.0, 0.15, 0.04]  # their glow, linear
+      corona:                       # CoronaLook, the star's envelope; null: none
+        gain: 1e-4                  # just past the limb (the Sun's ~1e-6)
+        falloff: 4.0                # light as r^-k
+        reach: 6.0                  # radii: where it has faded out
+        color: [1, 1, 1]            # its tint, linear
+        field: dipole               # dipole or rays (demo_world: C cycles them)
+        streamers: 0.5              # rays: their contrast
+        helmet: 1.5                 # dipole: the helmets' and the sheet's brightening
+        holes: 0.35                 # dipole: the open field's light over the poles
+        cusp: 2.5                   # dipole: where the loops open (radii)
+        sheet_width: 0.12           # dipole: the streamer sheet's half thickness
+        warp: 0.15                  # dipole: how far the sheet folds
+        plumes: 0.6                 # dipole: the polar plumes' contrast
+        tilt: 10.0                  # dipole: off the star's pole, degrees
+        seed: 7
 fields:
   - name: ring
     position: [x, y, z]

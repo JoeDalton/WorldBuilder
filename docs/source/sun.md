@@ -115,19 +115,83 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
 
 - the **glare**: the low sun's, and a lens glare as the disc's solid angle,
   in space too;
-- the **chromosphere** (a thin red shell's column, box-filtered over the
-  pixel), the **prominences** (a march through the 1 to 1.3 radii shell
-  beyond the limb), the **corona** (its r^-k light integrated along the ray
-  over the angle, its streamers once a ray): part F.
+- the **chromosphere** (`sunChromosphere`): an exponential layer over the
+  surface, its light falling by e every `chromosphere_height` (radii; 0.003
+  shipped) up. Along a ray of impact h it is that layer's column from the
+  camera on: `sqrt(h) exp(-(h - 1) / height)` whole (r ~ h + s^2 / 2h along
+  the ray), times the share of it ahead of the camera,
+  `erfc(-tc / sqrt(2 h height)) / 2` (tc: the closest approach's distance
+  ahead; erfc by Abramowitz and Stegun 7.1.26, its exponent joined to the
+  layer's so nothing overflows under the limb). From afar that is the limb's
+  profile, box-filtered over a wide pixel; from near the sun or inside the
+  layer, the glow along the horizon and above it, to 3 % of the integral
+  along the ray. `chromosphere: 0` turns it off (`demo_world.py`: H, live);
+  `chromosphere_color` its glow (linear);
+- the **prominences** (a march through the 1 to 1.3 radii shell beyond the
+  limb), their glow `prominence_color` (linear; shown at its hue, which the
+  display raises to 1 / 2.2: the shipped `[1.0, 0.15, 0.04]` shows
+  red-orange; it was a hard-coded pink). Their fbm of direction is baked in
+  a 256^2 cube map (`sun_surface.prominence_noise`, 0.3 s per seed: one
+  fetch a step for sixteen hashes, within 0.02 of the fbm). A ray's steps
+  follow the angle it sweeps round the sun inside the shell (one each 0.008
+  radians, from `prominence_steps` to 8 times them): a ray climbing from a
+  camera near the surface sweeps tens of degrees, where 12 steps drew each
+  flame as a stack of blobs.
+
+  Seen from near the surface, the chromosphere and the prominences were
+  cut flat a few degrees over the horizon: a ray climbing from there has
+  its closest approach behind the camera, under a radius from the centre,
+  and both drew nothing for such a ray (the corona had the same fault,
+  fixed before). They now stop only at the disc ahead. Cost at 2560 x 1440,
+  636 km over the surface looking along it: 5.5 ms a frame (6.2 with the
+  old 12 hashed steps; 13.4 with the finer steps hashed); from 3 and 10
+  radii, the sky pass 1.57 and 1.06 ms (1.73 and 1.11);
+- the **corona**, the star's envelope (below).
 
 They stop at what is in front of the sky (a bloom over foreground edges needs
 the HDR pipeline). The corona shows round the moon in a total eclipse.
 
-`SunSurfaceLook` holds every artist value (its magma, limb terms, glare,
-spot cover, faculae, rotation, the chromosphere, prominences and corona
-gains, the corona's falloff, streamers and reach);
-`SunSettings` what it costs (`glare`, `detail`, `prominence_steps`,
-`corona_steps`; [Quality settings](quality.md)).
+`SunSurfaceLook` holds the surface's artist values (its magma, limb terms,
+glare, spot cover, faculae, rotation, the chromosphere and prominences);
+`StarLook.corona` the corona's (`CoronaLook`); `SunSettings` what they cost
+(`glare`, `detail`, `prominence_steps`, `corona_steps`;
+[Quality settings](quality.md)).
+
+## The corona: the star's envelope
+
+The corona is not the surface's: it is the star's envelope
+(`StarLook.corona`, `world_builder.sky.corona.CoronaLook`; world file
+`star.corona`, null for none), an emissive, optically thin shell out to
+`reach` radii. Its light along a ray is summed in the frame of
+`shaders/envelope.glsl`, which knows nothing of stars: the ray in the body's
+frame and radii, from the camera (inside the shell or not) to where it
+leaves it (`envelopeArc`), walked in the angle theta of s = h tan(theta)
+(`envelopePoint`), where a light falling as r^-k is h^(1-k) cos^(k-2)(theta)
+dtheta: smooth however near the camera or the body, so `corona_steps` (8 to
+16) are enough. A gas giant's haze would reuse that frame with a model of
+its own (scattering, where the corona only emits). The corona's model,
+`sky/shaders/corona.glsl` (`sunCorona`), gives each step its structure, by
+`field`:
+
+- **`rays`**: the old corona: a noise of the direction where the ray passes
+  nearest the star, brighter toward the equator (`streamers`: its
+  contrast).
+- **`dipole`** (shipped): the shape of a dipole magnetic field, its axis
+  `tilt` degrees off the star's pole. A point's field line tops out at
+  r / sin^2(colatitude): where that is under the `cusp` (2.5 radii, the
+  Sun's), the loops are closed and bright (1 + `helmet`): the helmets, their
+  edges soft (fading over tops from 0.6 to 1.4 cusps). Past the cusp the
+  field is open: only the streamer sheet round the magnetic equator stays
+  bright (`sheet_width`, folded by `warp`); elsewhere the coronal holes
+  (`holes`), with thin `plumes` along their radial lines. The folds' and
+  plumes' noises are read once a ray (where it passes nearest the star): two
+  noises a step cost +1.3 to +1.9 ms at 2560 x 1440 near the sun; read once,
+  the dipole costs what the rays do at 3 radii (1.73 against 1.69 ms for the
+  sky pass) and +0.3 ms at 10 (1.11 against 0.79).
+
+`color` tints it (white: the star's light, as the real corona scatters
+it). `demo_world.py`'s C cycles the file's field, the other one and none,
+live (`SunImpostor.set_corona`), to compare them.
 
 ## The magma
 

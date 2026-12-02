@@ -45,6 +45,9 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     U / I      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
     V          auto-exposure on / off (off: the home planet's look, as tuned)
+    C          the star's corona: its file's field, the other, none (to
+               compare the dipole field with the random rays)
+    H          the star's chromosphere off / on (as its file has it)
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -87,6 +90,7 @@ from world_builder.post import (  # noqa: E402
 )
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
+from world_builder.sky.corona import CoronaField  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 
 DEFAULT_WORLD = tools.DEFAULT_WORLD
@@ -474,7 +478,11 @@ class WorldDemo(ShowBase):
         exposure = "off"
         if self.world.world.auto_exposure:
             exposure = f"x{self.world.world.exposure:.3g}"
-        lines.append(f"render: {depth.describe()}   auto-exposure (V) {exposure}")
+        lines.append(
+            f"render: {depth.describe()}   auto-exposure (V) {exposure}"
+            f"   corona (C) {self._corona_name()}"
+            f"   chromosphere (H) {self._chromosphere_name()}"
+        )
         self._show_hud(lines)
 
     def hide_hud(self) -> None:
@@ -532,6 +540,8 @@ class WorldDemo(ShowBase):
             ("i", self._sharpen, [0.1]),
             ("n", self._toggle_native, []),
             ("v", self._toggle_exposure, []),
+            ("c", self._cycle_corona, []),
+            ("h", self._toggle_chromosphere, []),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -642,6 +652,51 @@ class WorldDemo(ShowBase):
         world = self.world.world
         world.auto_exposure = not world.auto_exposure
         print(f"auto-exposure: {'on' if world.auto_exposure else 'off'}")
+
+    def _corona_name(self) -> str:
+        disc = self.world.world.sun_disc
+        if disc is None or disc.corona is None:
+            return "none"
+        return disc.corona.field.value
+
+    def _cycle_corona(self) -> None:
+        """The star's corona: its file's field, the other one, none, and
+        back (live, the look's other knobs kept)."""
+        world = self.world.world
+        disc = world.sun_disc
+        star = None if world.star is None else world.star.look.star
+        if disc is None or star is None or star.corona is None:
+            return
+        own = star.corona
+        other = replace(
+            own,
+            field=CoronaField.RAYS
+            if own.field is CoronaField.DIPOLE
+            else CoronaField.DIPOLE,
+        )
+        cycle = [own, other, None]
+        at = next((i for i, c in enumerate(cycle) if c == disc.corona), 2)
+        disc.set_corona(cycle[(at + 1) % len(cycle)])
+        print(f"corona: {self._corona_name()}")
+
+    def _chromosphere_name(self) -> str:
+        disc = self.world.world.sun_disc
+        if disc is None or disc.surface.chromosphere <= 0.0:
+            return "off"
+        return "on"
+
+    def _toggle_chromosphere(self) -> None:
+        """The star's chromosphere off, and back to its file's (live)."""
+        world = self.world.world
+        disc = world.sun_disc
+        if disc is None or world.star is None:
+            return
+        own = world.star.look.star.surface
+        if own is None or own.chromosphere <= 0.0:
+            return
+        gain = 0.0 if disc.surface.chromosphere > 0.0 else own.chromosphere
+        disc.set_surface(replace(disc.surface, chromosphere=gain))
+        print(f"chromosphere: {self._chromosphere_name()}")
 
     def _toggle_native(self) -> None:
         """Native (scale 1, no AA, no FSR), and back to what it was."""

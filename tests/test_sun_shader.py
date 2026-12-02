@@ -65,7 +65,9 @@ def test_the_shader_sees_the_sun_at_infinity_as_one_direction(window, tmp_path):
 @pytest.mark.parametrize("gain_points", [(), ((2.0, 0.5), (20.0, 2.0), (300.0, 1.2))])
 def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
     centre = (D_REF, 3e9, -2e9)
-    star = StarLook(reference_distance=D_REF, gain_points=gain_points, surface=None)
+    star = StarLook(
+        reference_distance=D_REF, gain_points=gain_points, surface=None, corona=None
+    )
     sun = SunGeometry(centre, R, star)
     shadows = Shadows()
     shadows.set_sun_geometry(sun)

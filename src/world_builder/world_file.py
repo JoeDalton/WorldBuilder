@@ -36,7 +36,8 @@ rules, and ``docs/source/world_file.md`` for the keys)::
         density: 1408
         planet: null
         radius: 6.957e8
-        star: {color: [..], reference_distance: .., gain_points: [..], surface: {...}}
+        star: {color: [..], reference_distance: .., gain_points: [..], surface: {...},
+               corona: {...}}
         atmosphere: null, clouds: null, ocean: null, ambient: .., exposure: ..
     fields:
       - name: ring

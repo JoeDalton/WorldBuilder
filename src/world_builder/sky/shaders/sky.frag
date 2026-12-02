@@ -1,8 +1,8 @@
 #version 330
 
 // The sky: the background (painted, or the procedural glow) seen through
-// every atmosphere, the air's light, and the sun's glare, corona,
-// chromosphere and prominences (sun_surface.glsl).
+// every atmosphere, the air's light, and the sun's glare, corona and
+// prominences (sun_surface.glsl).
 // Drawn first, behind everything; what is drawn over it applies the
 // atmospheres itself. Tonemapped like the terrain. The sun's disc is drawn
 // just after it (sun.frag, the sun impostor), then the procedural stars as

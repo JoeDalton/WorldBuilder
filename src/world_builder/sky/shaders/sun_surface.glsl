@@ -9,6 +9,7 @@
 
 #pragma include "../../shaders/hash_noise.glsl"
 #pragma include "../../shaders/magma.glsl"
+#pragma include "corona.glsl"
 
 uniform vec3  uSunRadiance;     // the disc's linear radiance (before the air)
 uniform vec4  uSunDisc;         // toward the sun (unit), its distance in its radii
@@ -145,63 +146,46 @@ vec3 sunSurface(vec3 p, float mu, float footprint, int detail, vec4 spots, uint 
     return light;
 }
 
-// The chromosphere: a shell from the surface to 1 + width radii, its light
-// as the column through it at impact h (radii), box-filtered over a pixel's
-// footprint there; 1 at the limb.
-float sunChromosphere(float h, float width, float footprint) {
-    float a = 1.0 + width;
-    float peak = 2.0 * sqrt(a * a - 1.0);
-    if (footprint < width / 16.0) {
-        return h < 1.0 || h > a ? 0.0 : 2.0 * sqrt(a * a - h * h) / peak;
+// Abramowitz & Stegun 7.1.26: erfc(x) = sunErfcP(x) exp(-x^2), x >= 0,
+// within 1.5e-7.
+float sunErfcP(float x) {
+    float t = 1.0 / (1.0 + 0.3275911 * x);
+    return t * (0.254829592 + t * (-0.284496736 + t * (1.421413741
+           + t * (-1.453152027 + t * 1.061405429))));
+}
+
+// The chromosphere: an exponential layer over the surface, its light
+// falling by e every height (radii) up. Its column along a ray of impact h
+// whose closest approach is tc ahead of the camera, from the camera on,
+// against the limb's seen from afar: sqrt(h) exp(-(h - 1) / height) whole
+// (r ~ h + s^2 / 2h along it), times the share ahead of the camera,
+// erfc(-tc / sqrt(2 h height)) / 2: whole from afar, and seen from inside
+// the layer or near it as well (a ray climbing from a near camera, its
+// closest approach behind it, under a radius). 0 into the disc ahead.
+// Box-filtered over a pixel's footprint (radii) where it is wide.
+float sunChromosphere(float h, float tc, float height, float footprint) {
+    float hh = max(h, 1e-3);
+    float x = -tc / sqrt(2.0 * hh * height);
+    float ax = abs(x);
+    if (footprint < height / 16.0) {
+        if (h < 1.0 && tc > 0.0) {
+            return 0.0;
+        }
+        // the share's exponent joined to the layer's: no overflow under
+        // the limb, where exp(-(h - 1) / height) is huge
+        float layer = -(hh - 1.0) / height;
+        float tail = 0.5 * sunErfcP(ax) * exp(min(layer - ax * ax, 80.0));
+        float whole = exp(min(layer, 80.0));
+        return sqrt(hh) * (x >= 0.0 ? tail : whole - tail);
     }
     float lo = max(h - 0.5 * footprint, 1.0);
-    float hi = min(h + 0.5 * footprint, a);
+    float hi = h + 0.5 * footprint;
     if (hi <= lo) {
         return 0.0;
     }
-    // The column's integral, 2 F with F(x) = (x sqrt(a^2 - x^2) + a^2
-    // asin(x / a)) / 2, asin(x / a) = pi / 2 - 2 asin(sqrt((a - x) / 2a)):
-    // stable near the shell's top, where asin(x / a) is not in float32.
-    float uhi = a - hi;
-    float ulo = a - lo;
-    float fhi = hi * sqrt(uhi * (a + hi)) - 2.0 * a * a * asin(sqrt(uhi / (2.0 * a)));
-    float flo = lo * sqrt(ulo * (a + lo)) - 2.0 * a * a * asin(sqrt(ulo / (2.0 * a)));
-    return (fhi - flo) / (footprint * peak);
-}
-
-// The corona's light along a ray, against what it is at the limb seen from
-// afar (1): its brightness falls as r^-k, so along a ray of impact h > 1
-// (radii) and closest approach at tc (from the camera) it is h^(1-k) times
-// the integral of cos^(k-2) over the angle theta (s = h tan theta) from the
-// camera's to the far end, over beta (that integral whole): steps of it,
-// exact for a far camera. Streamers: an fbm of the direction where the ray
-// passes nearest the sun in front of the camera (o: the camera from the
-// sun's centre, d: the ray, sun frame), as much as streamers says (once a
-// ray: its brightest part); reach: where it has faded out.
-float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, int steps, uint seed) {
-    float k = corona.x;
-    // Into the disc (h <= 1 ahead of the camera): the disc's light. A ray
-    // leaving the sun (its closest approach behind the camera) has the
-    // corona in front whatever its h: no edge at h = 1 there.
-    if ((h <= 1.0 && tc > 0.0) || h >= corona.w || steps <= 0) {
-        return 0.0;
-    }
-    h = max(h, 1e-4);
-    float t0 = atan(-tc, h);
-    float t1 = 0.5 * 3.14159265;
-    float span = (t1 - t0) / float(steps);
-    float sum = 0.0;
-    for (int i = 0; i < steps; ++i) {
-        float theta = t0 + (float(i) + 0.5) * span;
-        sum += pow(cos(theta), k - 2.0);
-    }
-    vec3 q = o + d * max(tc, 0.0);
-    vec3 dirq = normalize(q);
-    float n = valueFbm(dirq * 4.0 + vec3(0.0, 0.0, 0.3 * length(q)), seed + 53u, 2);
-    float equator = 1.0 - abs(dirq.z);
-    float streamer = max(1.0 + corona.z * (2.0 * n - 1.0 + 0.5 * (equator - 0.5)), 0.0);
-    float light = pow(h, 1.0 - k) * sum * span / corona.y * streamer;
-    return light * (1.0 - smoothstep(0.7 * corona.w, corona.w, h));
+    float column = height * (exp(-(lo - 1.0) / height) - exp(-(hi - 1.0) / height));
+    float tail = 0.5 * sunErfcP(ax) * exp(-ax * ax);
+    return sqrt(max(h, 1.0)) * column / footprint * (x >= 0.0 ? tail : 1.0 - tail);
 }
 
 // The prominences' column (radii of density) along a ray of impact h (from
@@ -210,11 +194,29 @@ float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, int steps, uint 
 // threshold and mean (its share past threshold: what a pixel too wide for
 // them shows) from the look; footprint a pixel's width there (radii).
 const float SUN_PROMINENCE_FREQUENCY = 14.0;
+// Their fbm of direction (valueFbm(dir * SUN_PROMINENCE_FREQUENCY, seed + 71u,
+// 2)), baked in a cube map: one fetch a step for its sixteen hashes
+uniform samplerCube uProminenceNoise;
 const float SUN_PROMINENCE_TAPER = 0.5;  // the threshold's rise a radius up
 const float SUN_PROMINENCE_SIZE = 0.03;  // their width, radii (the fade)
+// A ray's steps follow the angle it sweeps round the sun inside the shell
+// (a near camera's climbing ray: tens of degrees): one this many radians
+// apart, from steps up to SUN_PROMINENCE_MAX_STEPS times them
+const float SUN_PROMINENCE_STEP_ANGLE = 0.008;
+const int SUN_PROMINENCE_MAX_STEPS = 8;
+
+// The steps a ray from ta to tb takes for a setting of steps.
+int sunProminenceSteps(vec3 o, vec3 d, float ta, float tb, int steps) {
+    float swept = acos(clamp(dot(normalize(o + d * ta), normalize(o + d * tb)), -1.0, 1.0));
+    int wanted = int(ceil(swept / SUN_PROMINENCE_STEP_ANGLE));
+    return clamp(wanted, steps, SUN_PROMINENCE_MAX_STEPS * steps);
+}
 float sunProminences(vec3 o, vec3 d, float h, float tc, float threshold, float mean,
                      float top, float footprint, int steps, uint seed) {
-    if (h < 1.0 || h >= top || steps <= 0) {
+    // Into the disc ahead: behind it. A ray leaving the sun (its closest
+    // approach behind the camera, under a radius from a camera near it)
+    // crosses the shell all the same (they were cut there, a flat line).
+    if ((h < 1.0 && tc > 0.0) || h >= top || steps <= 0) {
         return 0.0;
     }
     float half_ = sqrt(top * top - h * h);
@@ -224,6 +226,7 @@ float sunProminences(vec3 o, vec3 d, float h, float tc, float threshold, float m
         return 0.0;
     }
     float kept = sunFadeIn(SUN_PROMINENCE_SIZE, footprint);
+    steps = sunProminenceSteps(o, d, ta, tb, steps);
     float dt = (tb - ta) / float(steps);
     float column = 0.0;
     for (int i = 0; i < steps; ++i) {
@@ -233,7 +236,8 @@ float sunProminences(vec3 o, vec3 d, float h, float tc, float threshold, float m
         float thinning = 1.0 - smoothstep(0.0, top - 1.0, above);
         float density = mean * thinning;
         if (kept > 0.0) {
-            float n = valueFbm(q / r * SUN_PROMINENCE_FREQUENCY, seed + 71u, 2);
+            // the fbm of direction, baked (sun_surface.prominence_noise)
+            float n = textureLod(uProminenceNoise, q, 0.0).r;
             float at = threshold + above * SUN_PROMINENCE_TAPER;
             density = mix(density, smoothstep(at, at + 0.1, n), kept);
         }
@@ -244,22 +248,27 @@ float sunProminences(vec3 o, vec3 d, float h, float tc, float threshold, float m
 
 // What is above the surface along a view ray, with its inputs (the sky's
 // node: the impostor sets them; the sky draws it on its pixels, the impostor
-// over its cap): the corona, the chromosphere and prominences, as light
+// over its cap): the corona, the chromosphere and the prominences, as light
 // (before the air in front), against the disc's light; coverage: the disc's
 // share of the pixel (they are behind it).
 uniform mat3  uSunFrame;         // world -> the sun's own frame (turned with it)
 uniform int   uSunSeed;
-uniform vec4  uCorona;           // falloff k, beta(k), streamers, reach (radii)
+// The corona (world_builder.sky.corona.shader_inputs; StarLook.corona)
+uniform vec4  uCorona;           // falloff k, beta(k), the rays' contrast, reach (radii)
+uniform vec4  uCoronaDipole;     // helmet, holes, cusp (radii), sheet width
+uniform vec4  uCoronaShape;      // warp, plumes, tilt (radians)
+uniform vec3  uCoronaColour;
+uniform int   uCoronaField;      // 0 rays, 1 dipole
+uniform int   uCoronaSeed;
 uniform float uCoronaGain;       // at the limb, a share of the disc's light
 uniform int   uCoronaSteps;
-uniform vec2  uChromosphere;     // gain, height (radii)
+uniform vec2  uChromosphere;     // gain (0: none), scale height (radii)
+uniform vec3  uChromosphereColour;  // its glow, against the disc's light
+// The prominences' glow, against the disc's light
+// (SunSurfaceLook.prominence_color)
+uniform vec3  uProminenceColour;
 uniform vec4  uProminence;       // gain, threshold, mean, top (radii)
 uniform int   uProminenceSteps;
-
-// The chromosphere's and the prominences' light (H-alpha red), against the
-// disc's
-const vec3 SUN_CHROMOSPHERE_COLOUR = vec3(1.0, 0.32, 0.42);
-const vec3 SUN_PROMINENCE_COLOUR = vec3(1.0, 0.28, 0.34);
 
 vec3 sunAboveAlong(vec3 dir, vec3 disc) {
     vec3 L = uSunDisc.xyz;
@@ -275,12 +284,14 @@ vec3 sunAboveAlong(vec3 dir, vec3 disc) {
     float tc = D * dot(dir, L);
     uint seed = uint(uSunSeed);
     float footprint = max(tc, 1e-3) * uSunPixelAngle;
-    vec3 above = vec3(uCoronaGain * sunCorona(o, ds, h, tc, uCorona, uCoronaSteps, seed));
-    if (tc > 0.0) {  // the rim ahead of the camera (behind it: none)
-        above += uChromosphere.x * sunChromosphere(h, uChromosphere.y, footprint)
-                 * SUN_CHROMOSPHERE_COLOUR;
+    vec3 above = uCoronaGain * uCoronaColour
+                 * sunCorona(o, ds, h, tc, uCorona, uCoronaDipole, uCoronaShape, uCoronaField,
+                             uCoronaSteps, uint(uCoronaSeed));
+    if (uChromosphere.x > 0.0) {
+        above += uChromosphere.x * uChromosphereColour
+                 * sunChromosphere(h, tc, uChromosphere.y, footprint);
     }
-    above += uProminence.x * SUN_PROMINENCE_COLOUR
+    above += uProminence.x * uProminenceColour
              * sunProminences(o, ds, h, tc, uProminence.y, uProminence.z, uProminence.w,
                               footprint, uProminenceSteps, seed);
     return above * (1.0 - disc.x);

@@ -35,7 +35,8 @@ a file)::
                 position=(6.0e10, -7.5e10, 1.1e11),
                 radius=6.957e8,
                 mass=1.989e30,
-                star=StarLook(surface=solar_surface),  # its magma, spots, corona
+                # its magma, spots; its envelope
+                star=StarLook(surface=solar_surface, corona=CoronaLook()),
             ),
         ],
         sky=SkyLook(),
@@ -115,6 +116,7 @@ from world_builder.settings import WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, Shadows
 from world_builder.shadows.casters import CasterMap
 from world_builder.sky import Sky
+from world_builder.sky.corona import CoronaLook
 from world_builder.sky.starfield import NebulaStyle, Starfield
 from world_builder.sky.sun import SunImpostor, SunSurfaceLook
 from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
@@ -178,14 +180,19 @@ class StarLook:
         (distance in the star's radii, factor) pairs, distances increasing,
         interpolated in log-log and clamped at both ends; () = none
     :ivar surface: its disc's look (:class:`SunSurfaceLook`: limb
-        darkening, glare, its magma, corona); keyword only, no default: None
-        draws no disc (the world's dark stand-in without a star)
+        darkening, glare, its magma, spots, chromosphere, prominences);
+        keyword only, no default: None draws no disc (the world's dark
+        stand-in without a star)
+    :ivar corona: its envelope (:class:`~world_builder.sky.corona.CoronaLook`:
+        its light round it, rays or a dipole field's); keyword only, no
+        default: None draws none (drawn with the disc: needs a surface)
     """
 
     color: tuple[float, float, float] = (2.6, 2.5, 2.35)
     reference_distance: float | None = None
     gain_points: tuple[tuple[float, float], ...] = ()
     surface: SunSurfaceLook | None = field(kw_only=True)
+    corona: CoronaLook | None = field(kw_only=True)
 
     def __post_init__(self) -> None:
         if self.reference_distance is not None and not self.reference_distance > 0.0:
@@ -658,6 +665,7 @@ class World:
                     color=(0.0, 0.0, 0.0),
                     reference_distance=DARK_STAR_DISTANCE,
                     surface=None,
+                    corona=None,
                 ),
             )
             if sky is not None:
@@ -925,7 +933,9 @@ class World:
         self.sun_disc: SunImpostor | None = None
         surface = None if self.star is None else self.star.look.star.surface
         if self.sky is not None and surface is not None:
-            self.sun_disc = SunImpostor(self.sky, surface, self.settings.sun)
+            self.sun_disc = SunImpostor(
+                self.sky, surface, self.settings.sun, self.star.look.star.corona
+            )
 
         self.light_scale = float(light_scale)
         #: The game's models lit where they are (:meth:`track_light`)

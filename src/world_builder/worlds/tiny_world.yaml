@@ -44,12 +44,25 @@ bodies:
           seed: 7
         spot_cover: 0.02
         faculae: 0.3
-        chromosphere: 0.0003
-        chromosphere_height: 0.01
+        chromosphere: 0.0003         # its light at the limb (0: none)
+        chromosphere_height: 0.003   # its scale height (radii): its light falls by e each
+        chromosphere_color: [1.0, 0.15, 0.04]  # its glow, linear
         prominences: 0.003
         prominence_cover: 0.04
-        corona: 0.0001
-        corona_falloff: 4.0
-        streamers: 0.5
-        corona_reach: 6.0
+        prominence_color: [1.0, 0.15, 0.04]  # their glow, linear
+      corona:                     # its envelope (CoronaLook): its light round it
+        gain: 0.0001              # just past the limb, a share of the disc's light
+        falloff: 4.0              # its light falls as r^-falloff
+        reach: 6.0                # where it has faded out (radii)
+        color: [1.0, 1.0, 1.0]    # its tint, linear
+        field: dipole             # dipole (helmets, sheet, holes, plumes) or rays
+        streamers: 0.5            # rays: their contrast
+        helmet: 1.5               # dipole: the loops' and the sheet's brightening
+        holes: 0.35               # dipole: the open field's light over the poles
+        cusp: 2.5                 # dipole: where the loops open (radii)
+        sheet_width: 0.12         # dipole: the streamer sheet's half thickness
+        warp: 0.15                # dipole: how far the sheet folds
+        plumes: 0.6               # dipole: the polar plumes' contrast
+        tilt: 10.0                # dipole: off the star's pole, degrees
+        seed: 7
 fields: []

@@ -2,7 +2,8 @@
 The sun's surface and what is above it, on the CPU: the twins of
 ``shaders/sun_surface.glsl``'s functions of the same names (the GPU tests read
 the shader's back against them), and what the impostor's inputs are made of
-(:func:`spot_threshold`, :func:`prominence_threshold`, :func:`corona_beta`).
+(:func:`spot_threshold`, :func:`prominence_threshold`); the corona is
+:mod:`world_builder.sky.corona`'s.
 
 Points are in the sun's own frame (turned with it), in its radii. The hash is
 pcg3d on 32-bit integers, the shader's exactly; its numbers keep 24 bits, so
@@ -22,14 +23,14 @@ from world_builder.hash_noise import fbm, hash01, pcg3d, value_noise
 from world_builder.magma import MagmaInputs
 
 __all__ = [
+    "chromosphere",
     "PROMINENCE_FREQUENCY",
     "SPOT_FREQUENCY",
-    "chromosphere",
-    "corona",
-    "corona_beta",
     "fbm",
     "hash01",
     "pcg3d",
+    "prominence_noise",
+    "prominence_noise_texture",
     "prominence_threshold",
     "PROMINENCE_TOP",
     "prominences",
@@ -60,7 +61,6 @@ SPOT_COOLING = np.array([1.0, 1.8, 2.6])
 #: The seeds' offsets per layer (the GLSL's seed + ...)
 SPOT_SEED = 31
 PROMINENCE_SEED = 71
-CORONA_SEED = 53
 
 
 def spot_band(p: ArrayLike) -> np.ndarray:
@@ -69,62 +69,55 @@ def spot_band(p: ArrayLike) -> np.ndarray:
     return _smoothstep(0.06, 0.12, z) * (1.0 - _smoothstep(0.52, 0.62, z))
 
 
-def chromosphere(h: ArrayLike, width: float, footprint: float) -> np.ndarray:
-    """``sunChromosphere``: the shell's column at impact h, box-filtered over
-    a pixel's footprint (radii); 1 at the limb."""
-    h = np.asarray(h, dtype=np.float64)
-    a = 1.0 + width
-    peak = 2.0 * math.sqrt(a * a - 1.0)
-    if footprint < width / 16.0:
-        inside = (h >= 1.0) & (h <= a)
-        return np.where(inside, 2.0 * np.sqrt(np.maximum(a * a - h * h, 0)) / peak, 0)
-    lo = np.maximum(h - 0.5 * footprint, 1.0)
-    hi = np.minimum(h + 0.5 * footprint, a)
-
-    def integral(x):  # as the shader, stable near the shell's top
-        u = np.maximum(a - x, 0.0)
-        return x * np.sqrt(u * (a + x)) - 2.0 * a * a * np.arcsin(np.sqrt(u / (2 * a)))
-
-    return np.where(hi > lo, (integral(hi) - integral(lo)) / (footprint * peak), 0.0)
+#: The prominences' noise cube map's side, texels: its features (the fbm's
+#: finer octave, 1/28 radian) 6 texels wide or more
+PROMINENCE_CUBE_SIZE = 256
 
 
 @functools.cache
-def corona_beta(k: float) -> float:
-    """:returns: the integral of cos^(k - 2) over (-pi/2, pi/2): the
-    corona's column at the limb seen from afar (its brightness's unit)"""
-    return math.sqrt(math.pi) * math.gamma((k - 1.0) / 2.0) / math.gamma(k / 2.0)
+def prominence_noise(seed: int, size: int = PROMINENCE_CUBE_SIZE) -> np.ndarray:
+    """:returns: (6, size, size) float32, the prominences' fbm of direction
+    (:func:`prominences`' ``n``) at every texel of a cube map, in OpenGL's
+    face order and layout (:func:`world_builder.sky.starfield.cube_directions`)"""
+    from world_builder.sky.starfield import cube_directions
+
+    dirs = cube_directions(size)
+    n = fbm(dirs * PROMINENCE_FREQUENCY, seed + PROMINENCE_SEED, 2)
+    return n.astype(np.float32)
 
 
-def corona(
-    o: np.ndarray,
-    d: np.ndarray,
-    h: float,
-    tc: float,
-    k: float,
-    streamers: float,
-    reach: float,
-    steps: int,
-    seed: int,
-) -> float:
-    """``sunCorona`` for one ray (o the camera from the sun's centre, d the
-    ray, sun frame; h its impact, tc its closest approach from the camera)."""
-    if (h <= 1.0 and tc > 0.0) or h >= reach or steps <= 0:
-        return 0.0  # into the disc ahead (behind the camera: the corona)
-    h = max(h, 1e-4)
-    t0, t1 = math.atan2(-tc, h), 0.5 * math.pi
-    span = (t1 - t0) / steps
-    theta = t0 + (np.arange(steps) + 0.5) * span
-    total = float(np.sum(np.cos(theta) ** (k - 2.0)))
-    q = np.asarray(o, dtype=np.float64) + np.asarray(d) * max(tc, 0.0)
-    length = float(np.linalg.norm(q))
-    dirq = q / length
-    n = float(
-        fbm((dirq * 4.0 + [0.0, 0.0, 0.3 * length])[None], seed + CORONA_SEED, 2)[0]
-    )
-    equator = 1.0 - abs(dirq[2])
-    streamer = max(1.0 + streamers * (2.0 * n - 1.0 + 0.5 * (equator - 0.5)), 0.0)
-    light = h ** (1.0 - k) * total * span / corona_beta(k) * streamer
-    return light * (1.0 - float(_smoothstep(0.7 * reach, reach, h)))
+@functools.cache
+def prominence_noise_texture(seed: int):
+    """:returns: :func:`prominence_noise` as a float cube map (linear, no
+    mipmaps): what the shader reads (``uProminenceNoise``), one fetch a step
+    for the fbm's sixteen hashes"""
+    from panda3d.core import SamplerState, Texture
+
+    data = prominence_noise(seed)
+    tex = Texture("sun_prominence_noise")
+    tex.setup_cube_map(data.shape[1], Texture.T_float, Texture.F_r32)
+    tex.set_ram_image(np.ascontiguousarray(data).tobytes())
+    tex.set_minfilter(SamplerState.FT_linear)
+    tex.set_magfilter(SamplerState.FT_linear)
+    tex.set_wrap_u(SamplerState.WM_clamp)
+    tex.set_wrap_v(SamplerState.WM_clamp)
+    return tex
+
+
+#: The GLSL's SUN_PROMINENCE_STEP_ANGLE, SUN_PROMINENCE_MAX_STEPS
+PROMINENCE_STEP_ANGLE = 0.008
+PROMINENCE_MAX_STEPS = 8
+
+
+def prominence_steps(o, d, ta: float, tb: float, steps: int) -> int:
+    """``sunProminenceSteps``: a ray's steps from ta to tb, following the
+    angle it sweeps round the sun (one each PROMINENCE_STEP_ANGLE), from
+    *steps* to PROMINENCE_MAX_STEPS times them."""
+    a = np.asarray(o, dtype=np.float64) + np.asarray(d) * ta
+    b = np.asarray(o, dtype=np.float64) + np.asarray(d) * tb
+    cos = float(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)))
+    wanted = math.ceil(math.acos(min(max(cos, -1.0), 1.0)) / PROMINENCE_STEP_ANGLE)
+    return min(max(wanted, steps), PROMINENCE_MAX_STEPS * steps)
 
 
 def prominences(
@@ -140,13 +133,14 @@ def prominences(
     seed: int,
 ) -> float:
     """``sunProminences`` for one ray."""
-    if h < 1.0 or h >= top or steps <= 0:
+    if (h < 1.0 and tc > 0.0) or h >= top or steps <= 0:
         return 0.0
     half = math.sqrt(top * top - h * h)
     ta, tb = max(tc - half, 0.0), tc + half
     if tb <= ta:
         return 0.0
     kept = float(_smoothstep(1.5, 4.0, 0.03 / max(footprint, 1e-9)))
+    steps = prominence_steps(o, d, ta, tb, steps)
     dt = (tb - ta) / steps
     t = ta + (np.arange(steps) + 0.5) * dt
     q = o + d * t[:, None]
@@ -159,6 +153,54 @@ def prominences(
         at = threshold + above * 0.5
         density = density + (_smoothstep(at, at + 0.1, n) - density) * kept
     return float(np.sum(density) * dt)
+
+
+#: Abramowitz & Stegun 7.1.26: erfc(x) = P(x) exp(-x^2) for x >= 0, within
+#: 1.5e-7 (the GLSL's sunErfcP)
+_ERFC_P = 0.3275911
+_ERFC_A = (0.254829592, -0.284496736, 1.421413741, -1.453152027, 1.061405429)
+
+
+def _erfc_p(x: np.ndarray) -> np.ndarray:
+    t = 1.0 / (1.0 + _ERFC_P * x)
+    a1, a2, a3, a4, a5 = _ERFC_A
+    return t * (a1 + t * (a2 + t * (a3 + t * (a4 + t * a5))))
+
+
+def chromosphere(
+    h: ArrayLike, tc: ArrayLike, height: float, footprint: float
+) -> np.ndarray:
+    """``sunChromosphere``: an exponential layer's column (its light falling
+    by e every *height* up) along a ray of impact h whose closest approach
+    is tc ahead of the camera, from the camera on, against the limb's seen
+    from afar: ``sqrt(h) exp(-(h - 1) / height)`` whole (r ~ h + s^2 / 2h),
+    times the share of it ahead of the camera, ``erfc(-tc / sqrt(2 h
+    height)) / 2``; 0 into the disc ahead; box-filtered over a pixel's
+    footprint (radii) where it is wide."""
+    h = np.asarray(h, dtype=np.float64)
+    tc = np.broadcast_to(np.asarray(tc, dtype=np.float64), h.shape)
+    into_disc = (h < 1.0) & (tc > 0.0)
+    hh = np.maximum(h, 1e-3)
+    x = -tc / np.sqrt(2.0 * hh * height)
+    ax = np.abs(x)
+    with np.errstate(over="ignore"):
+        # the share ahead, its exponent joined to the layer's (no overflow
+        # under the limb, where exp(-(h - 1) / height) is huge)
+        tail = (
+            0.5 * _erfc_p(ax) * np.exp(np.minimum(-(hh - 1.0) / height - ax * ax, 80.0))
+        )
+        whole = np.exp(np.minimum(-(hh - 1.0) / height, 80.0))
+    sharp = np.sqrt(hh) * np.where(x >= 0.0, tail, whole - tail)
+    if footprint < height / 16.0:
+        return np.where(into_disc, 0.0, sharp)
+    # a wide pixel (seen from afar): the limb's profile box-filtered (its
+    # part on the disc dark), times the share ahead at its centre
+    lo = np.maximum(h - 0.5 * footprint, 1.0)
+    hi = h + 0.5 * footprint
+    column = height * (np.exp(-(lo - 1.0) / height) - np.exp(-(hi - 1.0) / height))
+    boxed = np.where(hi > lo, np.sqrt(np.maximum(h, 1.0)) * column / footprint, 0.0)
+    tail = 0.5 * _erfc_p(ax) * np.exp(-ax * ax)
+    return boxed * np.where(x >= 0.0, tail, 1.0 - tail)
 
 
 def fade_in(cell_radii: float, footprint: ArrayLike) -> np.ndarray:

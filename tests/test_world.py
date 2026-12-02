@@ -36,6 +36,7 @@ from world_builder.ocean import Sea
 from world_builder.settings import WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, SUN_ANGULAR_RADIUS, Shadows
 from world_builder.sky import Sky
+from world_builder.sky.corona import CoronaLook
 from world_builder.sun import SunGeometry
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS
@@ -202,7 +203,9 @@ FAR_SUN_M = 1e20
 
 def _far_sun(toward=(0.0, 0.0, 1.0), color=(2.0, 2.0, 2.0)) -> SunGeometry:
     radius = FAR_SUN_M * math.sin(SUN_ANGULAR_RADIUS)
-    star = StarLook(color=color, reference_distance=FAR_SUN_M, surface=None)
+    star = StarLook(
+        color=color, reference_distance=FAR_SUN_M, surface=None, corona=None
+    )
     return SunGeometry(np.multiply(toward, FAR_SUN_M), radius, star)
 
 
@@ -221,6 +224,7 @@ def _sun(
         radius = distance * math.sin(SUN_ANGULAR_RADIUS)
     star.setdefault("reference_distance", distance)
     star.setdefault("surface", SOLAR_SURFACE)
+    star.setdefault("corona", CoronaLook())
     return BodyLook(
         "sun",
         None,
@@ -976,7 +980,7 @@ def test_open_space_builds_and_draws(window):
         sun = np.array(world.sun_light.node().get_color())[:3]
         # 5,000 km off the reference distance: 1e-4 of the light
         np.testing.assert_allclose(
-            sun, 0.5 * np.array(StarLook(surface=None).color), rtol=1e-4
+            sun, 0.5 * np.array(StarLook(surface=None, corona=None).color), rtol=1e-4
         )
         ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_allclose(ambient, [0.05, 0.05, 0.1], rtol=1e-6)

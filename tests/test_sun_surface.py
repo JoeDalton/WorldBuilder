@@ -1,7 +1,7 @@
 """The sun's surface and what is above it (sun_surface.glsl, parts E and F of
 SUN_PLAN.md): the NumPy twins against their own references (the shapes'
-means, the chromosphere's box filter, the corona's integral, the spots'
-cover), and every GLSL function read back from the GPU against its twin."""
+means, the spots' cover, the chromosphere's column), and every GLSL function
+read back from the GPU against its twin."""
 
 import math
 from dataclasses import replace
@@ -67,54 +67,6 @@ def test_the_spots_cover_their_share_of_the_band():
     assert twin.spot_threshold(0.0, 7) > 1.0  # none
 
 
-def test_the_chromosphere_is_its_column_box_filtered():
-    width, footprint = 0.01, 0.004
-    h = np.linspace(0.99, 1.02, 61)
-    fine = np.linspace(-0.5, 0.5, 4001) * footprint
-    a = 1.0 + width
-
-    def column(x):
-        return np.where(  # noqa: E731
-            (x >= 1.0) & (x <= a), 2 * np.sqrt(np.maximum(a * a - x * x, 0)), 0.0
-        ) / (2 * math.sqrt(a * a - 1))
-
-    brute = column(h[:, None] + fine[None]).mean(axis=1)
-    np.testing.assert_allclose(twin.chromosphere(h, width, footprint), brute, atol=2e-3)
-    # sharp: 1 at the limb, 0 above the shell and on the disc
-    np.testing.assert_allclose(
-        twin.chromosphere([0.9, 1.0, 1.02], width, 1e-6), [0, 1, 0]
-    )
-
-
-def test_the_corona_is_its_line_of_sight_integral():
-    """Without streamers, from afar: h^(1-k); from near, the numerical
-    integral of r^-k along the ray, over its value at the limb from afar."""
-    k = 4.0
-    for h in (1.2, 2.0, 4.0):
-        far = twin.corona(
-            np.array([h, -1e6, 0.0]),
-            np.array([0.0, 1.0, 0.0]),
-            h,
-            1e6,
-            k,
-            0.0,
-            1e9,
-            64,
-            7,
-        )
-        assert far == pytest.approx(h ** (1 - k), rel=1e-3)
-    # From 3 radii out, looking past the sun at impact 1.5: half the ray
-    o = np.array([0.0, -3.0, 0.0])
-    d = np.array([0.5, math.sqrt(3.0) / 2.0, 0.0])
-    tc = float(-(o @ d))
-    h = float(np.linalg.norm(o + d * tc))
-    s = np.linspace(0.0, 2000.0, 2_000_001)
-    r = np.linalg.norm(o[None] + d[None] * s[:, None], axis=1)
-    reference = np.trapezoid(r**-k, s) / twin.corona_beta(k)
-    got = twin.corona(o, d, h, tc, k, 0.0, 1e9, 16, 7)
-    assert got == pytest.approx(reference, rel=2e-3)
-
-
 def test_the_sun_frame_turns_with_the_sun():
     frame = sun_frame((0.0, 0.0, 1.0), 0.0)
     np.testing.assert_allclose(frame @ frame.T, np.eye(3), atol=1e-12)
@@ -129,9 +81,12 @@ def test_the_sun_frame_turns_with_the_sun():
 def test_a_bad_surface_is_refused():
     for bad in (
         {"spot_cover": 2.0},
-        {"corona_falloff": 2.0},
         {"pole": (0.0, 0.0, 0.0)},
-        {"corona": -1.0},
+        {"prominences": -1.0},
+        {"prominence_color": (1.0, -0.5, 0.0)},
+        {"chromosphere_height": 0.0},
+        {"chromosphere": -1.0},
+        {"chromosphere_color": (1.0, -0.5, 0.0)},
     ):
         with pytest.raises(ValueError):
             replace(SOLAR_SURFACE, **bad)
@@ -216,20 +171,6 @@ def test_the_surface_is_finite_on_it_and_at_the_limb():
         assert np.isfinite(light).all()
 
 
-def test_the_shader_s_chromosphere_is_the_twin(window, tmp_path):
-    h = np.linspace(0.995, 1.015, 128)
-    for footprint in (1e-5, 0.003):
-        got = _gpu(
-            window,
-            tmp_path,
-            f"vec3(sunChromosphere(q.x, 0.01, {footprint}))",
-            h[:, None],
-        )
-        np.testing.assert_allclose(
-            got[:, 0], twin.chromosphere(h, 0.01, footprint), atol=2e-3
-        )
-
-
 def _rays(count, seed, top=6.0):
     """Rays from 2 to 40 radii out, past the sun at impacts 1 to *top*."""
     rng = np.random.default_rng(seed)
@@ -246,11 +187,32 @@ def _rays(count, seed, top=6.0):
     return rows
 
 
-def test_the_shader_s_corona_and_prominences_are_the_twins(window, tmp_path):
-    rays = _rays(24, 6) + _rays(24, 9, top=1.25)
-    k, beta, streamers, reach = 4.0, twin.corona_beta(4.0), 0.5, 6.0
+def _noise_bound(node):
+    node.set_shader_input("uProminenceNoise", twin.prominence_noise_texture(7))
+
+
+def test_the_prominences_noise_cube_reads_as_the_fbm(window, tmp_path):
+    """The baked fbm read back in any direction (OpenGL's faces, filtered)
+    is the fbm there."""
+    p = _sphere(256, 12)
+    got = _gpu(
+        window,
+        tmp_path,
+        "vec3(textureLod(uProminenceNoise, q.xyz, 0.0).r)",
+        p,
+        bind=_noise_bound,
+    )
+    want = twin.fbm(p * twin.PROMINENCE_FREQUENCY, 7 + twin.PROMINENCE_SEED, 2)
+    # its texels interpolated linearly (the fbm's own are smooth): within
+    # 0.02, most within 0.006
+    np.testing.assert_allclose(got[:, 0], want, atol=0.02)
+    assert np.mean(np.abs(got[:, 0] - want) < 6e-3) > 0.95
+
+
+def test_the_shader_s_prominences_are_the_twin(window, tmp_path):
+    rays = _rays(24, 9, top=1.25) + _climbing(1.0009, [1.0, 5.0, 20.0])
     threshold = twin.prominence_threshold(0.1, 7)
-    corona, prominences = [], []
+    prominences = []
     for o, d, h, tc in rays:
         prelude = f"""
 const vec3 O = vec3({float(o[0])!r}, {float(o[1])!r}, {float(o[2])!r});
@@ -259,24 +221,23 @@ const vec3 D = vec3({float(d[0])!r}, {float(d[1])!r}, {float(d[2])!r});
         got = _gpu(
             window,
             tmp_path,
-            f"vec3(sunCorona(O, D, {h!r}, {tc!r}, vec4({k}, {beta!r}, {streamers}, "
-            f"{reach}), 12, 7u), sunProminences(O, D, {h!r}, {tc!r}, {threshold!r}, "
-            f"0.1, 1.3, 1e-4, 12, 7u), 0.0)",
+            f"vec3(sunProminences(O, D, {h!r}, {tc!r}, {threshold!r}, "
+            f"0.1, 1.3, 1e-4, 12, 7u), 0.0, 0.0)",
             np.zeros((1, 1)),
             prelude,
+            _noise_bound,
         )
-        corona.append(got[0, 0])
-        prominences.append(got[0, 1])
-    want_corona = [
-        twin.corona(o, d, h, tc, k, streamers, reach, 12, 7) for o, d, h, tc in rays
-    ]
-    want_prominences = [
-        twin.prominences(o, d, h, tc, threshold, 0.1, 1.3, 1e-4, 12, 7)
-        for o, d, h, tc in rays
-    ]
-    np.testing.assert_allclose(corona, want_corona, rtol=2e-3, atol=1e-6)
-    np.testing.assert_allclose(prominences, want_prominences, atol=3e-3)
-    assert max(want_prominences) > 0.0  # some rays met them
+        prominences.append(got[0, 0])
+    want = np.array(
+        [
+            twin.prominences(o, d, h, tc, threshold, 0.1, 1.3, 1e-4, 12, 7)
+            for o, d, h, tc in rays
+        ]
+    )
+    # the noise's texels filtered (the twin reads the fbm itself), through
+    # the threshold's steep step
+    np.testing.assert_allclose(prominences, want, rtol=0.05, atol=3e-3)
+    assert max(want) > 0.0  # some rays met them
 
 
 def test_the_frame_reaches_the_shader_as_it_turns_points(window, tmp_path):
@@ -325,17 +286,135 @@ def test_the_surface_does_not_shimmer_in_motion(granules_per_pixel):
     assert flicker(footprint) < 0.3 * flicker(1e-9)
 
 
-def test_looking_away_from_the_sun_shows_no_edge_at_its_radius():
-    """A ray leaving the sun (its closest approach behind the camera) passes
-    its axis within a radius of its centre: the corona is in front of it all
-    the same, so nothing changes at h = 1 (it drew a circle round the
-    direction away from the sun, with the chromosphere's red rim)."""
-    o = np.array([0.0, -3.5, 0.0])  # 3.5 radii out, looking away
-    values = []
-    for h in (0.98, 0.999, 1.001, 1.02):
-        d = np.array([h / 3.5, -math.sqrt(1 - (h / 3.5) ** 2), 0.0])
+def _climbing(distance, elevations_deg):
+    """Rays from a camera *distance* radii from the centre, climbing at
+    *elevations_deg* over its horizon: (o, d, h, tc) each."""
+    o = np.array([0.0, 0.0, distance])
+    rows = []
+    for e in np.radians(elevations_deg):
+        d = np.array([math.cos(e), 0.0, math.sin(e)])
         tc = float(-(o @ d))
-        assert tc < 0.0
-        values.append(twin.corona(o, d, h, tc, 4.0, 0.0, 6.0, 12, 7))
+        h = float(np.linalg.norm(o + d * tc))
+        rows.append((o, d, h, tc))
+    return rows
+
+
+def test_prominences_over_a_near_camera_are_not_cut():
+    """636 km up, a ray climbing more than 2.4 degrees has its closest
+    approach behind the camera, under a radius: it still crosses the
+    prominences' shell ahead (they were cut there, a flat line over them)."""
+    elevations = np.linspace(0.5, 30.0, 60)
+    values = [
+        twin.prominences(o, d, h, tc, -2.0, 1.0, 1.3, 1e-6, 12, 7)
+        for o, d, h, tc in _climbing(1.0009, elevations)
+    ]
     assert min(values) > 0.0
-    np.testing.assert_allclose(values, values[0], rtol=0.05)
+    steps = np.abs(np.diff(values))
+    assert steps.max() < 0.2 * max(values)  # smooth: no edge
+
+
+def test_prominences_over_a_near_camera_are_sampled_finely_enough():
+    """From near the surface a climbing ray sweeps tens of degrees round the
+    sun inside the shell: its steps follow that sweep (they were 12 over it,
+    each a separate blob: a column showed as a stack of them, its light
+    going up and down ten times as much as the column's own)."""
+    threshold = twin.prominence_threshold(0.04, 7)
+    rows = _climbing(1.0009, np.linspace(2.0, 30.0, 200))
+    for lon in (0.0, 0.7, 1.9):
+        turn = np.array(
+            [
+                [math.cos(lon), -math.sin(lon), 0],
+                [math.sin(lon), math.cos(lon), 0],
+                [0, 0, 1],
+            ]
+        )
+        turned = [(turn @ o, turn @ d, h, tc) for o, d, h, tc in rows]
+
+        def column(steps, turned=turned):
+            return np.array(
+                [
+                    twin.prominences(o, d, h, tc, threshold, 0.04, 1.3, 1e-6, steps, 7)
+                    for o, d, h, tc in turned
+                ]
+            )
+
+        got, fine = column(12), column(400)
+        variation = np.abs(np.diff(got)).sum()
+        assert variation < 3.0 * np.abs(np.diff(fine)).sum()
+        assert np.abs(got - fine).mean() < 0.1 * fine.mean()
+
+
+# ── the chromosphere ─────────────────────────────────────────────────────────
+
+HEIGHT = 0.003
+
+
+def _layer(o, d, height=HEIGHT):
+    """The exponential layer's column along the ray from the camera, to the
+    surface or far past the layer, over the limb's seen from afar."""
+    tc = float(-(o @ d))
+    s = np.linspace(max(tc - 0.4, 0.0), max(tc, 0.0) + 0.4, 400_001)
+    q = o[None] + d[None] * s[:, None]
+    r = np.linalg.norm(q, axis=1)
+    hit = np.nonzero(r < 1.0)[0]
+    if hit.size:
+        s, r = s[: hit[0]], r[: hit[0]]
+    if s.size < 2:
+        return 0.0
+    column = np.trapezoid(np.exp(-(r - 1.0) / height), s)
+    return float(column / math.sqrt(2.0 * math.pi * height))
+
+
+def test_the_chromosphere_from_afar_is_its_limb_profile():
+    """1 at the limb, falling by e every scale height (and as the curvature's
+    sqrt(h)), nothing on the disc; box-filtered over a wide pixel."""
+    h = np.array([0.9, 1.0, 1.0 + HEIGHT, 1.0 + 3 * HEIGHT])
+    got = twin.chromosphere(h, 1e6, HEIGHT, 1e-6)
+    want = np.sqrt(np.maximum(h, 1.0)) * np.exp(-(np.maximum(h, 1.0) - 1.0) / HEIGHT)
+    np.testing.assert_allclose(got, np.where(h < 1.0, 0.0, want), rtol=2e-3)
+    footprint = 0.004
+    h = np.linspace(0.99, 1.03, 81)
+    fine = np.linspace(-0.5, 0.5, 4001) * footprint
+    x = h[:, None] + fine[None]
+    profile = np.where(
+        x >= 1.0, np.sqrt(x) * np.exp(-(np.maximum(x, 1.0) - 1) / HEIGHT), 0
+    )
+    np.testing.assert_allclose(
+        twin.chromosphere(h, 1e6, HEIGHT, footprint), profile.mean(axis=1), atol=3e-3
+    )
+
+
+def test_the_chromosphere_is_the_column_ahead_of_the_camera():
+    """From afar, 10 radii and 636 km up (inside the layer), along rays
+    climbing over the horizon: the layer's column from the camera on (it
+    was drawn only where the ray's closest approach was ahead, cut flat
+    over a near camera's horizon)."""
+    for distance, elevations in (
+        (10.0, np.degrees(np.arccos(np.linspace(1.0005, 1.02, 24) / 10.0))),
+        (1.0009, np.linspace(-1.0, 12.0, 40)),
+    ):
+        rows = _climbing(distance, -elevations if distance > 2 else elevations)
+        got = np.array([twin.chromosphere(h, tc, HEIGHT, 1e-7) for _, _, h, tc in rows])
+        want = np.array([_layer(o, d) for o, d, _, _ in rows])
+        np.testing.assert_allclose(got, want, atol=0.03 * max(want.max(), 1e-9))
+        if distance < 2.0:  # no edge where the closest approach goes behind
+            assert np.abs(np.diff(got)).max() < 0.2 * got.max()
+
+
+def test_the_shader_s_chromosphere_is_the_twin(window, tmp_path):
+    rows = []
+    for h, tc in (
+        *((h, 5.0) for h in np.linspace(0.995, 1.02, 40)),  # from afar
+        *((h, -0.05) for h in np.linspace(0.9, 1.0008, 20)),  # climbing, near
+    ):
+        rows.append((h, tc))
+    rows = np.array(rows)
+    for footprint in (1e-6, 0.004):
+        got = _gpu(
+            window,
+            tmp_path,
+            f"vec3(sunChromosphere(q.x, q.y, {HEIGHT}, {footprint}))",
+            rows,
+        )
+        want = twin.chromosphere(rows[:, 0], rows[:, 1], HEIGHT, footprint)
+        np.testing.assert_allclose(got[:, 0], want, rtol=2e-3, atol=2e-4)
