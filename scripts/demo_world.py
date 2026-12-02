@@ -32,6 +32,9 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     S / Z      pitch up / down     D / Q   roll     A / E   yaw (all three
                about the camera's own axes)
     SHIFT      x5 speed (speed grows with the height above the ground)
+    J / K      swing the sun round the home planet (its azimuth as seen
+               from the point under the camera)
+    I / U      raise / lower it there (its elevation; below the horizon too)
     PAGE UP/DN double / halve the speed
     Y          level the roll
     HOME       3 radii above the nearest body, looking down
@@ -43,7 +46,7 @@ Controls (AZERTY; the keys are where they are for the left hand)::
                ultra performance (0.33)
     F10        FSR 1 on / off (else bilinear)
     F11        cycle MSAA (off, 2, 4, 8, 16)     F12   FXAA on / off
-    U / I      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
+    , / .      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
     V          auto-exposure on / off (off: the home planet's look, as tuned)
     C          the star's corona: its file's field, the other, none (to
@@ -123,7 +126,16 @@ _TRANSLATIONS = (
     ("arrow_right", "arrow_left", 0),  # right (+X)
     ("w", "x", 2),  # up (+Z)
 )
-_CONTROLS = ("shift", *(k for row in (*_ROTATIONS, *_TRANSLATIONS) for k in row[:2]))
+#: Held, these swing the sun round the home planet, as seen from the point
+#: under the camera: (plus, minus, axis: 0 its azimuth, 1 its elevation,
+#: degrees a second)
+_SUN_KEYS = (("j", "k", 0, 45.0), ("i", "u", 1, 25.0))
+#: The sun's elevation swings between these, degrees
+SUN_ELEVATION = (-89.0, 89.0)
+_CONTROLS = (
+    "shift",
+    *(k for row in (*_ROTATIONS, *_TRANSLATIONS, *_SUN_KEYS) for k in row[:2]),
+)
 #: F1 - F5, F7 and F8 cycle these parts' presets, F6 all.
 QUALITY_KEYS = (
     ("f1", "terrain"),
@@ -356,6 +368,7 @@ class WorldDemo(ShowBase):
         if self.bodies:
             self.body = self.world.world.nearest(self.cam_world)
         self._fly(dt)
+        self._swing_sun(dt)
         self.camera.set_pos(0.0, 0.0, 0.0)
         self.camera.set_quat(self.render, self._orientation)
         if self.bubble is not None:
@@ -366,6 +379,53 @@ class WorldDemo(ShowBase):
             self._hud_time = now
             self._update_hud()
         return task.cont
+
+    def _sun_frame(self) -> tuple[TangentFrame, np.ndarray] | None:
+        """The local frame at the point of the home planet under the camera,
+        and the direction toward the sun from the planet's centre; None
+        without a home planet."""
+        home = self.home
+        if home is None:
+            return None
+        relative = self.cam_world - home.position
+        lat, lon = latlon((relative / np.linalg.norm(relative))[None, :])
+        frame = TangentFrame.at(float(lat[0]), float(lon[0]))
+        sun = self.world.world.star_geometry.direction_at(home.position)
+        return frame, np.asarray(sun, dtype=np.float64).reshape(3)
+
+    def sun_azimuth_elevation(self) -> tuple[float, float] | None:
+        """:returns: the sun's (azimuth, elevation), degrees, as seen from the
+        home planet under the camera (azimuth from north toward east)"""
+        found = self._sun_frame()
+        if found is None:
+            return None
+        frame, sun = found
+        elevation = math.degrees(math.asin(float(np.clip(sun @ frame.up, -1.0, 1.0))))
+        azimuth = math.degrees(
+            math.atan2(float(sun @ frame.east), float(sun @ frame.north))
+        )
+        return azimuth % 360.0, elevation
+
+    def _swing_sun(self, dt: float) -> None:
+        """J / K, I / U held: the sun turned round the home planet (kept
+        at its distance), its azimuth or elevation as seen from the point
+        under the camera."""
+        turn = [0.0, 0.0]
+        for plus, minus, axis, rate in _SUN_KEYS:
+            turn[axis] += (self._keys[plus] - self._keys[minus]) * rate * dt
+        if not any(turn):
+            return
+        found = self._sun_frame()
+        if found is None:
+            return
+        frame = found[0]
+        azimuth, elevation = self.sun_azimuth_elevation()
+        elevation = min(max(elevation + turn[1], SUN_ELEVATION[0]), SUN_ELEVATION[1])
+        direction = tools.local_sun(azimuth + turn[0], elevation, frame)
+        try:
+            self.world.world.set_sun(direction, about=self.home.name)
+        except ValueError:  # no star to move
+            pass
 
     def _forward(self) -> np.ndarray:
         f = self._orientation.get_forward()
@@ -471,6 +531,13 @@ class WorldDemo(ShowBase):
             f"   speed x{self.speed / SPEED:g}"
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
+        sun = self.sun_azimuth_elevation()
+        if sun is not None:
+            lines.append(
+                f"sun azimuth {sun[0]:.0f}  elevation {sun[1]:.1f} from "
+                f"{self.home.name} under the camera   (J / K swing it, I / U raise "
+                "/ lower it)"
+            )
         clock = self.game_clock
         lines.append(
             f"game time {clock.get_current_time() / 60:,.1f} min   "
@@ -576,8 +643,8 @@ class WorldDemo(ShowBase):
             ("f10", self._toggle_fsr, []),
             ("f11", self._cycle_render, ["msaa", MSAA_STEPS]),
             ("f12", self._toggle_fxaa, []),
-            ("u", self._sharpen, [-0.1]),
-            ("i", self._sharpen, [0.1]),
+            (",", self._sharpen, [-0.1]),
+            (".", self._sharpen, [0.1]),
             ("n", self._toggle_native, []),
             ("v", self._toggle_exposure, []),
             ("c", self._cycle_corona, []),

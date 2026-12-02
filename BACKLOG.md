@@ -12,6 +12,76 @@ says where it came from. Performance work has its own ranked list,
 [docs/source/performance_backlog.md](docs/source/performance_backlog.md);
 the asteroid fields', [docs/source/asteroids_backlog.md](docs/source/asteroids_backlog.md).
 
+## World file and weather (the user's review, 2026-12-02)
+
+Raised after the clouds' motion
+([design](docs/superpowers/specs/2026-12-02-cloud-motion-design.md)).
+
+- **The clouds should follow the local wind** (`World.wind_at`, the
+  weather's own at each place), not one wind read at a point for the whole
+  planet (`motion.weather_winds`): around a cyclone the clouds must swirl
+  round the eye. Why it is not cheap today: one rotation for the whole noise
+  keeps it rigid, so the bakes follow by turning their charts and nothing
+  stretches. A velocity that varies in space shears the noise more every
+  second (after an hour, kilometres of shear across a cloud). Ways to make it
+  affordable, to weigh:
+  - **two-phase advection** (the design's phase 2, Neyret 2003): the noise
+    advected by a low-resolution velocity cube map (the weather's winds,
+    baked once per weather time, 64-128 texels a face) over a period, two
+    phases half a period apart crossfaded with a histogram-preserving blend
+    (Heitz and Neyret 2018), so the shear never grows past one period's.
+    Cost: twice the advected octaves' fetches (perhaps the two coarse ones
+    only, the fine ones boiling as now), one more cube fetch a sample; the
+    bakes can no longer turn their charts, so they must re-bake about once a
+    period (the light volume is already spread over frames);
+  - **per-system swirls**: the few cyclones near the camera (four, say) turn
+    the noise round their eyes by an angle that falls with the distance
+    (their gradient wind), on top of the rigid planet-wide wind; still
+    sheared, so still two phases, but only inside their discs;
+  - the period trades the shear (short) against the visible crossfade
+    pulsing (long); the cyclone's bands must read as a spiral, which a
+    period of tens of minutes against a rotation of hours may give.
+- **The demo's ocean waves** take a fixed `ocean.wind_dir` / `wind_strength`;
+  the local wind should drive them too.
+- **`has_ocean`** (the planet spec) duplicates the body's optional `ocean`
+  key: remove it, the sea being there when `ocean` is.
+- **The world file's weather syntax, to refactor:**
+  - `climate` a top-level key holding `weather`, which holds `wind` and
+    `clouds`;
+  - remove `cloud_type` and `cirrus` (the weather decides the genera and the
+    cirrus);
+  - `genera` disappears: its children go straight into `clouds`;
+  - **pins and features** do overlapping jobs. Pins (`weather.pins`) are
+    synoptic: a preset (hurricane, cold front, thunderstorms...) at lat/lon
+    round which the weather's systems, pressure, winds and coverage are
+    solved. Features (`genera.features`) are paint: a disc of one genus,
+    metres east and north of `focus_deg`, stamped into the genera's coverage
+    and depth maps, knowing nothing of the weather round it (they predate the
+    synoptic weather). Merge them: presets that place their own towers
+    (`thunderstorms` its cumulonimbus), at lat/lon, one mechanism;
+  - **no "reference point"**: the origin is lat 0, lon 0 (`focus_deg`,
+    `CloudWind.at_deg` and the planet's `reference_lat_deg` /
+    `reference_lon_deg` as origins go);
+  - also illogical, found in the same review (to decide):
+    - four winds that never meet: `ocean.wind_dir` / `wind_strength`,
+      `genera.wind` (the anvils'), `clouds.wind` (the motion), and the
+      weather's own synoptic winds;
+    - three angle conventions: a pin's `heading_deg` (from east toward
+      north), the wind's `toward_deg` (a compass bearing, clockwise from
+      north), the camera's heading (counter-clockwise from north);
+    - three seeds: the planet's, the weather's `seed`, the clouds' noise
+      `seed`;
+    - two times: the weather is frozen at `weather.time_s` while the clouds
+      move with the game's clock; `season_deg` is set by hand rather than
+      following the sun;
+    - the cirrus in four places: `cirrus`, the weather's `cirrus_*` keys,
+      `genera.high`, `genera.cirrus_weather`;
+    - cloud heights in two places: `altitude_m` and
+      `genera.stratus_altitude_m`, the other genera's slabs in code presets;
+    - rendering knobs inside the definition: `sun_brightness`,
+      `sky_strength`, `sky_occlusion`, `exposure` beside the weather (the
+      file is "a definition, nothing else").
+
 ## Sun (#61)
 
 From the sun plan ([SUN_PLAN.md](SUN_PLAN.md)): the sun is a sphere with a
