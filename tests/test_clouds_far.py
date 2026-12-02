@@ -1,7 +1,7 @@
 """Clouds seen from afar (the march's far path): opaque masses with sharp,
 ragged edges and clear gaps, not a translucent wash (cloud_march.glsl's
 macroCover, macroThickness), over a weather whose mesoscale texture keeps
-its physical size on any planet (WeatherSpec.meso_wavelength, metres)."""
+its physical size on any planet (WeatherSpec.meso_wavelength_m, metres)."""
 
 import re
 from pathlib import Path
@@ -25,7 +25,7 @@ def _pairs(spec, separation: float, count: int = 400):
     a, b = [], []
     for la, lo in zip(lat, lon):
         f = TangentFrame.at(float(la), float(lo))
-        angle = separation / spec.planet.radius
+        angle = separation / spec.planet.radius_m
         a.append(f.up)
         b.append(np.cos(angle) * f.up + np.sin(angle) * f.east)
     planet = Planet(spec.planet)

@@ -7,7 +7,7 @@ Drop one folder per biome into ``world_builder/terrain/textures/`` (names as in
     textures/
         textures.yaml            # optional per-biome tuning, see below
         snow/   rock/   grass/   forest/   desert/   beach/
-            <anything>albedo|basecolor|diffuse|diff|color|col<anything>.png|jpg
+            <anything>albedo|basecolour|diffuse|diff|colour|col<anything>.png|jpg
             <anything>normal|nor|nrm<anything>          (OpenGL convention;
                                                          "dx" in the name flips it)
             <anything>height|disp|displacement|bump<anything>
@@ -45,7 +45,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-import yaml
 
 from world_builder.terrain.biomes import BIOME_COLORS, BIOMES
 
@@ -135,9 +134,11 @@ def load_materials(
     :returns: the packed set
     :raises ValueError: if a ``tile_m`` does not divide the UV period
     """
+    from world_builder.config import load_yaml  # config imports terrain
+
     config = {}
     if (root / "textures.yaml").exists():
-        config = yaml.safe_load((root / "textures.yaml").read_text()) or {}
+        config = load_yaml(root / "textures.yaml") or {}
     max_size = min(int(config.get("max_size", 2048)), max_size or 1 << 30)
 
     found = {biome: _find_maps(root / biome) for biome in BIOMES}

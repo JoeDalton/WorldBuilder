@@ -47,6 +47,10 @@ from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.chart import TangentFrame
 from world_builder.world_file import load_planet
 
+#: sun.glsl, which shadows.glsl includes
+SUN = Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
+
+
 R = 600e3
 RAW = replace(PRESETS[CloudType.CUMULUS].field, slab=(2200.0, 1000.0))
 OPTICS = PRESETS[CloudType.CUMULUS].optics
@@ -338,7 +342,7 @@ def test_the_shader_cloud_shadow_is_the_cpus(window, field, table, convective, g
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -356,12 +360,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
@@ -746,7 +750,7 @@ def test_the_shader_far_segment_is_the_cpus(window, field, table):
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -763,12 +767,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
@@ -897,7 +901,7 @@ def _genera_clouds(window, camera):
     from world_builder.terrain.workers import ChunkExecutor
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
-    spec = PlanetSpec(name="clouds", radius=R)
+    spec = PlanetSpec(name="clouds", radius_m=R)
     genera = GeneraSpec(weather=WeatherSpec(spec, seed=11))
     clouds = PlanetClouds(
         window.render,
@@ -1054,7 +1058,7 @@ def test_the_ground_shadow_is_the_genera_product_as_on_the_cpu(window):
         shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
         include = "\n".join(
             line
-            for path in (shadows, atmosphere, SHADERS / "cloud_field.glsl")
+            for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
             for line in path.read_text().splitlines()
             if not line.startswith("#pragma")
         )
@@ -1070,12 +1074,12 @@ void main() {{
 """
         fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
         root = NodePath("ground_shadow_check")

@@ -171,7 +171,7 @@ class _Tables:
 
     def __init__(self, spec: FieldSpec, keep_outs: tuple[KeepOut, ...]):
         self.spec = spec
-        sizes = spec.sizes
+        sizes = spec.sizes_m
         per_m3 = spec.density.count_per_km3 * 1e-9
         classes = []
         lo = sizes.lo
@@ -230,14 +230,14 @@ class _Tables:
             if clump.softness <= 0.0:
                 raise ValueError("clumping softness must be positive")
             self.clump_plan = noise._fbm_plan(
-                clump.scale, clump.octaves, spec.seed + _CLUMP_SEED, 2.0, 0.5, None
+                clump.scale_m, clump.octaves, spec.seed + _CLUMP_SEED, 2.0, 0.5, None
             )
             threshold = fbm_quantile(clump.octaves, 1.0 - clump.coverage)
             self.clump_low = threshold - clump.softness
             self.clump_width = 2.0 * clump.softness
         # Spin.
         spin = spec.spin
-        self.rate_table = spin.rate.table_values()
+        self.rate_table = spin.rate_rad_per_s.table_values()
         self.rate_ref = sizes.lo
         if isinstance(spin.axis, AroundAxis) and spin.axis.kappa > 1e-9:
             a = np.asarray(spin.axis.axis, dtype=np.float64)
@@ -253,7 +253,9 @@ class _Tables:
         tumble = spin.tumble
         self.tumble_fraction = 0.0 if tumble is None else float(tumble.fraction)
         zero = np.zeros(TABLE_SIZE)
-        self.cone_table = zero if tumble is None else tumble.cone_angle.table_values()
+        self.cone_table = (
+            zero if tumble is None else tumble.cone_angle_rad.table_values()
+        )
         self.ratio_table = zero if tumble is None else tumble.ratio.table_values()
         self.ice_table = spec.material.ice_fraction.table_values()
         # The chance a rock is round, over its radius (linear, so numpy and
@@ -277,7 +279,7 @@ class _Tables:
         if self.clump_plan is None:
             return np.ones(len(p))
         c = self.spec.density.clumping
-        v = noise.fbm(p, c.scale, c.octaves, self.spec.seed + _CLUMP_SEED)
+        v = noise.fbm(p, c.scale_m, c.octaves, self.spec.seed + _CLUMP_SEED)
         return _smoothstep01((v - self.clump_low) / self.clump_width)
 
     def density(self, p: np.ndarray) -> np.ndarray:
@@ -453,7 +455,7 @@ def _prototype(tables: _Tables, u: np.ndarray, radius: np.ndarray) -> np.ndarray
     elif crooked_n <= 0:
         p = np.ones_like(u)
     else:
-        lo, hi = tables.spec.sizes.lo, tables.spec.sizes.hi
+        lo, hi = tables.spec.sizes_m.lo, tables.spec.sizes_m.hi
         span = hi - lo
         x = (radius - lo) / span if span > 0.0 else np.zeros_like(radius)
         p = interpolate(tables.round_table, np.clip(x, 0.0, 1.0))
@@ -653,20 +655,20 @@ class Scatter:
         shape = self.spec.shape
         if isinstance(shape, Box):
             s.shape = 0
-            s.half[:] = shape.half_size
+            s.half[:] = shape.half_size_m
         elif isinstance(shape, Sphere):
             s.shape = 1
-            s.half[:] = (shape.radius, 0.0, 0.0)
+            s.half[:] = (shape.radius_m, 0.0, 0.0)
         elif isinstance(shape, Annulus):
             s.shape = 2
-            s.half[:] = (shape.inner, shape.outer, 0.5 * shape.thickness)
-            s.radial_edge = shape.radial_edge
+            s.half[:] = (shape.inner_m, shape.outer_m, 0.5 * shape.thickness_m)
+            s.radial_edge = shape.radial_edge_m
             s.profile_n = len(shape.radial_profile)
             if shape.radial_profile:
                 s.profile = ptr(shape.radial_profile)
         else:
             raise TypeError(f"unknown field shape {shape!r}")
-        s.edge = shape.edge
+        s.edge = shape.edge_m
         s.classes = len(t.classes)
         s.poisson_max = t.poisson_max
         if t.clump_plan is not None:
@@ -699,7 +701,7 @@ class Scatter:
         s.round_n = self.spec.shapes.round_count
         s.round_table_n = len(t.round_table)
         s.round_table = ptr(t.round_table)
-        s.round_lo, s.round_hi = self.spec.sizes.lo, self.spec.sizes.hi
+        s.round_lo, s.round_hi = self.spec.sizes_m.lo, self.spec.sizes_m.hi
         return s
 
     # ── queries ───────────────────────────────────────────────────────────

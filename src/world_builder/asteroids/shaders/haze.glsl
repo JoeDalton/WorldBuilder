@@ -4,7 +4,7 @@
 // (haze.frag: where a ray leaves the field) and the rocks (asteroid.frag:
 // the haze between the camera and a rock veils it). Include once per
 // shader, after display.glsl, atmosphere.glsl, sky_view.glsl and the
-// declarations of uSunDir, uSunColor, uAmbient, uExposure, uTonemap and
+// declarations of uSunDir, uSunColour, uAmbient, uExposure, uTonemap and
 // uFieldRot. Every name here starts with
 // haze (or HAZE_).
 
@@ -22,6 +22,7 @@ uniform float uMissingT0;        // over log distance from uMissingT0 ...
 uniform float uMissingLogSpan;   // ... spanning this (natural log)
 uniform float uHazeStart;        // HazeModel.start this frame
 uniform vec3 uHazeAlbedo;        // linear
+uniform float uFieldSunGain;     // the sun's gain at the field's centre (sun.glsl)
 
 const float HAZE_PI = 3.141592653589793;
 const float HAZE_INF = 1e30;
@@ -191,7 +192,8 @@ vec3 hazeRadianceLit(vec3 dirRender, float sunShare) {
     vec3 L = normalize(uSunDir);
     float phaseAngle = acos(clamp(dot(L, -dirRender), -1.0, 1.0));
     float lambert = (sin(phaseAngle) + (HAZE_PI - phaseAngle) * cos(phaseAngle)) / HAZE_PI;
-    return uHazeAlbedo * (uSunColor * ((2.0 / 3.0) * lambert * sunShare) + uAmbient);
+    vec3 sun = uSunColour * uFieldSunGain;
+    return uHazeAlbedo * (sun * ((2.0 / 3.0) * lambert * sunShare) + uAmbient);
 }
 
 // A linear radiance for display: the exposure, then the tonemap (or the

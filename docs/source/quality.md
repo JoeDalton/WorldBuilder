@@ -162,6 +162,19 @@ labels and ranges below are what the schema gives.
 | `star_fraction` | Stars | live | 0.05 to 1 x | 0.4 | 0.7 | 1 | 1 |
 | `glow_size` (advanced) | Milky Way detail | rebuild | 64, 128, 256, 512 | 128 | 256 | 256 | 512 |
 
+### `star`: Star (`StarSettings`)
+
+The sun impostor (`world_builder.sky.sun`) draws the surface over the disc
+and a few pixels; the sky draws the glare, the corona's integral and the
+prominences' march on its own pixels near the sun.
+
+| Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
+|---|---|---|---|---|---|---|---|
+| `glare` (kept) | Sun glare | live | on / off | on | on | on | on |
+| `detail` | Sun surface | live | Granules, Network, Fine | Granules | Network | Network | Fine |
+| `prominence_steps` (advanced) | Prominences | live | 0 to 32 samples | 0 | 8 | 12 | 16 |
+| `corona_steps` (advanced) | Corona | live | 2 to 32 samples | 4 | 8 | 12 | 16 |
+
 ### `clouds`: Clouds (`CloudSettings`)
 
 The low clouds are raymarched at every preset: `march_steps` is its most
@@ -237,6 +250,7 @@ the old key, so an old save keeps its value.
 | `cloud_far_reach` | Clouds' long shadows | live | 0 to 10000 m | 0 | 2000 | 4000 | 8000 |
 | `object_shadows` | Objects' shadows | live | on / off | off | on | on | on |
 | `caster_map_size` | Objects' shadow detail | rebuild | 512, 1024, 2048, 4096 px | 512 | 1024 | 2048 | 4096 |
+| `caster_soft_samples` (advanced) | Objects' soft shadows | live | 0 to 8 samples | 0 | 3 | 4 | 6 |
 
 ### `render`: Render (`RenderSettings`)
 

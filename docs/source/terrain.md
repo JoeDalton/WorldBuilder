@@ -33,7 +33,7 @@ The demo, the shots, the preview and the bench take `--radius` (metres).
 
 ### Planet scale
 
-The radius is the one knob (`PlanetSpec.radius`, `planet.radius` in a world file,
+The radius is the one knob (`PlanetSpec.radius_m`, the body's `radius_m` in a world file,
 `--radius` on the tools). It defaults to 600 km, a Kerbin-sized world.
 
 - **Planetary features scale with the radius.** The warp, continents, mountain
@@ -85,7 +85,7 @@ as on the moon): the Voronoi cells of jittered Fibonacci points, their edges
 bent by a warp, each turning about its own Euler pole. Where two plates meet,
 their relative motion makes the boundary:
 
-- **closing**: a mountain belt (`belt_width` either side), lifting the
+- **closing**: a mountain belt (`belt_width_m` either side), lifting the
   continental field so it stands on land: coastal ranges and island arcs;
 - **opening**: a mid-ocean ridge at sea, a rift valley on land;
 - **sliding**: long, smooth coasts.
@@ -113,16 +113,16 @@ only where it is:
   flattened under them). On the desert planet they cover most plains. The
   dunes are those of the Sandastray game: nine stretched noise layers, 42 m
   to 1.4 km, combined in order by min (sharp crests), add and multiply, with
-  one grain; 100-150 m from trough to crest (`dune_scale`, `dune_height`).
+  one grain; 100-150 m from trough to crest (`dune_scale`, `dune_height_m`).
   The steepest crests turn to rock. Coarse chunks fade the layers finest
   first, keeping the mean height;
 - `tablelands`: in some regions of the arid uplands, a layered plateau cut
   up by erosion. The tables are the cells of a warped Voronoi noise (about
-  4 km, `table_cell`), 200-700 m above their valleys (`stack_height`), with
+  4 km, `table_cell_m`), 200-700 m above their valleys (`stack_height_m`), with
   gently hilly tops. A regional erosion stage widens the valleys: young
   country is narrow canyons between broad tables, old country is plains
   where whole tables have gone, leaving rounded mesas, and buttes and
-  spires (`spire_cell`) standing on the plain. The walls take their shape
+  spires (`spire_cell_m`) standing on the plain. The walls take their shape
   from the planet's rock strata (`terrain.strata`): level layers 20-250 m
   thick, hard ones standing as 80° cliffs with a ledge on top (shedding
   outward at 8°), soft ones as 50° slopes, and a 30° talus at the foot.
@@ -160,8 +160,8 @@ On top of that:
 
 ### Hand-made content
 
-The hand-made pieces are listed in the planet's block of a [world file](world_file.md)
-(`planet.stamps`, `paints`, `density_paints`); `worlds/kerbin.yaml` is the
+The hand-made pieces are listed in the terrain block of a [world file](world_file.md)
+(`terrain.stamps`, `paints`, `density_paints`); `worlds/planet.yaml` is the
 shipped example, its images in `worlds/stamps/`.
 
 - **Stamps** are 16-bit grayscale PNG heightmaps.
@@ -171,7 +171,7 @@ Each stamp or paint is placed by latitude and longitude, with a size and
 rotation; a paint can
 reuse a stamp's placement. Stamps blend in one of these modes: `replace`,
 `add`, `max`, `min`, or `flatten` (level to the ground height at the stamp's
-centre), fading in over `falloff` metres from their edges. Coarse chunks read
+centre), fading in over `falloff_m` from their edges. Coarse chunks read
 a box-filtered mip of the image, so a stamp never aliases.
 
 ## The cube-sphere
@@ -303,7 +303,7 @@ projection. See [World](world.md), "Order and the depth camera".
 
 ## Lighting
 
-`Terrain(sun_direction=, sun_color=, ambient=)` and `Terrain.set_sun` take
+`Terrain(sun_direction=, sun_colour=, ambient=)` and `Terrain.set_sun` take
 the sunlight *above any air* and the sky light, both linear.
 
 - **Through its own air.** With `atmosphere=` (the index of its own
@@ -348,10 +348,10 @@ same camera.
 ```python
 executor = ChunkExecutor()                      # one worker pool for all
 atmospheres = Atmospheres()                     # the planet's air
-atmospheres.add(spec.radius, AtmosphereParams())
+atmospheres.add(spec.radius_m, AtmosphereParams())
 planet = Terrain(render, spec, executor=executor,
                  atmospheres=atmospheres, atmosphere=0)
-spec_moon = load_planet("moon")                 # worlds/moon.yaml's planet
+spec_moon = load_planet("moon")                 # worlds/moon.yaml's terrain
 moon = Terrain(render, spec_moon, executor=executor,
                atmospheres=atmospheres,         # seen through the planet's air
                position=(3.0e6, 9.0e6, 1.0e6), materials=planet.materials)
@@ -428,7 +428,7 @@ planet's surface by day the moon is a pale disc in a blue sky (see
 
 ## Textures
 
-Put PBR sets in `src/world_builder/terrain/textures/<biome>/` for the six biomes: snow, rock, grass, forest, desert and beach. Files are recognised by name, case-insensitively (`*color*` / `*diff*` / `*albedo*`, `*normal*` / `*nor_gl*`, `*displacement*` / `*height*` / `*bump*`, `*rough*`, `*AO*` / `*AmbientOcclusion*`); names with preview, metal, spec or opacity are skipped. The roughness and the occlusion feed the ground's BRDF (`TerrainSettings.pbr`, [Lighting](#lighting)); ground is a dielectric, so a metal map has nothing to add.
+Put PBR sets in `src/world_builder/terrain/textures/<biome>/` for the six biomes: snow, rock, grass, forest, desert and beach. Files are recognised by name, case-insensitively (`*colour*` / `*diff*` / `*albedo*`, `*normal*` / `*nor_gl*`, `*displacement*` / `*height*` / `*bump*`, `*rough*`, `*AO*` / `*AmbientOcclusion*`); names with preview, metal, spec or opacity are skipped. The roughness and the occlusion feed the ground's BRDF (`TerrainSettings.pbr`, [Lighting](#lighting)); ground is a dielectric, so a metal map has nothing to add.
 
 The ambientCG and Poly Haven naming schemes both work, and a DirectX normal map is detected from `dx` in its name. Any biome or map that is missing falls back to a procedural placeholder. `textures/textures.yaml` sets each biome's tile size (`tile_m`, a power of two up to 512 m), normal convention (`normal: gl | dx`) and albedo `tint`, and the layer size cap (`max_size`).
 

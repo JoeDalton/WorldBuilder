@@ -28,7 +28,8 @@ a picture.
 Controls (AZERTY; the keys are where they are for the left hand)::
 
     arrows     forward / back, slide right / left     W / X   up / down
-    S / Z      pitch up / down     D / Q   roll     A / E   yaw
+    S / Z      pitch up / down     D / Q   roll     A / E   yaw (all three
+               about the camera's own axes)
     SHIFT      x5 speed (speed grows with the height above the ground)
     PAGE UP/DN double / halve the speed
     Y          level the roll
@@ -43,6 +44,11 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     F11        cycle MSAA (off, 2, 4, 8, 16)     F12   FXAA on / off
     U / I      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
+    V          auto-exposure on / off (off: the home planet's look, as tuned)
+    C          the star's corona: its file's field, the other, none (to
+               compare the dipole field with the random rays)
+    H          the star's chromosphere off / on (as its file has it)
+    P          the star's prominences off / on (as its file has them)
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -85,6 +91,7 @@ from world_builder.post import (  # noqa: E402
 )
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
+from world_builder.sky.corona import CoronaField  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 
 DEFAULT_WORLD = tools.DEFAULT_WORLD
@@ -103,8 +110,8 @@ _ROTATIONS = (
     ("d", "q", "roll", 60.0),
     ("a", "e", "yaw", 40.0),
 )
-#: Camera-local axes of pitch and roll (Panda's P and R).
-_LOCAL_AXES = {"pitch": Vec3(1, 0, 0), "roll": Vec3(0, 1, 0)}
+#: Camera-local axes of pitch, roll and yaw (Panda's P, R and H).
+_LOCAL_AXES = {"pitch": Vec3(1, 0, 0), "roll": Vec3(0, 1, 0), "yaw": Vec3(0, 0, 1)}
 _TRANSLATIONS = (
     ("arrow_up", "arrow_down", 1),  # forward (+Y)
     ("arrow_right", "arrow_left", 0),  # right (+X)
@@ -139,6 +146,31 @@ def _next_level(level: QualityLevel | None) -> QualityLevel:
         return QualityLevel.HIGH
     levels = list(QualityLevel)
     return levels[(levels.index(level) + 1) % len(levels)]
+
+
+def _short_of(bodies, start: np.ndarray, step: np.ndarray) -> np.ndarray:
+    """:returns: start + step, or where that move first meets a body's
+    surface (MIN_CLEARANCE above its sea level): a fast frame's step can
+    cross a whole body (the sun), and the floor alone sees only where it
+    ends."""
+    end = start + step
+    length = float(np.linalg.norm(step))
+    if length == 0.0:
+        return end
+    d = step / length
+    nearest = length
+    for body in bodies:
+        oc = start - body.position
+        radius = body.radius + MIN_CLEARANCE
+        b = float(oc @ d)
+        c = float(oc @ oc) - radius * radius
+        disc = b * b - c
+        if c <= 0.0 or disc < 0.0:  # inside already (the floor's), or a miss
+            continue
+        t = -b - disc**0.5  # the nearer crossing
+        if 0.0 <= t < nearest:
+            nearest = t
+    return start + d * nearest
 
 
 class WorldDemo(ShowBase):
@@ -188,8 +220,16 @@ class WorldDemo(ShowBase):
         print("starting terrain workers ...")
         # The one line: lens, bodies, fields, sky, sun, lights, depth camera.
         self.world = load_world(self, path, settings=self.settings, backend=backend)
+        #: Every body, the star too; the home (the world's)
         self.bodies = list(self.world.world.bodies)
-        self.body = self.bodies[0] if self.bodies else None
+        #: The bodies with terrain, in order (what the tools index)
+        self.planets = [b for b in self.bodies if b.terrain is not None]
+        self.home = self.world.world.home
+        #: The nearest body, a sun with a position counted (the camera's
+        #: frame: its lat/lon, altitude, up, the printed pose); and the
+        #: nearest planet (its terrain: the ground under the camera)
+        self.body = self.home
+        self.planet = self.home
         self.start = start or self.default_start()
         self._keys = dict.fromkeys(_CONTROLS, False)
         self._native_saved: RenderSettings | None = None
@@ -212,16 +252,18 @@ class WorldDemo(ShowBase):
     # ── start ──────────────────────────────────────────────────────────────
 
     def default_start(self) -> dict:
-        """:returns: a start: over the first body's reference point; else at
+        """:returns: a start: over the home body's reference point; else at
         the first field's first keep-out (a corridor to fly along), else at
         the field's edge looking at it; else the origin"""
-        if self.bodies:
-            spec = self.bodies[0].look.spec
+        if self.home is not None:
+            spec = self.home.look.spec
             return {
-                "body": self.bodies[0].name,
-                "lat": spec.reference_lat,
-                "lon": spec.reference_lon,
-                "alt": tools.ground_height(spec, spec.reference_lat, spec.reference_lon)
+                "body": self.home.name,
+                "lat": spec.reference_lat_deg,
+                "lon": spec.reference_lon_deg,
+                "alt": tools.ground_height(
+                    spec, spec.reference_lat_deg, spec.reference_lon_deg
+                )
                 + tools.START_CLEARANCE,
                 "heading": 0.0,
                 "pitch": -8.0,
@@ -229,16 +271,16 @@ class WorldDemo(ShowBase):
         if not self.world.spec.fields:
             return {"position": (0.0, 0.0, 0.0)}
         look = self.world.spec.fields[0]
-        centre = np.array(look.position)
+        centre = np.array(look.position_m)
         keep_outs = look.spec.keep_outs
-        if keep_outs and keep_outs[0].end is not None:
-            a, b = np.array(keep_outs[0].centre), np.array(keep_outs[0].end)
+        if keep_outs and keep_outs[0].end_m is not None:
+            a, b = np.array(keep_outs[0].centre_m), np.array(keep_outs[0].end_m)
             return {"position": tuple(centre + a), **_look_along(b - a)}
         shape = look.spec.shape
         extent = {
-            Box: lambda s: max(s.half_size),
-            Sphere: lambda s: s.radius,
-            Annulus: lambda s: s.outer,
+            Box: lambda s: max(s.half_size_m),
+            Sphere: lambda s: s.radius_m,
+            Annulus: lambda s: s.outer_m,
         }.get(type(shape), lambda s: 1000.0)(shape)
         return {
             "position": tuple(centre + (0.0, -START_EXTENT * extent, 0.0)),
@@ -251,7 +293,7 @@ class WorldDemo(ShowBase):
         if "position" in s:
             self.place_at(s["position"], s.get("heading", 0.0), s.get("pitch", 0.0))
             return
-        body = next((b for b in self.bodies if b.name == s["body"]), self.bodies[0])
+        body = next((b for b in self.bodies if b.name == s["body"]), self.home)
         self.place_camera(
             s["lat"],
             s["lon"],
@@ -276,7 +318,8 @@ class WorldDemo(ShowBase):
         """Put the camera over (lat, lon) of a body (the first by default),
         heading and pitch in the local geographic frame (degrees; heading
         counter-clockwise from north, as Panda's H), no roll."""
-        body = body or self.bodies[0]
+        body = body or self.home
+        # (a body without terrain too, the star: over it, the world's axes)
         frame = TangentFrame.at(lat, lon)
         self.cam_world = body.position + frame.up * (body.radius + altitude)
         local = LQuaternionf()
@@ -285,12 +328,14 @@ class WorldDemo(ShowBase):
             frame.east, frame.north, frame.up
         )
         self.body = body
+        self.planet = self._nearest_planet()
         self._ground = 0.0
 
     # ── per frame ──────────────────────────────────────────────────────────
 
     def _update(self, task) -> int:
         dt = min(self._clock.get_dt(), 0.1)
+        self.planet = self._nearest_planet()
         if self.bodies:
             self.body = self.world.world.nearest(self.cam_world)
         self._fly(dt)
@@ -308,6 +353,12 @@ class WorldDemo(ShowBase):
     def _forward(self) -> np.ndarray:
         f = self._orientation.get_forward()
         return np.array([f.x, f.y, f.z])
+
+    def _nearest_planet(self):
+        """:returns: the nearest body with terrain, None without one"""
+        if not any(b.terrain is not None for b in self.bodies):
+            return None
+        return self.world.world.nearest(self.cam_world, terrain=True)
 
     def _relative(self, body=None) -> np.ndarray:
         """:returns: the camera in a body's frame (the nearest's by default)"""
@@ -327,9 +378,10 @@ class WorldDemo(ShowBase):
         body = self.body
         above = 1.0e3
         ground = 0.0
-        if body is not None:
+        if body is not None:  # a planet's ground; the sun's surface (none)
             relative = self._relative(body)
-            ground = float(body.terrain.query.height_at(relative, generate=False))
+            if body.terrain is not None:
+                ground = float(body.terrain.query.height_at(relative, generate=False))
             above = max(float(np.linalg.norm(relative)) - body.radius - ground, 0.0)
         # Speed grows with the height above the nearest ground: a descent
         # from orbit is exponential, a few seconds per factor of e.
@@ -343,8 +395,9 @@ class WorldDemo(ShowBase):
             move[axis] = self._keys[plus] - self._keys[minus]
         if move.any():
             moved = self._orientation.xform(Vec3(*move))
-            self.cam_world = self.cam_world + np.array(moved) * speed * dt
-        if body is not None:  # stay above the nearest ground
+            step = np.array(moved) * speed * dt
+            self.cam_world = _short_of(self.bodies, self.cam_world, step)
+        if body is not None:  # stay above the nearest ground (or the sun)
             relative = self._relative(body)
             rho = float(np.linalg.norm(relative))
             low = body.radius + ground + MIN_CLEARANCE
@@ -353,15 +406,11 @@ class WorldDemo(ShowBase):
         self._ground = ground
 
     def _rotate(self, kind: str, degrees: float) -> None:
-        """Yaw about the local vertical, pitch and roll about the camera's
-        own right and forward axes."""
+        """Pitch, roll and yaw about the camera's own right, forward and up
+        axes (Y levels the roll against the nearest body)."""
         q = LQuaternionf()
-        if kind == "yaw":
-            q.set_from_axis_angle(degrees, Vec3(*self._up()))
-            self._orientation = self._orientation * q  # a world-frame turn
-        else:
-            q.set_from_axis_angle(degrees, _LOCAL_AXES[kind])
-            self._orientation = q * self._orientation  # a camera-frame turn
+        q.set_from_axis_angle(degrees, _LOCAL_AXES[kind])
+        self._orientation = q * self._orientation  # a camera-frame turn
         self._orientation.normalize()
 
     # ── HUD ────────────────────────────────────────────────────────────────
@@ -393,11 +442,18 @@ class WorldDemo(ShowBase):
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
         body = self.body
-        if body is not None:
+        if body is not None and body.terrain is None:  # the star, ...
+            altitude = float(np.linalg.norm(self._relative())) - body.radius
+            lat, lon = latlon(self._up()[None, :])
+            lines.insert(
+                0,
+                f"{body.name}: radius {body.radius / 1e3:,.0f} km   altitude "
+                f"{altitude:,.0f} m   lat {lat[0]:.4f}  lon {lon[0]:.4f}",
+            )
+        elif body is not None:
             relative = self._relative()
             altitude = float(np.linalg.norm(relative)) - body.radius
             lat, lon = latlon(self._up()[None, :])
-            s = body.terrain.stats
             lines.insert(
                 0,
                 f"{body.name}: {body.look.spec.name}  seed {body.look.spec.seed}  "
@@ -405,8 +461,12 @@ class WorldDemo(ShowBase):
                 f"above ground {altitude - self._ground:,.0f} m   "
                 f"lat {lat[0]:.4f}  lon {lon[0]:.4f}",
             )
+        planet = self.planet
+        if planet is not None:
+            s = planet.terrain.stats
             lines.append(
-                f"chunks: {s['shown']} shown (finest level {s['finest']}), "
+                f"{planet.name} chunks: {s['shown']} shown "
+                f"(finest level {s['finest']}), "
                 f"{s['uploaded']} on GPU, {s['pending']} generating, "
                 f"{s['wanted']} wanted"
             )
@@ -418,7 +478,15 @@ class WorldDemo(ShowBase):
             if others:
                 lines.append(others)
         lines.append(f"quality: {quality}")
-        lines.append(f"render: {depth.describe()}")
+        exposure = "off"
+        if self.world.world.auto_exposure_on:
+            exposure = f"x{self.world.world.auto_exposure_factor:.3g}"
+        lines.append(
+            f"render: {depth.describe()}   auto-exposure (V) {exposure}"
+            f"   corona (C) {self._corona_name()}"
+            f"   chromosphere (H) {self._chromosphere_name()}"
+            f"   prominences (P) {self._prominences_name()}"
+        )
         self._show_hud(lines)
 
     def hide_hud(self) -> None:
@@ -475,6 +543,10 @@ class WorldDemo(ShowBase):
             ("u", self._sharpen, [-0.1]),
             ("i", self._sharpen, [0.1]),
             ("n", self._toggle_native, []),
+            ("v", self._toggle_exposure, []),
+            ("c", self._cycle_corona, []),
+            ("h", self._toggle_chromosphere, []),
+            ("p", self._toggle_prominences, []),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -517,7 +589,7 @@ class WorldDemo(ShowBase):
         """To the next body, over its side facing the camera."""
         if not self.bodies:
             return
-        index = self.bodies.index(self.body)
+        index = self.bodies.index(self.body) if self.body in self.bodies else -1
         target = self.bodies[(index + 1) % len(self.bodies)]
         self._jump_over(target, self.cam_world - target.position)
 
@@ -537,8 +609,9 @@ class WorldDemo(ShowBase):
             f"--body {self.body.name} --lat {lat[0]:.5f} --lon {lon[0]:.5f} "
             f"--alt {altitude:.0f} --heading {heading:.1f} --pitch {pitch:.1f}"
         )
-        for body in self.bodies:
-            print(f"{body.name} terrain: {body.terrain.stats}")
+        for planet in self.bodies:
+            if planet.terrain is not None:
+                print(f"{planet.name} terrain: {planet.terrain.stats}")
 
     def _cycle_quality(self, section: str) -> None:
         """One part (a WorldSettings section) to its next preset."""
@@ -579,6 +652,71 @@ class WorldDemo(ShowBase):
         render = self.settings.render
         sharpness = round(min(2.0, max(0.0, render.sharpness + stops)), 2)
         self._set_render(replace(render, sharpness=sharpness), keep=True)
+
+    def _toggle_exposure(self) -> None:
+        world = self.world.world
+        world.auto_exposure_on = not world.auto_exposure_on
+        print(f"auto-exposure: {'on' if world.auto_exposure_on else 'off'}")
+
+    def _corona_name(self) -> str:
+        disc = self.world.world.star_disc
+        if disc is None or disc.corona is None:
+            return "none"
+        return disc.corona.field.value
+
+    def _cycle_corona(self) -> None:
+        """The star's corona: its file's field, the other one, none, and
+        back (live, the look's other knobs kept)."""
+        world = self.world.world
+        disc = world.star_disc
+        star = None if world.star is None else world.star.look.star
+        if disc is None or star is None or star.corona is None:
+            return
+        own = star.corona
+        other = replace(
+            own,
+            field=CoronaField.RAYS
+            if own.field is CoronaField.DIPOLE
+            else CoronaField.DIPOLE,
+        )
+        cycle = [own, other, None]
+        at = next((i for i, c in enumerate(cycle) if c == disc.corona), 2)
+        disc.set_corona(cycle[(at + 1) % len(cycle)])
+        print(f"corona: {self._corona_name()}")
+
+    def _chromosphere_name(self) -> str:
+        disc = self.world.world.star_disc
+        if disc is None or disc.chromosphere is None:
+            return "off"
+        return "on"
+
+    def _toggle_chromosphere(self) -> None:
+        """The star's chromosphere off, and back to its file's (live)."""
+        world = self.world.world
+        disc = world.star_disc
+        if disc is None or world.star is None:
+            return
+        own = world.star.look.star.chromosphere
+        if own is None:
+            return
+        disc.set_chromosphere(None if disc.chromosphere is not None else own)
+        print(f"chromosphere: {self._chromosphere_name()}")
+
+    def _prominences_name(self) -> str:
+        disc = self.world.world.star_disc
+        return "off" if disc is None or disc.prominences is None else "on"
+
+    def _toggle_prominences(self) -> None:
+        """The star's prominences off, and back to its file's (live)."""
+        world = self.world.world
+        disc = world.star_disc
+        if disc is None or world.star is None:
+            return
+        own = world.star.look.star.prominences
+        if own is None:
+            return
+        disc.set_prominences(None if disc.prominences is not None else own)
+        print(f"prominences: {self._prominences_name()}")
 
     def _toggle_native(self) -> None:
         """Native (scale 1, no AA, no FSR), and back to what it was."""

@@ -42,7 +42,7 @@ def _native_or_skip():
 SPEC = FieldSpec(
     shape=Box((2000.0, 2000.0, 2000.0)),
     density=Density(30.0),
-    sizes=Distribution.uniform(60.0, 200.0),
+    sizes_m=Distribution.uniform(60.0, 200.0),
     shapes=ShapeSpec(prototypes=3),
     spin=SpinSpec(
         Distribution.uniform(0.05, 0.3),
@@ -251,7 +251,7 @@ def field(showbase):
         clock=lambda: clock["t"],
         settings=AsteroidSettings(max_lod=16, normal_size=64, texture_size=256),
         executor=executor,
-        position=(1.0e6, -2.0e6, 3.0e5),
+        position_m=(1.0e6, -2.0e6, 3.0e5),
         orientation=(math.cos(0.3), 0.0, math.sin(0.3) * 0.6, math.sin(0.3) * 0.8),
     )
     camera = NodePath(Camera("test_cam", PerspectiveLens()))
@@ -350,7 +350,7 @@ def test_the_traverser_sees_the_rocks(showbase, field):
             q * [1.0, -1.0, -1.0, -1.0], np.asarray(native[1]) - rock["centre"]
         )
         patches = ice_patches(
-            made.spec.seed, int(rock["proto"]), made.spec.material.patch_scale
+            made.spec.seed, int(rock["proto"]), made.spec.material.patch_scale_radii
         )
         snow = ice_weight(patches.rank(body / np.linalg.norm(body)), rock["ice"])
         expected = "snow" if float(snow[0]) > 0.5 else "rock"

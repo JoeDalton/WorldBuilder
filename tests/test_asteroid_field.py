@@ -53,7 +53,7 @@ def _small_field(**kwargs) -> FieldSpec:
     return FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(20.0),
-        sizes=Distribution.power_law(3.0, 50.0, 400.0),
+        sizes_m=Distribution.power_law(3.0, 50.0, 400.0),
         **kwargs,
     )
 
@@ -332,7 +332,7 @@ def _one_class_population(radius: float = 100.0) -> Population:
     spec = FieldSpec(
         shape=Box((4000.0, 4000.0, 4000.0)),
         density=Density(4.0),
-        sizes=Distribution.constant(radius),
+        sizes_m=Distribution.constant(radius),
         shapes=ShapeSpec(prototypes=1),
     )
     pop = Population(Scatter(spec))
@@ -548,7 +548,7 @@ def built_field(window):
     spec = FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
-        sizes=Distribution.uniform(80.0, 150.0),
+        sizes_m=Distribution.uniform(80.0, 150.0),
         shapes=ShapeSpec(prototypes=2),
         spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),
@@ -752,7 +752,7 @@ def far_field(window):
     spec = FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
-        sizes=Distribution.uniform(80.0, 150.0),
+        sizes_m=Distribution.uniform(80.0, 150.0),
         shapes=ShapeSpec(prototypes=2),
         spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),

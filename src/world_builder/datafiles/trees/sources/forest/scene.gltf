@@ -3311,7 +3311,7 @@
       "doubleSided": true,
       "extensions": {
         "KHR_materials_specular": {
-          "specularColorFactor": [
+          "specularColourFactor": [
             1.0,
             1.0,
             1.0
@@ -3357,7 +3357,7 @@
       "doubleSided": true,
       "extensions": {
         "KHR_materials_specular": {
-          "specularColorFactor": [
+          "specularColourFactor": [
             1.0,
             1.0,
             1.0
@@ -3384,7 +3384,7 @@
       "doubleSided": true,
       "extensions": {
         "KHR_materials_specular": {
-          "specularColorFactor": [
+          "specularColourFactor": [
             1.0,
             1.0,
             1.0

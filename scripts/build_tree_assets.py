@@ -109,7 +109,7 @@ def _asset(model: NodePath, parts: list, trunk_centre: bool) -> NodePath:
         cx, cy = 0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])
     inner.set_pos(-cx, -cy, -lo[2])
     holder.flatten_strong()
-    _base_colour_only(holder)
+    _base_color_only(holder)
     for node in holder.find_all_matches("**/+GeomNode"):
         if node.get_net_state().has_attrib(TransparencyAttrib.get_class_slot()):
             # Leaves: a binary alpha test, no sorting.
@@ -117,7 +117,7 @@ def _asset(model: NodePath, parts: list, trunk_centre: bool) -> NodePath:
     return holder
 
 
-def _base_colour_only(node: NodePath) -> None:
+def _base_color_only(node: NodePath) -> None:
     """Keep each part's base colour texture alone (on its own stage): the
     game's shaders read it as p3d_Texture0 (the packs' other maps, normals
     and metal-roughness, would otherwise take that slot on some parts)."""
@@ -133,8 +133,8 @@ def _base_colour_only(node: NodePath) -> None:
                 stage = attrib.get_on_stage(s)
                 tex = attrib.get_on_texture(stage)
                 if (
-                    "basecolor" in tex.get_name().lower()
-                    or stage.get_name() == "Base Color"
+                    "basecolour" in tex.get_name().lower()
+                    or stage.get_name() == "Base Colour"
                 ):
                     colour = (stage, tex)
             if colour is None:

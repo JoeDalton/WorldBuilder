@@ -346,7 +346,7 @@ class AsteroidCollision:
         inverse = q * np.array([1.0, -1.0, -1.0, -1.0])
         body = rotate(inverse, p - rock["centre"])
         patches = ice_patches(
-            field.spec.seed, int(rock["proto"]), field.spec.material.patch_scale
+            field.spec.seed, int(rock["proto"]), field.spec.material.patch_scale_radii
         )
         snow = ice_weight(patches.rank(body / np.linalg.norm(body)), rock["ice"])
         return "snow" if float(snow[0]) > ICE_MATERIAL else "rock"

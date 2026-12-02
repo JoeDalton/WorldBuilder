@@ -54,25 +54,25 @@ def _shade(planet: Planet, elevation, temperature, humidity, dirs, spacing, step
         planet.spec.has_vegetation,
     )
     for paint in planet.spec.paints:
-        w = paint.apply(dirs, w, planet.spec.radius)
-    color = biomes.colors(w).reshape(*elevation.shape, 3)
+        w = paint.apply(dirs, w, planet.spec.radius_m)
+    colour = biomes.colours(w).reshape(*elevation.shape, 3)
 
     gy, gx = np.gradient(elevation, spacing)
     normal = np.dstack([-gx, -gy, np.ones_like(gx)])
     normal /= np.linalg.norm(normal, axis=2, keepdims=True)
     shade = 0.35 + 0.65 * np.clip(normal @ _LIGHT, 0.0, 1.0)
-    color = color * shade[:, :, None]
+    colour = colour * shade[:, :, None]
 
     if planet.spec.has_ocean:
         depth = np.clip(-elevation / 3000.0, 0.0, 1.0)[:, :, None]
         water = _WATER_SHALLOW * (1.0 - depth) + _WATER_DEEP * depth
-        color = np.where((elevation < 0.0)[:, :, None], water, color)
-    return color
+        colour = np.where((elevation < 0.0)[:, :, None], water, colour)
+    return colour
 
 
-def _to_image(color: np.ndarray) -> np.ndarray:
+def _to_image(colour: np.ndarray) -> np.ndarray:
     # Row 0 is the southmost; images store the top (north) row first.
-    srgb = np.clip(color, 0.0, 1.0) ** (1.0 / 2.2)
+    srgb = np.clip(colour, 0.0, 1.0) ** (1.0 / 2.2)
     return (srgb[::-1] * 255.0 + 0.5).astype(np.uint8)
 
 
@@ -92,13 +92,13 @@ def render_map(planet: Planet, extent: float, size: int) -> np.ndarray:
     coords = spacing * (np.arange(n) - border) - extent / 2.0
     gx, gy = np.meshgrid(coords, coords)
     chart = AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, spec.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
     )
     dirs = chart.to_dirs(gx, gy)
     elevation, temperature, humidity = planet.sample_dirs(
         dirs, 4.0 * spacing, apply_stamps=True
     )
-    color = _shade(
+    colour = _shade(
         planet,
         elevation.reshape(n, n),
         temperature.reshape(n, n),
@@ -107,7 +107,7 @@ def render_map(planet: Planet, extent: float, size: int) -> np.ndarray:
         spacing,
         step,
     )
-    return _to_image(color[border:-border, border:-border])
+    return _to_image(colour[border:-border, border:-border])
 
 
 def _globe_dirs(height: int) -> np.ndarray:
@@ -133,9 +133,9 @@ def render_globe(planet: Planet, height: int, linear: bool = False) -> np.ndarra
     shape = dirs.shape[:2]
     dirs = dirs.reshape(-1, 3)
     # One pixel spans this much ground at the equator; detail below it is noise.
-    spacing = np.pi * spec.radius / height
+    spacing = np.pi * spec.radius_m / height
     elevation, temperature, humidity = planet.sample_dirs(dirs, 2.0 * spacing)
-    color = _shade(
+    colour = _shade(
         planet,
         elevation.reshape(shape),
         temperature.reshape(shape),
@@ -144,10 +144,10 @@ def render_globe(planet: Planet, height: int, linear: bool = False) -> np.ndarra
         spacing,
         1,
     )
-    row = int(round((spec.reference_lat + 90.0) / 180.0 * (height - 1)))
-    col = int(round((spec.reference_lon + 180.0) / 360.0 * (2 * height - 1)))
-    color[max(row - 2, 0) : row + 3, max(col - 2, 0) : col + 3] = (1.0, 0.0, 0.0)
-    return color if linear else _to_image(color)
+    row = int(round((spec.reference_lat_deg + 90.0) / 180.0 * (height - 1)))
+    col = int(round((spec.reference_lon_deg + 180.0) / 360.0 * (2 * height - 1)))
+    colour[max(row - 2, 0) : row + 3, max(col - 2, 0) : col + 3] = (1.0, 0.0, 0.0)
+    return colour if linear else _to_image(colour)
 
 
 def render_weather(
@@ -264,7 +264,7 @@ def main() -> None:
     for name in args.planet:
         spec = replace(load_planet(name), seed=args.seed)
         if args.radius is not None:
-            spec = replace(spec, radius=args.radius)
+            spec = replace(spec, radius_m=args.radius)
         specs.append(spec)
     if args.weather:
         rows = []
@@ -282,7 +282,7 @@ def main() -> None:
         return
     print(f"rendering {len(specs)} presets at {args.size} px ...")
     sheet = render_sheet(specs, args.size)
-    radius_km = specs[0].radius / 1e3
+    radius_km = specs[0].radius_m / 1e3
     path = args.out / f"preview_seed{args.seed}_r{radius_km:g}km.png"
     write_png(path, sheet)
     scales = ", ".join(f"{s / 1e3:g} km" for s in SCALES_M)

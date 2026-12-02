@@ -3,8 +3,8 @@
 // slab's (thinSlabRadiance), the march's high layer's. Include with
 // #pragma include, after atmosphere.glsl and cloud_field.glsl. See
 // docs/source/clouds.md, "Lighting".
-uniform vec3  sunColor;
-uniform vec3  skyColor;
+uniform vec3  sunColour;
+uniform vec3  skyColour;
 uniform float sunBrightness;
 uniform float skyStrength;
 uniform float skyOcclusion;     // share of sky light reaching a slab's underside
@@ -61,15 +61,15 @@ float cloudSkyFade(int atmo, vec3 p, vec3 sunDir) {
 // same out per vertex (cloud_sphere.vert).
 void planetCloudLight(int atmo, vec3 p, out vec3 sunlight, out vec3 skylight,
                       out vec3 twilight) {
-    sunlight = sunColor;
-    skylight = skyColor;
+    sunlight = sunColour;
+    skylight = skyColour;
     twilight = vec3(0.0);
     if (atmo >= 0) {
         // Through the planet's air: reddened low, fading out toward its
         // shadow (cloud_field.glsl's cloudSunTint).
         vec3 tint = cloudSunTint(atmo, p, sunDir);
         sunlight *= tint;
-        twilight = sunColor * cloudTwilight(atmo, p, sunDir, tint);
+        twilight = sunColour * cloudTwilight(atmo, p, sunDir, tint);
         // The sky's light fades through twilight with the sunlit share of
         // the air above (cloudSkyFade): long on a small planet, whose shadow
         // rises slowly, short on Earth's.
@@ -222,7 +222,7 @@ vec3 cloudRadiance(Field f, vec3 p, float density, vec3 V, float shading,
 //   sunlight       the sun's colour as it reaches the slab (reddened:
 //                  planetCloudLight's)
 //   skylight       the sky's (faded through twilight)
-//   twilight       the lit air's above it (sunColor * cloudTwilight)
+//   twilight       the lit air's above it (sunColour * cloudTwilight)
 // The 22 degree halo of hexagonal ice (light refracted through the
 // crystals' 60 degree prisms, the least deviation 22 degrees): a ring about
 // the sun, 1 at its peak, its inner edge sharp (no light refracts less: the

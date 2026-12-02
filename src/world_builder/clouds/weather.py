@@ -108,9 +108,9 @@ class WeatherSpec:
     :ivar zonal: (|latitude| degrees, coverage) control points of the
         fair-weather background, or None for the planet's own
         (:func:`synoptic.rules.zonal_cover`)
-    :ivar season: degrees north the equatorial band is moved (it follows
+    :ivar season_deg: degrees north the equatorial band is moved (it follows
         the sun)
-    :ivar meso_wavelength: the mesoscale texture's largest feature, metres,
+    :ivar meso_wavelength_m: the mesoscale texture's largest feature, metres,
         on any planet: mesoscale cloud organisation (cell clusters, streets,
         the gaps between decks) is 10-200 km whatever the planet's size
         (scaled by the planet's feature scale, it was 1700 km on Earth, and
@@ -122,7 +122,7 @@ class WeatherSpec:
     :ivar orographic: cover added on a steep windward slope of humid land
         (taken in the lee)
     :ivar orographic_slope: the slope along the wind that gives 76 % of it
-    :ivar climate_wavelength: the shortest relief and climate features the
+    :ivar climate_wavelength_m: the shortest relief and climate features the
         weather follows, metres (the mountain ranges, not single peaks)
     :ivar jets: (|latitude| degrees, eastward wind) control points of a
         zonal upper wind replacing the meandering jets, the fastest 1, or
@@ -152,15 +152,15 @@ class WeatherSpec:
     systems: bool = True
     pins: tuple = ()
     zonal: tuple | None = None
-    season: float = 0.0
-    meso_wavelength: float = 160e3
+    season_deg: float = 0.0
+    meso_wavelength_m: float = 160e3
     meso_strength: float = 0.4
     dry_floor: float = 0.12
     desert_clearing: float = 0.6
     maritime: float = 0.08
     orographic: float = 0.3
     orographic_slope: float = 0.03
-    climate_wavelength: float = 60e3
+    climate_wavelength_m: float = 60e3
     jets: tuple | None = None
     jet_vortex: float = 0.8
     cirrus_zonal: tuple | None = None
@@ -359,7 +359,7 @@ def orographic(
         north = np.cross(dirs, east)
         along = east * wind[:, :1] + north * wind[:, 1:]
         along /= np.maximum(np.linalg.norm(along, axis=1, keepdims=True), 1e-9)
-    upwind = dirs - along * (step / spec.planet.radius)
+    upwind = dirs - along * (step / spec.planet.radius_m)
     upwind /= np.linalg.norm(upwind, axis=1, keepdims=True)
     # Positive where the ground rises along the wind: the air is lifted.
     slope = (elevation_at(dirs) - elevation_at(upwind)) / step
@@ -390,7 +390,7 @@ def _sampler(spec, planet):
     """:returns: ``dirs -> (elevation, temperature, humidity)`` band-limited
     to the climate wavelength, and the orographic slope step, metres"""
     scale = _feature_scale(spec)
-    wavelength = spec.climate_wavelength * scale
+    wavelength = spec.climate_wavelength_m * scale
 
     def sample(dirs):
         return planet.sample_dirs(dirs, min_wavelength=wavelength)
@@ -443,8 +443,8 @@ SYNOPTIC_CHANNELS = ("convective", "depth", "shelf") + LAYERS
 def _background_zonal(spec: WeatherSpec, lat: np.ndarray) -> np.ndarray:
     if spec.zonal is not None:
         points = np.array(spec.zonal, dtype=np.float64)
-        return np.interp(np.abs(lat - spec.season), points[:, 0], points[:, 1])
-    return zonal_cover(lat, synoptic_state(spec).scales, itcz=spec.season)
+        return np.interp(np.abs(lat - spec.season_deg), points[:, 0], points[:, 1])
+    return zonal_cover(lat, synoptic_state(spec).scales, itcz=spec.season_deg)
 
 
 #: The fair-weather background's threshold (:func:`contrast`): where its
@@ -480,7 +480,7 @@ def genus_fields(
     :param climate: ``dirs -> (elevation, temperature, humidity, lift)``
     """
     state = synoptic_state(spec)
-    radius = spec.planet.radius
+    radius = spec.planet.radius_m
     lat, _ = latlon(dirs)
     elevation, temperature, humidity, lift = climate(dirs)
     sea = np.zeros(len(dirs))
@@ -491,7 +491,7 @@ def genus_fields(
     warped = swirled(dirs, state.systems, state.scales, state.t)
     meso = fbm(
         warped * radius,
-        spec.meso_wavelength,
+        spec.meso_wavelength_m,
         3,
         spec.seed * 1000 + _SEED_MESO,
     )
@@ -499,7 +499,7 @@ def genus_fields(
     base = contrast(base, CLOUD_EDGE, spec.cloud_contrast)
     cluster = thunderstorm_boost(spec, state.scales, dirs)
     unstable = np.maximum(instability(humidity, temperature), cluster)
-    tropics = 0.5 + 0.5 * np.exp(-(((lat - spec.season) / 6.0) ** 2))
+    tropics = 0.5 + 0.5 * np.exp(-(((lat - spec.season_deg) / 6.0) ** 2))
     base = 1.0 - (1.0 - base) * (1.0 - 0.4 * unstable * tropics)
     base = 1.0 - (1.0 - base) * (1.0 - THUNDERSTORM_COVER * cluster)
     out = apply_systems(
@@ -594,13 +594,13 @@ def upper_wind(spec: WeatherSpec, lat: np.ndarray) -> np.ndarray:
     lat = np.asarray(lat, dtype=np.float64)
     if spec.jets is not None:
         points = np.array(spec.jets, dtype=np.float64)
-        return np.interp(np.abs(lat - spec.season), points[:, 0], points[:, 1])
+        return np.interp(np.abs(lat - spec.season_deg), points[:, 0], points[:, 1])
     state = synoptic_state(spec)
     top = max(j.speed for j in state.jets)
     out = np.zeros_like(lat)
     for jet in state.jets:
-        y = spec.planet.radius * np.radians(
-            lat - spec.season - jet.hemisphere * jet.lat0
+        y = spec.planet.radius_m * np.radians(
+            lat - spec.season_deg - jet.hemisphere * jet.lat0
         )
         out = np.maximum(out, jet.speed / top * np.exp(-((y / jet.width) ** 2)))
     return out
@@ -617,7 +617,7 @@ def stream_table(spec: WeatherSpec, size: int = STREAM_TABLE_SIZE) -> np.ndarray
     u = upper_wind(spec, lat)
     step = math.radians(180.0 / (size - 1))
     integral = np.concatenate([[0.0], np.cumsum(0.5 * (u[1:] + u[:-1]) * step)])
-    return -spec.planet.radius * (integral - integral[size // 2])
+    return -spec.planet.radius_m * (integral - integral[size // 2])
 
 
 def stream_vortices(spec: WeatherSpec, planet: Planet | None = None) -> np.ndarray:
@@ -631,7 +631,7 @@ def stream_vortices(spec: WeatherSpec, planet: Planet | None = None) -> np.ndarr
     :returns: (N, 5) float64: centre (3), k, a (metres)
     """
     state = synoptic_state(spec)
-    return system_rows(state.systems, state.t, spec.planet.radius, spec.jet_vortex)
+    return system_rows(state.systems, state.t, spec.planet.radius_m, spec.jet_vortex)
 
 
 def stream_function(
@@ -673,10 +673,12 @@ def _cirrus_zonal(spec: WeatherSpec, dirs: np.ndarray, lat: np.ndarray) -> np.nd
     the meandering jets."""
     if spec.cirrus_zonal is not None:
         points = np.array(spec.cirrus_zonal, dtype=np.float64)
-        return np.interp(np.abs(lat - spec.season), points[:, 0], points[:, 1])
+        return np.interp(np.abs(lat - spec.season_deg), points[:, 0], points[:, 1])
     state = synoptic_state(spec)
     _, lon = latlon(dirs)
-    tropics = np.exp(-(((lat - spec.season) / (0.5 * state.scales.hadley_edge)) ** 2))
+    tropics = np.exp(
+        -(((lat - spec.season_deg) / (0.5 * state.scales.hadley_edge)) ** 2)
+    )
     streaks = np.zeros_like(lat)
     for jet in state.jets:
         y = across_axis(jet, lat, lon, state.t)
@@ -691,7 +693,7 @@ CIRRUS_SHEET_GENERA = ("cirrus", "cirrocumulus")
 
 
 def _cirrus_compose(spec: WeatherSpec, dirs: np.ndarray, planet: Planet, climate):
-    radius = spec.planet.radius
+    radius = spec.planet.radius_m
     lat, _ = latlon(dirs)
     cover = _cirrus_zonal(spec, dirs, lat)
     # Ice cloud high above the ground cares less for its humidity than the
@@ -708,7 +710,7 @@ def _cirrus_compose(spec: WeatherSpec, dirs: np.ndarray, planet: Planet, climate
     warped = swirled(dirs, state.systems, state.scales, state.t)
     meso = fbm(
         warped * radius,
-        spec.meso_wavelength,
+        spec.meso_wavelength_m,
         3,
         spec.seed * 1000 + _SEED_CIRRUS,
     )

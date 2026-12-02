@@ -31,7 +31,7 @@ weather's own: its convective coverage, depth and anvil shelf, and
 stratus, stratocumulus and nimbostratus (a family genus, the stratus
 thickening into nimbostratus where the weather says: :func:`genus_share`,
 :data:`STRATUS_FAMILY`), the cirrostratus's its own; the other genera are
-their features' alone; plus, around :attr:`GeneraSpec.focus`, the features of
+their features' alone; plus, around :attr:`GeneraSpec.focus_deg`, the features of
 :attr:`GeneraSpec.features`.
 
 **Coverage to the field.** The share of columns holding cloud depends on
@@ -106,9 +106,9 @@ CONVECTIVE = "convective"
 class Feature:
     """One feature of the placeholder maps: a disc of a genus.
 
-    :ivar east: its centre east of the focus, metres
-    :ivar north: north of it, metres
-    :ivar radius: its radius, metres; it fades out over its outer third
+    :ivar east_m: its centre east of the focus, metres
+    :ivar north_m: north of it, metres
+    :ivar radius_m: its radius, metres; it fades out over its outer third
     :ivar genus: a cumulus species (:data:`CONVECTIVE_SPECIES`):
         ``"cumulonimbus"`` (depth 1 to 1.4 radii: its core, then its anvil's
         overhang; a ring of congestus to 2.2 radii; its anvil's shelf to 3
@@ -123,9 +123,9 @@ class Feature:
         less, and a deep column holds scattered blobs at every height)
     """
 
-    east: float
-    north: float
-    radius: float
+    east_m: float
+    north_m: float
+    radius_m: float
     genus: str
     coverage: float = 0.6
 
@@ -137,7 +137,7 @@ class GenusPreset:
     from, its far shadow, and its slab when not the type's.
 
     :ivar slab: (base, thickness) above sea level, metres; None = the type's
-        (the stratus's base is :attr:`GeneraSpec.stratus_altitude`)
+        (the stratus's base is :attr:`GeneraSpec.stratus_altitude_m`)
     :ivar recipe: a recipe genus's knobs (:class:`noise.GenusField`'s
         ``noise_kind``, ``cell_size``, ``cell_fill``, ``stretch``,
         ``vertical_stretch``, ``profile``, ``erosion``, ``erosion_base``):
@@ -347,7 +347,7 @@ GENUS_PRESETS = {
 
 
 #: The stratus's family slab (:attr:`noise.GenusField.family`): from this
-#: far under :attr:`GeneraSpec.stratus_altitude`, this thick (0.6-2.15 km
+#: far under :attr:`GeneraSpec.stratus_altitude_m`, this thick (0.6-2.15 km
 #: for its 900 m), the nimbostratus's at the thick end, the stratus's 500 m
 #: from its base at the thin end (noise.FAMILY_THIN_BASE, FAMILY_THIN_TOP).
 #: Under the convective clouds' 2.2 km base: one genus a band, each band
@@ -514,9 +514,9 @@ class GeneraSpec:
     """A planet's low clouds by genus (see the module); frozen and picklable.
 
     :ivar weather: the weather whose coverage the fair-weather cumulus keep
-    :ivar focus: (lat, lon) degrees the features are placed around
+    :ivar focus_deg: (lat, lon) degrees the features are placed around
     :ivar features: the features
-    :ivar stratus_altitude: the stratiform slab's base, metres (it may
+    :ivar stratus_altitude_m: the stratiform slab's base, metres (it may
         overlap the convective clouds' slab: the march takes them as one)
     :ivar background: the weather's fair-weather cumulus between the
         features; False = none (the showcase: each genus alone)
@@ -525,7 +525,7 @@ class GeneraSpec:
         cumulonimbus (:func:`upper_wind_at`)
     :ivar high: the high genera (:data:`HIGH_CHANNELS`), drawn by the march's
         thin-layer path where a feature covers them (:func:`high_genera`)
-    :ivar high_slab: their slab, (base, thickness) above sea level, metres
+    :ivar high_slab_m: their slab, (base, thickness) above sea level, metres
     :ivar cirrus_weather: the cirrus covers the weather's cirrus cover too
         (:func:`weather.cirrus_cover_map`), not only its features: the march
         draws the planet's cirrus (``PlanetClouds(cirrus=True)`` sets it, as
@@ -537,9 +537,9 @@ class GeneraSpec:
     """
 
     weather: WeatherSpec
-    focus: tuple[float, float] = (0.0, 0.0)
+    focus_deg: tuple[float, float] = (0.0, 0.0)
     features: tuple[Feature, ...] = field(default=DEFAULT_FEATURES)
-    stratus_altitude: float = 900.0
+    stratus_altitude_m: float = 900.0
     wind: tuple[float, float] | None = None
     genera: tuple[str, ...] = (
         "convective",
@@ -551,7 +551,7 @@ class GeneraSpec:
     )
     background: bool = True
     high: tuple[str, ...] = tuple(HIGH_CHANNELS)
-    high_slab: tuple[float, float] = HIGH_SLAB
+    high_slab_m: tuple[float, float] = HIGH_SLAB
     cirrus_weather: bool = False
     weather_nimbostratus: bool = True
 
@@ -603,7 +603,7 @@ def high_jet(spec: GeneraSpec) -> np.ndarray:
 
     :returns: (3,) float64; the focus's east where the wind is calm
     """
-    frame = TangentFrame.at(*spec.focus)
+    frame = TangentFrame.at(*spec.focus_deg)
     wind = (
         np.asarray(spec.wind, dtype=np.float64)
         if spec.wind is not None
@@ -701,7 +701,7 @@ def genus_specs(
         if preset.slab is None and preset.cloud_type is CloudType.CONVECTIVE:
             base = altitude
         elif preset.slab is None and preset.cloud_type is CloudType.STRATUS:
-            base = spec.stratus_altitude
+            base = spec.stratus_altitude_m
             if (preset.recipe or {}).get("family"):
                 below, thickness = STRATUS_FAMILY
                 base -= below
@@ -711,16 +711,16 @@ def genus_specs(
 
 def _feature_dirs(spec: GeneraSpec) -> list[tuple[Feature, np.ndarray, float]]:
     """:returns: each feature, its centre's direction and angular radius"""
-    frame = TangentFrame.at(*spec.focus)
-    radius = spec.weather.planet.radius
+    frame = TangentFrame.at(*spec.focus_deg)
+    radius = spec.weather.planet.radius_m
     out = []
     for f in spec.features:
-        offset = math.hypot(f.east, f.north) / radius
-        heading = (f.east * frame.east + f.north * frame.north) / max(
-            math.hypot(f.east, f.north), 1e-9
+        offset = math.hypot(f.east_m, f.north_m) / radius
+        heading = (f.east_m * frame.east + f.north_m * frame.north) / max(
+            math.hypot(f.east_m, f.north_m), 1e-9
         )
         centre = math.cos(offset) * frame.up + math.sin(offset) * heading
-        out.append((f, centre, f.radius / radius))
+        out.append((f, centre, f.radius_m / radius))
     return out
 
 
@@ -742,7 +742,7 @@ def upper_wind_at(spec: WeatherSpec, centre: np.ndarray) -> np.ndarray:
     :returns: (east, north), the jets' fastest 1
     """
     frame = _frame(centre)
-    step = _WIND_STEP / spec.planet.radius
+    step = _WIND_STEP / spec.planet.radius_m
     probes = np.array(
         [
             centre + step * frame.east,
@@ -783,11 +783,11 @@ def upper_stream(spec: GeneraSpec, dirs: ArrayLike) -> np.ndarray:
     dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
     if spec.wind is None:
         return weather_upper_stream(spec.weather, dirs)
-    frame = TangentFrame.at(*spec.focus)
+    frame = TangentFrame.at(*spec.focus_deg)
     up = np.asarray(frame.up, dtype=np.float64)
     wind = np.asarray(spec.wind, dtype=np.float64)
     axis = wind[0] * np.asarray(frame.east) + wind[1] * np.asarray(frame.north)
-    return spec.weather.planet.radius * (dirs @ np.cross(axis, up))
+    return spec.weather.planet.radius_m * (dirs @ np.cross(axis, up))
 
 
 def upper_wind_field(
@@ -802,7 +802,7 @@ def upper_wind_field(
     """
     dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
     east, north = _tangent_east_north(dirs)
-    step = _WIND_STEP / spec.weather.planet.radius
+    step = _WIND_STEP / spec.weather.planet.radius_m
 
     def psi(offset):
         probe = dirs + step * offset

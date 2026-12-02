@@ -11,15 +11,21 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from magma_looks import SOLAR_SURFACE
 from panda3d.core import Camera
 
 import world_builder
 from world_builder.asteroids.spec import KeepOut
-from world_builder.config import ConfigError
+from world_builder.config import ConfigError, load_yaml, parse_yaml, to_config
 from world_builder.shadows import SUN_ANGULAR_RADIUS
-from world_builder.world import SunLook
+from world_builder.sky.corona import CoronaField, CoronaLook
+from world_builder.sky.prominences import ProminenceLook
+from world_builder.sky.sun import ChromosphereLook
+from world_builder.sun import SOLAR_RADIUS_M, StarGeometry
+from world_builder.world import AutoExposureLook, BodyLook, StarLook
 from world_builder.world_file import (
     GameWorld,
+    WorldSpec,
     load_field,
     load_planet,
     load_world,
@@ -48,45 +54,47 @@ def body(world, name):
 def test_the_home_planet_is_the_600_km_demo_planet_with_its_stamps(three):
     planet = body(three, "planet")
     spec = planet.spec
-    assert (spec.name, spec.seed, spec.radius) == ("earthlike", 19, 600e3)
-    assert (spec.reference_lat, spec.reference_lon) == (20.91, 30.4)
+    assert (spec.name, spec.seed, spec.radius_m) == ("earthlike", 19, 600e3)
+    assert (spec.reference_lat_deg, spec.reference_lon_deg) == (20.91, 30.4)
     assert [s.blend for s in spec.stamps] == ["add", "max", "flatten", "replace"]
     assert len(spec.paints) == 3
     # The images sit beside the world files, and exist
     for image in [s.heightmap for s in spec.stamps] + [p.mask for p in spec.paints]:
         assert Path(image).parent == WORLDS / "stamps" and Path(image).exists()
-    assert planet.mass == 5.97e24
+    assert planet.mass_kg == 5.97e24
     assert planet.atmosphere is not None and planet.ocean is not None
-    assert planet.clouds.altitude == 2200.0 and planet.clouds.cirrus
+    assert planet.clouds.altitude_m == 2200.0 and planet.clouds.cirrus
 
 
 def test_the_moon_is_airless_21000_km_out(three):
     moon = body(three, "moon")
-    assert (moon.spec.seed, moon.spec.radius) == (7, 200e3)
+    assert (moon.spec.seed, moon.spec.radius_m) == (7, 200e3)
     assert not moon.spec.has_ocean and not moon.spec.has_vegetation
     assert moon.atmosphere is None and moon.clouds is None and moon.ocean is None
     home = body(three, "planet")
-    assert math.dist(moon.position, home.position) == pytest.approx(21.0e6, rel=1e-6)
+    assert math.dist(moon.position_m, home.position_m) == pytest.approx(
+        21.0e6, rel=1e-6
+    )
 
 
 def test_the_ice_planet_is_3000_km_across_with_air_and_no_sea(three):
     ice = body(three, "ice")
-    assert ice.spec.radius * 2 == 3.0e6
-    assert ice.spec.seed == 3 and ice.spec.climate.temperature_mean < 0.0
+    assert ice.spec.radius_m * 2 == 3.0e6
+    assert ice.spec.seed == 3 and ice.spec.climate.temperature_mean_c < 0.0
     assert ice.spec == load_planet("ice")  # linked, not copied
     assert not ice.spec.has_ocean and ice.ocean is None
     assert ice.atmosphere is not None and ice.clouds is not None
-    assert ice.mass == pytest.approx(5.97e24 * 2.5**3)  # the home planet's density
+    assert ice.mass_kg == pytest.approx(5.97e24 * 2.5**3)  # the home planet's density
 
 
 def test_the_ring_is_the_demo_ring_around_the_ice_planet(three):
     (ring,) = three.fields
     ice = body(three, "ice")
-    assert ring.name == "ring" and ring.position == ice.position
+    assert ring.name == "ring" and ring.position_m == ice.position_m
     shape = ring.spec.shape
-    assert (shape.inner, shape.outer) == (5.0e6, 1.0e7)  # 5000 to 10,000 km
+    assert (shape.inner_m, shape.outer_m) == (5.0e6, 1.0e7)  # 5000 to 10,000 km
     assert ring.spec == load_field("ring")
-    assert (shape.thickness, shape.radial_edge) == (4000.0, 5e5)
+    assert (shape.thickness_m, shape.radial_edge_m) == (4000.0, 5e5)
     assert len(shape.radial_profile) == 129  # ringlets, a gap and a dense band
     # The axis is the ring's normal: the quaternion turns +z onto it
     w, x, y, z = ring.orientation
@@ -100,55 +108,137 @@ def test_the_ring_is_the_demo_ring_around_the_ice_planet(three):
 
 def test_the_ring_clears_the_other_two_bodies(three):
     (ring,) = three.fields
-    outer = ring.spec.shape.outer
+    outer = ring.spec.shape.outer_m
     for name in ("planet", "moon"):
         b = body(three, name)
-        assert math.dist(b.position, ring.position) > 2 * outer
+        assert math.dist(b.position_m, ring.position_m) > 2 * outer
+
+
+def star_of(world: WorldSpec) -> BodyLook:
+    (star,) = [b for b in world.bodies if b.star is not None]
+    return star
+
+
+def geometry_of(world: WorldSpec) -> StarGeometry:
+    """The star as the world would see it: its reference distance the home
+    body's when it gives none."""
+    star, home = star_of(world), world.home_body()
+    anchor = None if home is None else home.position_m
+    return StarGeometry(star.position_m, star.radius_m, star.star, anchor)
 
 
 def test_deep_space_is_the_cube_of_asteroids():
     world = parse_world(DEEP)
-    assert world.bodies == ()
+    assert [b.name for b in world.bodies] == ["sun"]
+    assert world.home is None and world.home_body() is None
     (cube,) = world.fields
     assert cube.spec == load_field("asteroid_cube")
-    assert world.sun == SunLook(
-        direction=(-0.45, -0.85, 0.3),
-        color=(2.6, 2.5, 2.35),
-        angular_radius=SUN_ANGULAR_RADIUS,
-    )
+    sun = star_of(world)
+    assert sun.spec is None and sun.star.colour == (2.6, 2.5, 2.35)
+    assert sun.radius_m == SOLAR_RADIUS_M
     assert world.space_ambient == (0.03, 0.03, 0.04)
 
 
+@pytest.mark.parametrize(
+    "path,direction",
+    [
+        (THREE, (0.887774, 0.045991, -0.457976)),
+        (WORLDS / "tiny_world.yaml", (0.887774, 0.045991, -0.457976)),
+        (DEEP, (-0.45, -0.85, 0.3)),
+    ],
+)
+def test_the_shipped_suns_are_the_sun_at_1_au(path, direction):
+    """The Sun (its radius and mean density), a body 1 AU from the home body
+    (or the origin), in the direction of the sun at infinity they had: its
+    real size (0.27 degrees of radius), gain 1 there."""
+    world = parse_world(path)
+    home = world.home_body()
+    anchor = home.position_m if home is not None else (0.0, 0.0, 0.0)
+    sun = geometry_of(world)
+    star = star_of(world)
+    assert star.spec is None and star.atmosphere is None
+    expected = np.asarray(direction) / np.linalg.norm(direction)
+    np.testing.assert_allclose(sun.direction_at(anchor), expected, atol=1e-12)
+    assert sun.distance_at(anchor) == pytest.approx(1.495978707e11, rel=1e-12)
+    assert sun.angular_radius_at(anchor) == pytest.approx(
+        math.asin(SOLAR_RADIUS_M / 1.495978707e11), 1e-10
+    )
+    volume = 4.0 / 3.0 * math.pi * SOLAR_RADIUS_M**3
+    assert star.mass_kg == pytest.approx(1408.0 * volume)
+    assert sun.gain_at(anchor) == pytest.approx(1.0, 1e-10)
+
+
+def test_a_star_and_the_home_are_written_and_read_back():
+    sun = BodyLook(
+        "sun",
+        None,
+        (1e11, 2e10, -3e9),
+        ambient=(0.0, 0.0, 0.0),
+        mass_kg=2e30,
+        radius_m=7e8,
+        star=StarLook(
+            reference_distance_m=1.5e11,
+            gain_points=((2.0, 0.5), (10.0, 1.0)),
+            surface=SOLAR_SURFACE,
+            corona=CoronaLook(field=CoronaField.RAYS, reach_radii=5.0),
+            prominences=ProminenceLook(count=3),
+            chromosphere=ChromosphereLook(height_radii=0.004),
+        ),
+    )
+    home = parse_world(moon_world(mass_kg=1.0)).bodies[0]
+    spec = WorldSpec(
+        bodies=(home, sun), home="m", auto_exposure=AutoExposureLook(compensation=0.5)
+    )
+    again = parse_world(parse_yaml(world_to_yaml(spec)))
+    assert again.bodies == spec.bodies
+    assert again.home == "m" and again.home_body() == home
+    assert again.auto_exposure == spec.auto_exposure
+
+
 def test_a_file_has_no_defaults_for_its_world():
-    """No sun, no sky, no ambient in a file: none in the world."""
-    world = parse_world(moon_world(mass=1.0))
-    assert world.sun is None and world.sky is None and world.space_ambient is None
-    assert parse_world({"sun": None, "sky": None}).sun is None
-    text = yaml.safe_load(world_to_yaml(world))
-    assert not set(text) & {"sun", "sky", "space_ambient"}
+    """No star, no sky, no ambient in a file: none in the world."""
+    world = parse_world(moon_world(mass_kg=1.0))
+    assert all(b.star is None for b in world.bodies)
+    assert world.sky is None and world.space_ambient is None
+    assert world.auto_exposure is None and world.home is None
+    assert world.home_body() is world.bodies[0]  # the first with terrain
+    assert parse_world({"sky": None}).sky is None
+    text = parse_yaml(world_to_yaml(world))
+    assert not set(text) & {"home", "exposure", "sky", "space_ambient"}
+
+
+@pytest.mark.parametrize("path", sorted(WORLDS.glob("*.yaml")), ids=lambda p: p.stem)
+def test_every_shipped_star_states_its_magma(path):
+    data = load_yaml(path)
+    if not isinstance(data, dict) or "bodies" not in data:
+        return  # a body, field or sky file
+    for body in parse_world(path).bodies:
+        if body.star is not None:
+            magma = body.star.surface.magma
+            assert 0.0 < magma.temperature_k[0] < magma.temperature_k[1]
 
 
 def test_a_world_file_has_no_run_time_values():
     for path in (THREE, DEEP):
-        keys = set(yaml.safe_load(path.read_text()))
+        keys = set(load_yaml(path))
         assert not keys & {"quality", "settings", "camera", "backend", "clock"}
 
 
 def test_a_world_written_in_full_reads_back():
     world = parse_world(DEEP)
     text = world_to_yaml(world)
-    assert parse_world(yaml.safe_load(text)).fields == world.fields
+    assert parse_world(parse_yaml(text)).fields == world.fields
 
 
 def test_load_planet_and_load_field_read_files_by_name_or_path():
     assert load_planet("earth") is load_planet(WORLDS / "earth.yaml")  # cached
-    assert load_planet("earth").radius == 6.371e6
+    assert load_planet("earth").radius_m == 6.371e6
     assert load_planet("desert").has_ocean is False
-    assert load_planet("moon").radius == 200e3
-    assert load_planet("ice").radius == 1.5e6
-    assert load_planet("tiny").radius == 20e3
+    assert load_planet("moon").radius_m == 200e3
+    assert load_planet("ice").radius_m == 1.5e6
+    assert load_planet("tiny").radius_m == 20e3
     assert load_field("asteroid_cube").keep_outs  # the corridor
-    assert load_field(THREE).shape.inner == 5.0e6  # a world's first field
+    assert load_field(THREE).shape.inner_m == 5.0e6  # a world's first field
     assert load_planet(THREE).name == "earthlike"  # a world's first body
 
 
@@ -157,9 +247,9 @@ def test_load_planet_and_load_field_read_files_by_name_or_path():
 
 def moon_body(**body):
     """The shipped moon's file, whole (a file has no defaults), as a body."""
-    data = yaml.safe_load((WORLDS / "moon.yaml").read_text())
-    data.pop("mass")
-    return {"name": "m", "position": [0.0, 0.0, 0.0], **data, **body}
+    data = load_yaml(WORLDS / "moon.yaml")
+    data.pop("mass_kg")
+    return {"name": "m", "position_m": [0.0, 0.0, 0.0], **data, **body}
 
 
 def moon_world(**body):
@@ -168,28 +258,124 @@ def moon_world(**body):
 
 def test_a_body_has_a_mass_or_a_density():
     radius = 2e5
-    by_density = parse_world(moon_world(density=3000.0)).bodies[0]
-    assert by_density.mass == pytest.approx(3000.0 * 4 / 3 * math.pi * radius**3)
-    assert parse_world(moon_world(mass=7.0)).bodies[0].mass == 7.0
-    for given in ({}, {"mass": 1.0, "density": 2.0}):
+    by_density = parse_world(moon_world(density_kg_m3=3000.0)).bodies[0]
+    assert by_density.mass_kg == pytest.approx(3000.0 * 4 / 3 * math.pi * radius**3)
+    assert parse_world(moon_world(mass_kg=7.0)).bodies[0].mass_kg == 7.0
+    for given in ({}, {"mass_kg": 1.0, "density_kg_m3": 2.0}):
         with pytest.raises(ConfigError, match="exactly one of mass"):
             parse_world(moon_world(**given))
+
+
+#: A star's own keys as a file writes them (beside the body's, with
+#: ``is_star: true``)
+FILE_STAR = {
+    "colour": [1, 1, 1],
+    "reference_distance_m": None,
+    "gain_points": [],
+    "surface": to_config(SOLAR_SURFACE),
+    "corona": to_config(CoronaLook()),
+    "prominences": to_config(ProminenceLook()),
+    "chromosphere": to_config(ChromosphereLook()),
+}
+
+
+def star_body(**star):
+    """A whole star body (a file has no defaults)."""
+    return {
+        "name": "sun",
+        "position_m": [1e11, 0.0, 0.0],
+        "terrain": None,
+        "radius_m": 7e8,
+        "density_kg_m3": 1408.0,
+        "atmosphere": None,
+        "clouds": None,
+        "ocean": None,
+        "ambient": [0.0, 0.0, 0.0],
+        "exposure": 0.9,
+        "is_star": True,
+        **(FILE_STAR | star),
+    }
+
+
+def test_a_planet_file_has_one_radius_and_no_star_keys():
+    """A planet's radius is the body's (one key, given to its terrain); not a
+    star by default (``is_star`` false, no star keys)."""
+    data = load_yaml(WORLDS / "moon.yaml")
+    assert "radius_m" in data and "radius_m" not in data["terrain"]
+    assert "is_star" not in data and "star" not in data
+    moon = parse_world(moon_world(mass_kg=1.0)).bodies[0]
+    assert moon.radius_m == moon.spec.radius_m == data["radius_m"]
+    assert moon.star is None
+
+
+def test_a_star_s_keys_are_the_body_s():
+    """``is_star: true`` and its light, surface, corona and prominences at
+    the body's level."""
+    body = parse_world({"bodies": [star_body(colour=[2, 1, 0.5])]}).bodies[0]
+    assert body.star is not None and body.star.colour == (2.0, 1.0, 0.5)
+    assert body.star.surface == SOLAR_SURFACE
+    assert body.star.prominences == ProminenceLook()
+    assert body.radius_m == 7e8
 
 
 @pytest.mark.parametrize(
     "world,message",
     [
         ({"quality": "high"}, "unknown keys.*quality"),
-        ({"bodies": [{"name": "a", "mass": 1.0}]}, "planet: is required"),
-        (moon_world(mass=1, x=1), "unknown keys.*x"),
-        (moon_world(mass=1, exposure=None) | {"sun": {}}, "sun.direction: is required"),
+        # the old star block, the old radius in the planet: where they went
+        (moon_world(mass_kg=1, star=None), "star: .*is_star"),
         (
-            moon_world(mass=1) | {"sky": {"stars": None}},
+            {
+                "bodies": [
+                    moon_body(mass_kg=1)
+                    | {
+                        "terrain": load_yaml(WORLDS / "moon.yaml")["terrain"]
+                        | {"radius_m": 2e5}
+                    }
+                ]
+            },
+            "terrain.radius_m: .*the body.s radius_m",
+        ),
+        # a star's keys on a body that is not one
+        (moon_world(mass_kg=1, colour=[1, 1, 1]), r"unknown keys \['colour'\]"),
+        # a star without its surface
+        (
+            {"bodies": [{k: v for k, v in star_body().items() if k != "surface"}]},
+            "surface",
+        ),
+        ({"bodies": [{"name": "a", "mass_kg": 1.0}]}, "terrain: is required"),
+        # a body's keys wrapped in a key of their own (a linked file's):
+        # that key named, not the first required one as missing
+        (
+            {"bodies": [{"name": "sun", "position_m": [0, 0, 0], "sun": star_body()}]},
+            r"bodies\[0\]: unknown keys \['sun'\]",
+        ),
+        (moon_world(mass_kg=1, x=1), "unknown keys.*x"),
+        (moon_world(mass_kg=1) | {"sun": {}}, "sun: the sun is a body now"),
+        (
+            {"bodies": [star_body(gain_points=[[1, 1, 1]])]},
+            r"bodies\[0\].gain_points\[0\]: needs 2 values",
+        ),
+        (
+            {"bodies": [star_body() | {"radius_m": None}]},
+            r"bodies\[0\].radius_m",
+        ),
+        (
+            {"bodies": [moon_body(mass_kg=1, is_star=True, **FILE_STAR)]},
+            "a star has no terrain",
+        ),
+        (
+            {"bodies": [star_body(), star_body() | {"name": "sun2"}]},
+            "one star at most",
+        ),
+        ({"home": "nowhere", "bodies": [star_body()]}, "home: no body called"),
+        (
+            moon_world(mass_kg=1) | {"sky": {"stars": None}},
             "sky.star_intensity: is required",
         ),
         (
-            {"bodies": [moon_body(mass=1, planet={"name": "a"})]},
-            "planet.seed: is required",
+            {"bodies": [moon_body(mass_kg=1, terrain={"name": "a"})]},
+            "terrain.seed: is required",
         ),
         ({"fields": [{"name": "f", "spec": {}, "axis": [0, 0, 0]}]}, "zero vector"),
         (
@@ -204,8 +390,8 @@ def test_a_bad_world_says_what_and_where(world, message):
 
 
 def test_clouds_need_air_in_a_file_as_in_a_world(tmp_path):
-    clouds = yaml.safe_load((WORLDS / "kerbin.yaml").read_text())["clouds"]
-    text = moon_world(mass=1.0, clouds=clouds)
+    clouds = load_yaml(WORLDS / "planet.yaml")["clouds"]
+    text = moon_world(mass_kg=1.0, clouds=clouds)
     # Parsing accepts it; the world refuses it when built (World's own check)
     world = parse_world(text)
     assert world.bodies[0].atmosphere is None and world.bodies[0].clouds is not None
@@ -213,12 +399,14 @@ def test_clouds_need_air_in_a_file_as_in_a_world(tmp_path):
 
 def test_a_game_keeps_its_world_anywhere(tmp_path):
     """The links and the images are looked for next to the world file."""
-    rock = yaml.safe_load((WORLDS / "moon.yaml").read_text())
+    rock = load_yaml(WORLDS / "moon.yaml")
     (tmp_path / "rock.yaml").write_text(yaml.safe_dump(rock))
     path = tmp_path / "mine.yaml"
-    path.write_text("bodies:\n  - {name: rock, file: rock.yaml, position: [1, 2, 3]}\n")
+    path.write_text(
+        "bodies:\n  - {name: rock, file: rock.yaml, position_m: [1, 2, 3]}\n"
+    )
     (rock,) = parse_world(path).bodies
-    assert rock.position == (1.0, 2.0, 3.0) and rock.spec == load_planet("moon")
+    assert rock.position_m == (1.0, 2.0, 3.0) and rock.spec == load_planet("moon")
 
 
 def test_load_world_is_exported_lazily():
@@ -470,3 +658,32 @@ def test_float_depth_props_ask_for_a_float_buffer():
 
     props = float_depth_fbprops()
     assert props.get_float_depth() and props.get_depth_bits() == 32
+
+
+def test_the_near_sun_world_has_the_old_shipped_sun():
+    """near_sun.yaml (SUN_PLAN.md part I): the Sun's radius and density,
+    0.55 degrees of radius from the home planet (the shipped worlds' before
+    they took the real size), its light there as on the other worlds."""
+    world = parse_world(WORLDS / "near_sun.yaml")
+    home = world.home_body()
+    assert home.name == "planet"
+    sun = geometry_of(world)
+    assert star_of(world).radius_m == SOLAR_RADIUS_M
+    assert star_of(world).mass_kg == pytest.approx(1.989e30, rel=0.01)  # the Sun's
+    assert sun.angular_radius_at(home.position_m) == pytest.approx(SUN_ANGULAR_RADIUS)
+    assert sun.gain_at(home.position_m) == pytest.approx(1.0)
+    assert [f.name for f in world.fields] == ["rocks"]
+
+
+def test_a_key_given_twice_is_refused(tmp_path):
+    """YAML keeps the last of two equal keys without a word: a world file
+    with one twice (near_sun.yaml's exposure, once) is refused, naming the
+    file, the key and its line, in the world file and in a linked one."""
+    world = tmp_path / "world.yaml"
+    world.write_text("bodies: []\nfields: []\nbodies: []\n")
+    with pytest.raises(ConfigError, match=r"world\.yaml.*'bodies'.*line 3"):
+        parse_world(world)
+    (tmp_path / "body.yaml").write_text("a: {x: 1, x: 2}\n")
+    world.write_text("bodies: [{file: body.yaml}]\nfields: []\n")
+    with pytest.raises(ConfigError, match=r"body\.yaml.*'x'.*line 1"):
+        parse_world(world)

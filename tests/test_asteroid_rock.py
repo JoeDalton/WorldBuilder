@@ -31,7 +31,7 @@ SHAPES = ShapeSpec(prototypes=4)
 
 
 def _rock(radius: float = 200.0, **kwargs) -> RockSpec:
-    return RockSpec(SHAPES, seed=2, index=1, radius=radius, **kwargs)
+    return RockSpec(SHAPES, seed=2, index=1, radius_m=radius, **kwargs)
 
 
 def test_a_planet_is_its_own_body():

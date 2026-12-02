@@ -59,6 +59,7 @@ from world_builder.objects import (
 from world_builder.ocean import aces_tonemap
 from world_builder.shadows import SUN_ANGULAR_RADIUS, Shadows
 from world_builder.sky.starfield import cube_directions
+from world_builder.sun import representative_point, widened_a
 from world_builder.terrain.shadow_map import terrain_visibility
 
 SRC = Path(__file__).parents[1] / "src/world_builder"
@@ -108,12 +109,12 @@ SIZE = 32
 
 _ENCODE = """#version 330
 flat in float vValue;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vValue, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
 
@@ -238,7 +239,7 @@ def test_the_shader_model_sunlight_is_the_cpus(window, tmp_path):
     ceiling, distance = np.moveaxis(sample_cube(stored, planet_dirs), -1, 0)
     terrain = terrain_visibility(ceiling, distance, altitude, SUN_ANGULAR_RADIUS)
     eclipse = shadows.eclipse(points, sun, exclude=planet)
-    air_light = atmospheres.transmittance_to_sun(air, points, sun)
+    air_light = atmospheres.transmittance_to_sun(air, points, sun, SUN_ANGULAR_RADIUS)
     expected = air_light * (eclipse * terrain)[:, None]
     assert eclipse.min() < 0.3 and eclipse.max() == 1.0
     assert terrain.min() < 0.1 and terrain.max() == 1.0
@@ -389,17 +390,23 @@ def _pbr_twin(
     roughness = min(max(roughness, 0.045), 1.0)
     diffuse = albedo * (1.0 - metallic)
     f0 = 0.04 + (albedo - 0.04) * metallic
-    H = (L + V) / np.linalg.norm(L + V)
+    # The sun as a sphere of the default size (sun_light.glsl): the
+    # highlight from its point nearest the reflected ray, widened
+    sin_radius = math.sin(SUN_ANGULAR_RADIUS)
+    Ls = representative_point(2.0 * (N @ V) * N - V, L, sin_radius)
+    H = (Ls + V) / np.linalg.norm(Ls + V)
     NoL, NoV, NoH, VoH = N @ L, N @ V, N @ H, V @ H
+    NoLs = min(max(N @ Ls, 1e-4), 1.0)
     a = roughness * roughness
     a2 = a * a
-    D = a2 / (math.pi * (NoH * NoH * (a2 - 1.0) + 1.0) ** 2)
-    ggx = NoL * math.sqrt(NoV * NoV * (1 - a2) + a2) + NoV * math.sqrt(
-        NoL * NoL * (1 - a2) + a2
+    kept = a / float(widened_a(a, sin_radius))
+    D = a2 / (math.pi * (NoH * NoH * (a2 - 1.0) + 1.0) ** 2) * kept * kept
+    ggx = NoLs * math.sqrt(NoV * NoV * (1 - a2) + a2) + NoV * math.sqrt(
+        NoLs * NoLs * (1 - a2) + a2
     )
     vis = 0.5 / ggx
     F = f0 + (1.0 - f0) * 2.0 ** ((-5.55473 * VoH - 6.98316) * VoH)
-    sun = (diffuse + F * D * vis * math.pi) * sun_colour * NoL
+    sun = (diffuse * NoL + F * D * vis * math.pi * NoLs) * sun_colour
     c0 = np.array([-1.0, -0.0275, -0.572, 0.022])
     c1 = np.array([1.0, 0.0425, 1.04, -0.04])
     r = roughness * c0 + c1

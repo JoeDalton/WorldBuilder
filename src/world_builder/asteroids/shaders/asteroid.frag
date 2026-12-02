@@ -26,7 +26,7 @@ uniform vec3 uMeanAlbedo[6];          // linear; drawn instead of textures far a
 uniform float uNormalSize;            // the normal maps' texels per face side
 uniform float uDetailFar;             // textures fade to the mean colour by here
 uniform vec3 uSunDir;                 // toward the sun, render frame
-uniform vec3 uSunColor;
+uniform vec3 uSunColour;
 uniform vec3 uAmbient;
 uniform float uExposure;
 uniform int uTonemap;                 // 1: aces_tonemap, 0: plain encoding
@@ -46,7 +46,7 @@ flat in vec3 vTv;
 flat in vec4 vQuat;
 flat in vec4 vRock;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 const float PI = 3.141592653589793;
 const int VEIL_SAMPLES = 8;
@@ -110,11 +110,14 @@ void main() {
                         albedo, surfaceN, roughness, ao);
     }
 
-    vec3 L = normalize(uSunDir);
+    // The sun at this pixel (sun.glsl): a near sun's direction and
+    // brightness change across a field.
+    SunAt sunHere = sunAt(vRelPos);
+    vec3 L = uSunCentre.w == 0.0 ? normalize(uSunDir) : sunHere.L;
     vec3 V = normalize(-vRelPos);
     // A rock has no "up" for the sky light: it lights every face alike. The
     // bodies' shadows (a planet's across its ring) hide its sun.
-    vec3 sunlight = uSunColor * eclipseVisibility(vRelPos, L, -1);
+    vec3 sunlight = uSunColour * (eclipseVisibility(vRelPos, L, -1) * sunHere.gain);
     vec3 C;
     if (uPbr == 1) {
         // The sky light from every side alike: the environment too.
@@ -142,5 +145,5 @@ void main() {
             tau += hazeDepth(uCamField, d, s1.x, min(s1.y, dist), VEIL_SAMPLES);
         rgb = mix(hazeDisplay(hazeRadianceLit(dirRender, 1.0) * airT + airS), rgb, exp(-tau));
     }
-    fragColor = vec4(rgb, 1.0);
+    fragColour = vec4(rgb, 1.0);
 }

@@ -1,4 +1,5 @@
-"""The sky sphere: stars, the sun's disc, and the atmospheres' scattered light."""
+"""The sky sphere: stars and the atmospheres' scattered light (the sun's disc
+is drawn over it by :mod:`world_builder.sky.sun`)."""
 
 from __future__ import annotations
 
@@ -24,10 +25,13 @@ from panda3d.core import (
     GeomVertexWriter,
     InternalName,
     LMatrix4f,
+    LVecBase2f,
     LVecBase3f,
+    LVecBase4f,
     NodePath,
     OmniBoundingVolume,
     PTA_LVecBase3f,
+    PTA_LVecBase4f,
     Shader,
     ShaderAttrib,
     TexGenAttrib,
@@ -40,7 +44,6 @@ from world_builder.atmosphere import Atmospheres, bind_defaults
 from world_builder.atmosphere.sky_view import SkyView, bind_sky_view_defaults
 from world_builder.depth import DEPTH_STANDARD, depth_mode_input, far_plane_test
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
-from world_builder.shadows import SUN_ANGULAR_RADIUS
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.sky.starfield import NebulaStyle, StarCatalogue, Starfield
 
@@ -48,9 +51,18 @@ SHADER_PATH = Path(__file__).parent / "shaders"
 #: The sky's cull bin: after the opaque bin (20), so its per-pixel atmosphere
 #: is computed only where no terrain was drawn (its vertices sit on the far
 #: plane, depth-tested), and before the clouds (``clouds.deck``, 22-28).
-#: Fixed: the dome (draw order 0), then the stars (1).
+#: Fixed: the dome (draw order 0), the sun (1, sky.sun), then the stars (2).
 SKY_BIN = "sky"
 SKY_BIN_SORT = 21
+
+
+def _empty_volume() -> Texture:
+    """A 1-texel 3D texture: a sampler's input before the sun sets its own
+    (the prominences' noise)."""
+    tex = Texture("empty_volume")
+    tex.setup_3d_texture(1, 1, 1, Texture.T_unsigned_byte, Texture.F_rgba8)
+    tex.set_ram_image(bytes(4))
+    return tex
 
 
 @dataclass(frozen=True)
@@ -120,10 +132,9 @@ class Sky:
         nebula: NebulaStyle = NebulaStyle(),
         sun_radiance: ArrayLike = (4000.0, 3800.0, 3500.0),
         exposure: float = 0.9,
-        star_hpr: ArrayLike = (0.0, 0.0, 0.0),
+        star_hpr_deg: ArrayLike = (0.0, 0.0, 0.0),
         star_adaptation: float = 60.0,
         settings: SkySettings | None = None,
-        sun_angular_radius: float = SUN_ANGULAR_RADIUS,
     ) -> None:
         """
         :param parent: usually ``render``; the sphere is placed at the camera
@@ -137,15 +148,12 @@ class Sky:
         :param nebula: procedural glow: its colours (live: :meth:`set_nebula`)
         :param sun_radiance: the disc's linear radiance before the air
         :param exposure: as the terrain's (they share the tonemap)
-        :param star_hpr: rotation of the star map in the world, degrees
+        :param star_hpr_deg: rotation of the star map in the world, degrees
         :param star_adaptation: stars dim as exp(-sky luminance * this):
             the eye adapting to a bright sky (a twilight sky of luminance
             ~0.05 hides all but the brightest)
         :param settings: what the sky costs (:class:`SkySettings`;
             :meth:`set_settings` changes it); None = the HIGH preset
-        :param sun_angular_radius: the disc's angular radius, radians: the
-            sun's size, which every penumbra shares
-            (:class:`world_builder.shadows.Shadows`)
         """
         self._starfield = stars if isinstance(stars, Starfield) else None
         glow = None
@@ -197,12 +205,35 @@ class Sky:
             uStarBrightness=float(star_brightness),
             uSunDir=self._sun,
             uSunRadiance=LVecBase3f(*sun_radiance),
-            uSunCos=math.cos(sun_angular_radius),
             uExposure=float(exposure),
             uStarAdaptation=float(star_adaptation),
+            # No sun drawn until its impostor (world_builder.sky.sun) sets
+            # these: no glare.
+            uSunDisc=LVecBase4f(0.0, 0.0, 1.0, 1e9),
+            uSunGlare=0.0,
+            uSunPixelAngle=1e-3,
+            uSunFrame=LMatrix4f.ident_mat(),
+            uSunSeed=0,
+            uCorona=LVecBase4f(4.0, 1.5707963, 0.0, 6.0),
+            uCoronaDipole=LVecBase4f(0.0, 1.0, 2.5, 0.1),
+            uCoronaShape=LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            uCoronaColour=LVecBase3f(1.0, 1.0, 1.0),
+            uCoronaField=0,
+            uCoronaSeed=0,
+            uCoronaGain=0.0,
+            uCoronaSteps=0,
+            uChromosphere=LVecBase2f(0.0, 0.003),
+            uChromosphereColour=LVecBase3f(1.0, 0.15, 0.04),
+            uPromColour=LVecBase3f(0.0, 0.0, 0.0),
+            uPromSteps=0,
+            uPromCount=0,
+            uPromLook=LVecBase4f(1.0, 0.0, 0.0, 1.0),
+            uPromOpacity=0.0,
+            uProm=PTA_LVecBase4f.empty_array(84),
+            uPromVolume=_empty_volume(),
         )
         self.set_nebula(nebula)
-        self.set_star_rotation(star_hpr)
+        self.set_star_rotation(star_hpr_deg)
         self.stars = None
         if procedural:
             self.stars = self.node.attach_new_node(_star_points(stars.catalogue))
@@ -222,8 +253,9 @@ class Sky:
             self.stars.set_tex_gen(
                 TextureStage.get_default(), TexGenAttrib.M_point_sprite
             )
-            # Just after the sphere, added to it.
-            self.stars.set_bin(SKY_BIN, 1)
+            # Just after the sphere and the sun (sky.sun, draw order 1),
+            # added to them: hidden behind the disc, which writes its depth.
+            self.stars.set_bin(SKY_BIN, 2)
             self.stars.set_attrib(
                 ColorBlendAttrib.make(
                     ColorBlendAttrib.M_add,
@@ -306,6 +338,11 @@ class Sky:
         :param direction: toward the sun, world frame (any length)
         """
         self._sun[0] = LVecBase3f(*Vec3(*direction).normalized())
+
+    def set_exposure(self, exposure: float) -> None:
+        """The sky's and its stars' pre-tonemap exposure
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
+        self.node.set_shader_input("uExposure", float(exposure))
 
     def update(self, camera_render: ArrayLike, far: float) -> None:
         """Per frame: around the camera, inside the view's range (the scale

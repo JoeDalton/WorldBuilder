@@ -4,6 +4,8 @@
 // (display.glsl's aces_tonemap). Include once per shader with
 // #pragma include.
 
+#pragma include "../../shaders/sun_light.glsl"
+
 // The light a surface sends to the camera: Lambert and a gloss highlight
 // from the roughness under the sun, and the sky light from above.
 //   albedo     linear
@@ -19,7 +21,8 @@
 vec3 objectLight(vec3 albedo, vec3 N, float roughness, float ao, vec3 up, vec3 L, vec3 V,
                  vec3 sunlight, float sunDay, vec3 skylight) {
     vec3 H = normalize(L + V);
-    float lambert = max(dot(N, L), 0.0) * sunDay;
+    // The sun as a sphere: N.L while wholly up (sun_light.glsl)
+    float lambert = sphereLightCosine(dot(N, L), sunSinRadius()) * sunDay;
     float gloss = 1.0 - roughness;
     float specular = gloss * gloss * 0.3 * pow(max(dot(N, H), 0.0), mix(8.0, 96.0, gloss));
     return albedo * (sunlight * lambert + skylight * (0.55 + 0.45 * dot(N, up)) * ao)

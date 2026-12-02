@@ -19,7 +19,7 @@ The few types that are not plain dataclasses have a convention:
 
 - a union of dataclasses (a field shape, a spin axis) is chosen by a ``type``
   key: ``box``, ``sphere``, ``annulus``, ``isotropic``, ``around_axis``;
-- a :class:`Distribution` is ``{kind: power_law, q: 3.0, lo: 50, hi: 2000}``
+- a :class:`Distribution` is ``{kind: power_law, q: 3.0, range: [50, 2000]}``
   (the factory of that name, with its arguments);
 - an Enum is its value (``cloud_type: cumulus``);
 - ``sky.stars`` is the arguments of a :class:`Starfield`, or null for the
@@ -90,15 +90,13 @@ class Context:
 
     :ivar base_dir: the world file's folder (links and image paths)
     :ivar planet: the planet of the body being read
-    :ivar weather: the weather of its clouds, once read
-    :ivar weather_seed: the seed of the weather its clouds make when none is
-        given
+    :ivar weather: the weather of its clouds, once read (None: the default
+        weather for its planet)
     """
 
     base_dir: Path | None = None
     planet: PlanetSpec | None = None
     weather: WeatherSpec | None = None
-    weather_seed: int = 11
 
     def injected_weather(self) -> WeatherSpec:
         """:returns: the weather the genera use when not given their own"""
@@ -106,7 +104,7 @@ class Context:
             return self.weather
         if self.planet is None:
             raise ConfigError("weather needs a planet (it is read inside a body)")
-        return WeatherSpec(self.planet, seed=self.weather_seed)
+        return WeatherSpec(self.planet)
 
 
 # ── links ────────────────────────────────────────────────────────────────────
@@ -138,7 +136,7 @@ def expand(data: Any, base_dir: Path | None, stack: tuple[str, ...] = ()) -> Any
             if name in stack:
                 raise ConfigError(f"files link in a circle: {[*stack, name]}")
             try:
-                loaded = yaml.safe_load((base_dir / name).read_text())
+                loaded = load_yaml(base_dir / name)
             except OSError as error:
                 raise ConfigError(f"file: {name}: {error.strerror}") from None
             if not isinstance(loaded, Mapping):
@@ -151,10 +149,51 @@ def expand(data: Any, base_dir: Path | None, stack: tuple[str, ...] = ()) -> Any
     return data
 
 
+class _StrictLoader(yaml.SafeLoader):
+    """YAML's safe loader, refusing a key given twice in a mapping (YAML
+    keeps the last one without a word: a world file's exposure given twice
+    went unseen)."""
+
+    def construct_mapping(self, node, deep=False):
+        seen: set = set()
+        for key_node, _ in node.value:
+            key = self.construct_object(key_node, deep=deep)
+            if key in seen:
+                line = key_node.start_mark.line + 1
+                raise ConfigError(
+                    f"{self.name}: key {key!r} given twice (again on line {line})"
+                )
+            seen.add(key)
+        return super().construct_mapping(node, deep=deep)
+
+
+def parse_yaml(text: str, name: str = "<text>") -> Any:
+    """Every YAML the library reads goes through here: :func:`yaml.safe_load`,
+    but a key given twice in a mapping is a :class:`ConfigError`.
+
+    :param name: what the error calls the text (a file's name)
+    :returns: the document
+    """
+    loader = _StrictLoader(text)
+    loader.name = name
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
+def load_yaml(path: Path | str) -> Any:
+    """:returns: the YAML document in *path* (:func:`parse_yaml`), no links
+    expanded (:func:`load_document` expands them)
+    :raises OSError: the file cannot be read"""
+    path = Path(path)
+    return parse_yaml(path.read_text(), path.name)
+
+
 def load_document(path: Path | str) -> dict:
     """:returns: the YAML mapping in *path*, its links expanded"""
     path = Path(path)
-    data = yaml.safe_load(path.read_text())
+    data = load_yaml(path)
     if not isinstance(data, Mapping):
         raise ConfigError(f"{path}: must hold a mapping")
     return expand(data, path.parent, (path.name,))
@@ -305,13 +344,22 @@ def _build_distribution(value: Any, path: str) -> Distribution:
     if kind not in factories:
         raise ConfigError(f"{path}: kind {kind!r} is not one of {sorted(factories)}")
     factory, names = factories[kind]
+    value = dict(value)
+    if "range" in value:  # a file's [lo, hi]: the factory's lo and hi
+        bounds = value.pop("range")
+        if not isinstance(bounds, list | tuple) or len(bounds) != 2:
+            raise ConfigError(f"{path}.range: needs [least, most]")
+        value["lo"], value["hi"] = bounds
+    elif "lo" in names and ("lo" in value or "hi" in value):
+        raise ConfigError(f"{path}: give its bounds as range: [least, most]")
     unknown = set(value) - set(names) - {"kind"}
     if unknown:
         raise ConfigError(f"{path}: unknown keys {sorted(unknown)} for {kind}")
     required = names[:-1] if kind == "u_shaped" else names
     missing = [n for n in required if n not in value]
     if missing:
-        raise ConfigError(f"{path}: a {kind} needs {missing}")
+        missing = ["range" if n in ("lo", "hi") else n for n in missing]
+        raise ConfigError(f"{path}: a {kind} needs {sorted(set(missing))}")
     args = {}
     for name in names:
         if name in value:
@@ -373,7 +421,6 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
         value["palette"] = NEBULA_PALETTES[palette]
     if name == "CloudLook":
         ctx.weather = None
-        ctx.weather_seed = _int(value.get("weather_seed", 11), f"{path}.weather_seed")
     hints = typing.get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     unknown = set(value) - set(known)
@@ -466,16 +513,17 @@ def _dump(obj: Any, ctx: Context, path: str) -> Any:
 def _dump_distribution(d: Distribution) -> dict:
     p = d.params
     out: dict[str, Any] = {"kind": d.kind}
+    bounds = {"range": [d.lo, d.hi]}
     if d.kind == "uniform":
-        out |= {"lo": d.lo, "hi": d.hi}
+        out |= bounds
     elif d.kind == "normal":
-        out |= {"mean": p[0], "sd": p[1], "lo": d.lo, "hi": d.hi}
+        out |= {"mean": p[0], "sd": p[1], **bounds}
     elif d.kind == "lognormal":
-        out |= {"median": p[0], "sigma": p[1], "lo": d.lo, "hi": d.hi}
+        out |= {"median": p[0], "sigma": p[1], **bounds}
     elif d.kind == "power_law":
-        out |= {"q": p[0], "lo": d.lo, "hi": d.hi}
+        out |= {"q": p[0], **bounds}
     elif d.kind == "u_shaped":
-        out |= {"a": p[0], "lo": d.lo, "hi": d.hi, "log": bool(p[1])}
+        out |= {"a": p[0], **bounds, "log": bool(p[1])}
     else:
         out |= {"xs": list(p[0]), "pdf": list(p[1])}
     return out
@@ -495,7 +543,7 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
     hints = typing.get_type_hints(cls)
     out: dict[str, Any] = {}
     if name == "CloudLook":
-        ctx.weather, ctx.weather_seed = None, obj.weather_seed
+        ctx.weather = None
     for f in fields(cls):
         if not f.init:
             continue

@@ -12,6 +12,46 @@ says where it came from. Performance work has its own ranked list,
 [docs/source/performance_backlog.md](docs/source/performance_backlog.md);
 the asteroid fields', [docs/source/asteroids_backlog.md](docs/source/asteroids_backlog.md).
 
+## Sun (#61)
+
+From the sun plan ([SUN_PLAN.md](SUN_PLAN.md)): the sun is a sphere with a
+position and a radius, its direction, size and brightness derived per body,
+per camera or per pixel. Left out:
+
+- **HDR pipeline.** A float16 scene buffer, one tonemap + exposure pass before
+  FXAA/FSR in `post/chain.py`, shaders writing linear light. Today each shader
+  turns its linear light into display values itself (exposure x
+  `aces_tonemap`, gamma) and writes 8 bits per channel, so anything brighter
+  than white is lost at once. HDR would give:
+  1. *Real bloom*: the bright pixels survive the scene, so light bleeds over
+     everything: the sun over a ridge, a hull or a cloud edge, emissive ship
+     parts, glints on the sea. Without it the sun's glare is painted
+     analytically where the sky shows and stops at foreground edges.
+  2. *Eye adaptation to what is on screen*: measure the image's luminance (a
+     mip chain or a histogram) and set exposure from it: a planet's shadow, a
+     total eclipse, a cave looking out, a night side, a near sun. Without it
+     exposure follows values the CPU knows (the sun's distance gain).
+  3. *One exposure, one tonemap*: five copies of exposure exist, every part
+     must apply the same curve (the sea un-tonemaps its 8-bit reflection,
+     the stars add after the tonemap). With HDR the parts add light, and the
+     look is changed in one place.
+  4. *Linear blending of bright layers*: clouds, haze and air over a bright
+     sun keep the highlights' brightness and colour.
+
+  Cost: a float16 scene buffer (twice the memory and bandwidth), one more full
+  screen pass (+ bloom mips, ~0.3-0.6 ms at 1440p). Affects: the scene buffer
+  (`depth.py`), `aces_tonemap` in about 6 shader families (terrain, models,
+  clouds, asteroids, sky, stars), the sea's `displayInverse` reflection
+  decode, the stars' after-tonemap add, the cloud march buffers, every
+  per-part exposure, the NumPy twins (`ocean.py` `aces_tonemap`).
+- **One physical sun brightness.** Derive the terrain colour,
+  `sun_intensity`, `sun_brightness` and `sun_radiance` from one surface
+  radiance, E = L_sun * pi * (R/d)^2. Re-tunes every look.
+- **Limb-darkened eclipse coverage**; a terrain-bake penumbra from several
+  occluders (the bake stores the centre ray's only); cloud and ring shadows
+  softened by the sun's size (one ray today).
+- **Sun glint on the sea** (`sea.glsl` has no sun direction today).
+
 ## Models (shadows' part G, #13)
 
 The model shader (`world_builder.objects`, [Lighting on

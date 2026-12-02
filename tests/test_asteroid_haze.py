@@ -45,7 +45,7 @@ def test_a_lambert_sphere_is_dark_against_the_sun():
             FieldSpec(
                 shape=Box((15_000.0,) * 3),
                 density=Density(2.0),
-                sizes=Distribution.power_law(3.0, 50.0, 400.0),
+                sizes_m=Distribution.power_law(3.0, 50.0, 400.0),
             ),
             14_000.0,
         ),
@@ -53,7 +53,7 @@ def test_a_lambert_sphere_is_dark_against_the_sun():
             FieldSpec(
                 shape=Box((8000.0,) * 3),
                 density=Density(30.0),
-                sizes=Distribution.power_law(3.0, 40.0, 200.0),
+                sizes_m=Distribution.power_law(3.0, 40.0, 200.0),
                 seed=5,
             ),
             7500.0,
@@ -67,18 +67,18 @@ def test_the_haze_and_the_drawn_rocks_add_up(spec, half):
     volume = (2.0 * half) ** 3
     model = HazeModel(spec, cover=1.0)
     totals = []
-    for cut in np.geomspace(spec.sizes.lo, spec.sizes.hi, 9):
+    for cut in np.geomspace(spec.sizes_m.lo, spec.sizes_m.hi, 9):
         big = rocks["radius"][rocks["radius"] > cut]
         totals.append(model.extinction(cut) + np.sum(np.pi * big * big) / volume)
     totals = np.array(totals)
     assert (totals.max() - totals.min()) / totals.mean() < 0.02
     # all of it at the top: the rocks' own cross-section
     assert model.extinction(1e9) == pytest.approx(totals[-1])
-    assert model.extinction(spec.sizes.lo) == 0.0
+    assert model.extinction(spec.sizes_m.lo) == 0.0
 
 
 def test_rays_through_a_ring():
-    ring = Annulus(1000.0, 2000.0, 100.0)
+    ring = Annulus((1000.0, 2000.0), 100.0)
     # across the whole ring through its hole: two intervals
     spans = intervals(ring, [-3000.0, 0.0, 0.0], [1.0, 0.0, 0.0])
     np.testing.assert_allclose(spans, [(1000.0, 2000.0), (4000.0, 5000.0)])
@@ -100,7 +100,7 @@ def test_rays_through_a_ring():
 
 @pytest.mark.parametrize(
     "shape",
-    [Box((100.0, 200.0, 300.0)), Sphere(500.0), Annulus(1000.0, 2000.0, 100.0)],
+    [Box((100.0, 200.0, 300.0)), Sphere(500.0), Annulus((1000.0, 2000.0), 100.0)],
 )
 def test_hulls_enclose_their_shape_facing_out(shape):
     tris, normals = hull_triangles(shape)
@@ -126,15 +126,14 @@ def test_hulls_enclose_their_shape_facing_out(shape):
 #: A dense ring, small enough for a test: its haze is easily read.
 RING = FieldSpec(
     shape=Annulus(
-        2.0e6,
-        3.0e6,
+        (2.0e6, 3.0e6),
         2000.0,
-        edge=300.0,
-        radial_edge=1.0e5,
+        edge_m=300.0,
+        radial_edge_m=1.0e5,
         radial_profile=(1.0, 0.3, 1.0),
     ),
-    density=Density(30.0, dust=0.05),
-    sizes=Distribution.power_law(3.0, 50.0, 2000.0),
+    density=Density(30.0, dust_per_km=0.05),
+    sizes_m=Distribution.power_law(3.0, 50.0, 2000.0),
     shapes=ShapeSpec(prototypes=2),
     material=MaterialSpec(Distribution.uniform(0.6, 1.0)),
 )
@@ -375,9 +374,11 @@ def test_the_haze_shaders_take_the_depth_convention():
 def test_dust_is_haze_from_the_camera_on():
     """Dust is never drawn: its optical depth is its rate times the path
     through the profile, nearest included."""
-    ring = Annulus(1000.0, 2000.0, 100.0)
+    ring = Annulus((1000.0, 2000.0), 100.0)
     spec = FieldSpec(
-        shape=ring, density=Density(0.0, dust=0.5), sizes=Distribution.constant(60.0)
+        shape=ring,
+        density=Density(0.0, dust_per_km=0.5),
+        sizes_m=Distribution.constant(60.0),
     )
     model = HazeModel(spec)
     assert model.start(1000.0, 2.0, 1e9) == 0.0
@@ -403,7 +404,7 @@ def test_the_haze_takes_the_rocks_faded_out_by_far():
 
     model = HazeModel(RING)
     ppr, min_pixels, far = 1000.0, 2.0, 5.0e5
-    every = model.extinction(RING.sizes.hi)
+    every = model.extinction(RING.sizes_m.hi)
     small = model.extinction(model.r_cut(3.0e5, ppr, min_pixels))
     assert model.missing(3.0e5, ppr, min_pixels, far) == pytest.approx(small)
     assert model.missing(6.0e5, ppr, min_pixels, far) == pytest.approx(every)
@@ -470,7 +471,7 @@ def test_the_haze_follows_the_drawing_scale():
     cut = model.r_cut(t, ppr, min_pixels)
     assert 2.0 * cut * ppr / t == pytest.approx(FADE_MIDDLE * min_pixels)
     assert model.start(ppr, min_pixels, 1e9) == pytest.approx(
-        RING.sizes.lo * 2.0 * ppr / (FADE_MIDDLE * min_pixels)
+        RING.sizes_m.lo * 2.0 * ppr / (FADE_MIDDLE * min_pixels)
     )
 
 

@@ -53,7 +53,7 @@ def _region(spec: FieldSpec) -> tuple[np.ndarray, np.ndarray]:
     shape = spec.shape
     centre = np.zeros(3)
     if isinstance(shape, Annulus):
-        centre[1] = 0.5 * (shape.inner + shape.outer)
+        centre[1] = 0.5 * (shape.inner_m + shape.outer_m)
     half = np.minimum(0.5 * PATCH_M, 0.5 * (hi - lo))
     return np.maximum(centre - half, lo), np.minimum(centre + half, hi)
 
@@ -80,7 +80,7 @@ def _map(
     points = np.zeros((size * size, 3))
     points[:, a], points[:, b], points[:, depth] = u.ravel(), v.ravel(), centre[depth]
     clumping = scatter.spec.density.clumping
-    if clumping is not None and extent / size > clumping.scale:
+    if clumping is not None and extent / size > clumping.scale_m:
         # pixels wider than the clumps: their mean
         density = scatter.spec.shape.profile(points) * clumping.coverage
     else:
@@ -105,8 +105,8 @@ def _map(
         image[y0:y1, x0:x1][inside] = colour
     # Keep-outs: the outline of their projection.
     for keep in scatter.spec.keep_outs:
-        start = np.asarray(keep.centre)[[a, b]]
-        end = start if keep.end is None else np.asarray(keep.end)[[a, b]]
+        start = np.asarray(keep.centre_m)[[a, b]]
+        end = start if keep.end_m is None else np.asarray(keep.end_m)[[a, b]]
         axis = end - start
         length2 = float(axis @ axis)
         d = np.stack((u - start[0], v - start[1]), axis=-1)
@@ -114,7 +114,7 @@ def _map(
             t = np.clip((d @ axis) / length2, 0.0, 1.0)
             d = d - t[..., None] * axis
         distance = np.sqrt(np.sum(d * d, axis=-1))
-        image[np.abs(distance - keep.radius) < 0.75 / scale] = _KEEP_OUT
+        image[np.abs(distance - keep.radius_m) < 0.75 / scale] = _KEEP_OUT
     return (np.clip(image, 0.0, 1.0) ** (1 / 2.2) * 255).astype(np.uint8)
 
 
@@ -131,14 +131,14 @@ def _statistics(spec: FieldSpec, rocks: np.ndarray, path: Path) -> bool:
     except ImportError:
         return False
     fig, ax = plt.subplots(2, 2, figsize=(11, 8))
-    sizes = spec.sizes
+    sizes = spec.sizes_m
     bins = np.geomspace(sizes.lo, sizes.hi, 40)
     ax[0, 0].hist(rocks["radius"], bins=bins, density=True, alpha=0.6, label="rocks")
     x = np.geomspace(sizes.lo, sizes.hi, 400)
     ax[0, 0].plot(x, sizes.pdf(x), "k", label="spec")
     ax[0, 0].set(xscale="log", yscale="log", xlabel="radius (m)", title="sizes")
     ax[0, 0].legend()
-    rate = spec.spin.rate
+    rate = spec.spin.rate_rad_per_s
     base = rocks["precession"] * (rocks["radius"] / sizes.lo) ** spec.spin.size_exponent
     ax[0, 1].hist(base, bins=40, density=True, alpha=0.6, label="rocks, scaled back")
     x = np.linspace(rate.lo, rate.hi, 400)

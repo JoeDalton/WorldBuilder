@@ -87,7 +87,7 @@ def height_cube(planet, size: int, ocean: bool = True) -> np.ndarray:
     :returns: (6, size, size) float32, metres above sea level
     """
     dirs = cube_directions(size).reshape(-1, 3)
-    texel = 0.5 * math.pi * planet.spec.radius / size
+    texel = 0.5 * math.pi * planet.spec.radius_m / size
     heights = planet.sample_dirs(dirs, min_wavelength=2.0 * texel, apply_stamps=True)[0]
     if ocean:
         heights = np.maximum(heights, 0.0)
@@ -559,7 +559,7 @@ def _face_heights(spec, size: int, face: int, ocean: bool) -> np.ndarray:
 
     planet = planet_for(spec)
     dirs = cube_directions(size)[face].reshape(-1, 3)
-    texel = 0.5 * math.pi * planet.spec.radius / size
+    texel = 0.5 * math.pi * planet.spec.radius_m / size
     heights = planet.sample_dirs(dirs, min_wavelength=2.0 * texel, apply_stamps=True)[0]
     if ocean:
         heights = np.maximum(heights, 0.0)

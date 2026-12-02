@@ -205,6 +205,85 @@ def set_local_sun(demo, azimuth: float, elevation: float) -> None:
     demo.world.world.set_sun(local_sun(azimuth, elevation, frame))
 
 
+#: A sun pose's line off the one from the home planet to the sun, degrees
+#: (so no planet stands between the camera and the sun)
+SUN_VIEW_OFF_LINE = 20.0
+
+
+def sun_view_pose(demo, radii: float) -> tuple:
+    """A pose *radii* of the star's radii from its centre, looking at
+    it: on a line from it 20 degrees off the one to the home planet (round
+    the world's z, or x when that line is along z), as (lat, lon, altitude,
+    heading, pitch) over the home planet (``demo.place_camera``).
+
+    :param demo: a ``demo_world.WorldDemo``, its sun with a position
+    """
+    sun = demo.world.world.star_geometry
+    centre = sun.position
+    home = demo.home
+    out = (home.position - centre) / np.linalg.norm(home.position - centre)
+    axis = np.array([0.0, 0.0, 1.0]) if abs(out[2]) < 0.9 else np.array([1, 0, 0.0])
+    side = np.cross(axis, out)
+    side /= np.linalg.norm(side)
+    angle = math.radians(SUN_VIEW_OFF_LINE)
+    line = math.cos(angle) * out + math.sin(angle) * side
+    eye = centre + line * radii * sun.radius
+    return pose_looking_at(demo, eye, centre)
+
+
+def pose_looking_at(demo, eye: np.ndarray, target: np.ndarray) -> tuple:
+    """:returns: the pose at *eye* (world, metres) looking at *target*, as
+    (lat, lon, altitude, heading, pitch) over the home planet
+    (``demo.place_camera``)"""
+    home = demo.home
+    up = (eye - home.position) / np.linalg.norm(eye - home.position)
+    lat, lon = (float(v[0]) for v in latlon(up[None, :]))
+    altitude = float(np.linalg.norm(eye - home.position)) - home.radius
+    frame = TangentFrame.at(lat, lon)
+    forward = (target - eye) / np.linalg.norm(target - eye)
+    heading = math.degrees(math.atan2(-(forward @ frame.east), forward @ frame.north))
+    pitch = math.degrees(math.asin(float(np.clip(forward @ frame.up, -1.0, 1.0))))
+    return lat, lon, altitude, heading, pitch
+
+
+def prominence_view_pose(demo, radii: float | None) -> tuple | None:
+    """A pose at the star's biggest live prominence (its envelope times its
+    height; not erupting): from *radii* of its radii from the centre, the
+    prominence just over the limb seen across its arc (along its plane's
+    normal, tipped toward its side); or (None) under its arch, a third of
+    its height up, looking up at its top.
+
+    :returns: (lat, lon, altitude, heading, pitch) over the home planet, or
+        None without prominences
+    """
+    world = demo.world.world
+    disc = world.star_disc
+    if disc is None or disc.prominences is None or disc.prominences.count == 0:
+        return None
+    from world_builder.sky.prominences import instances
+
+    insts = instances(disc.prominences, disc.time)
+    # not an eruption: by then a faint swell far over the surface
+    best = max(insts, key=lambda i: i.envelope * i.height * (not i.erupting))
+    sun = world.star_geometry
+    to_world = disc.frame_at(disc.time).T  # the star's frame -> world
+    apex = sun.position + sun.radius * (
+        to_world @ (best.centre + best.radius * best.up)
+    )
+    middle = to_world @ best.middle
+    if radii is None:
+        eye = sun.position + sun.radius * (1.0 + best.height / 3.0) * middle
+        return pose_looking_at(demo, eye, apex)
+    normal = to_world @ best.normal
+    line = normal - float(normal @ middle) * middle
+    line /= np.linalg.norm(line)
+    # Partly over its side, so its top stands just beyond the limb (straight
+    # across, from near, the line to it passes inside the star)
+    line = (line + 0.4 * middle) / np.linalg.norm(line + 0.4 * middle)
+    eye = sun.position + radii * sun.radius * line
+    return pose_looking_at(demo, eye, apex)
+
+
 def settle(demo, timeout: float) -> bool:
     """Step frames until the world is loaded and nothing is wanted or
     generating for 10 frames.
@@ -220,8 +299,8 @@ def settle(demo, timeout: float) -> bool:
         busy = (
             world.executor.pending
             or world.loading
-            or any(body.terrain.stats["wanted"] for body in demo.bodies)
-            or not all(body.shadow_map.current for body in demo.bodies)
+            or any(body.terrain.stats["wanted"] for body in demo.planets)
+            or not all(body.shadow_map.current for body in demo.planets)
         )
         quiet = 0 if busy else quiet + 1
         if quiet >= 10:

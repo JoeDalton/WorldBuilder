@@ -326,14 +326,14 @@ def test_a_deeper_column_needs_less_shift(convective):
 
 @pytest.fixture(scope="module")
 def genera():
-    return GeneraSpec(WeatherSpec(load_planet("earthlike")), focus=(20.0, 30.0))
+    return GeneraSpec(WeatherSpec(load_planet("earthlike")), focus_deg=(20.0, 30.0))
 
 
 def _at(genera, feature: Feature, east=0.0, north=0.0):
     """The maps' direction at a feature's centre moved east and north."""
-    frame = TangentFrame.at(*genera.focus)
-    radius = genera.weather.planet.radius
-    x, y = feature.east + east, feature.north + north
+    frame = TangentFrame.at(*genera.focus_deg)
+    radius = genera.weather.planet.radius_m
+    x, y = feature.east_m + east, feature.north_m + north
     angle = math.hypot(x, y) / radius
     heading = (x * frame.east + y * frame.north) / max(math.hypot(x, y), 1e-9)
     return math.cos(angle) * frame.up + math.sin(angle) * heading
@@ -359,10 +359,12 @@ def test_the_features_are_where_they_are_placed(genera):
             # Its anvil's overhang, deep, then the congestus around it
             # (past the core's edge the depth stays high, the coverage
             # falls: the map's texels are 3.7 km, a radius or less)
-            overhang = _sample(genera, _at(genera, feature, east=1.1 * feature.radius))
+            overhang = _sample(
+                genera, _at(genera, feature, east=1.1 * feature.radius_m)
+            )
             assert overhang[1] > 0.75
             assert overhang[0] < convective - 0.2
-            ring = _sample(genera, _at(genera, feature, east=1.7 * feature.radius))
+            ring = _sample(genera, _at(genera, feature, east=1.7 * feature.radius_m))
             assert 0.3 < ring[1] < 0.7
         elif feature.genus == "congestus":
             assert depth == pytest.approx(0.5, abs=0.05)
@@ -376,9 +378,9 @@ def test_in_calm_air_the_anvil_is_round(genera):
         if feature.genus != "cumulonimbus":
             continue
         for east, north in ((2.0, 0.0), (0.0, -2.0), (-2.0, 0.0)):
-            at = _at(calm, feature, east * feature.radius, north * feature.radius)
+            at = _at(calm, feature, east * feature.radius_m, north * feature.radius_m)
             assert _sample(calm, at)[3] == pytest.approx(0.5, abs=0.05)
-        beyond = _at(calm, feature, north=-3.3 * feature.radius)
+        beyond = _at(calm, feature, north=-3.3 * feature.radius_m)
         assert _sample(calm, beyond)[3] == 0.0
 
 
@@ -390,7 +392,9 @@ def test_the_anvil_streams_downwind(genera):
     reach = 3.0 * (1.0 + ANVIL_DOWNWIND)
 
     def spread(east, north):
-        return _sample(windy, _at(windy, cb, east * cb.radius, north * cb.radius))[3]
+        return _sample(windy, _at(windy, cb, east * cb.radius_m, north * cb.radius_m))[
+            3
+        ]
 
     # Far downwind, not upwind nor across at the calm reach's half
     assert spread(0.0, 0.8 * reach) > 0.0
@@ -408,7 +412,7 @@ def test_the_upper_wind_is_the_jets():
     from world_builder.clouds.synoptic.state import synoptic_state
     from world_builder.terrain.planet import PlanetSpec
 
-    earth = PlanetSpec("earth", radius=6.371e6, day_length_h=23.934)
+    earth = PlanetSpec("earth", radius_m=6.371e6, day_length_h=23.934)
     weather = replace(WeatherSpec(earth), jet_vortex=0.0)
     state = synoptic_state(weather)
     for jet in [j for j in state.jets if j.hemisphere == 1]:
@@ -433,7 +437,7 @@ def test_away_from_the_features_it_is_the_weather(genera):
 
     dirs = cube_directions(128)
     planes = genus_planes(genera, 128)
-    far = (dirs @ TangentFrame.at(*genera.focus).up) < 0.0  # the other side
+    far = (dirs @ TangentFrame.at(*genera.focus_deg).up) < 0.0  # the other side
     weather = sample_cube(coverage_map(genera.weather), dirs[far])
     assert np.allclose(planes[..., 0][far], weather, atol=1e-6)
     cube = synoptic_cube(genera.weather)
@@ -528,7 +532,7 @@ def test_the_raymarch_marches_both_genera_and_casts_one_summed_shadow(
         showbase.render,
         R,
         executor,
-        altitude=2200.0,
+        altitude_m=2200.0,
         settings=CloudSettings(octave_bands=6),
         genera=genera,
     )
@@ -541,7 +545,7 @@ def test_the_raymarch_marches_both_genera_and_casts_one_summed_shadow(
         assert convective.min_top < 1.0
         # The stratus's family slab, under its base (genera.STRATUS_FAMILY)
         assert stratiform.slab == (
-            genera.stratus_altitude - STRATUS_FAMILY[0],
+            genera.stratus_altitude_m - STRATUS_FAMILY[0],
             STRATUS_FAMILY[1],
         )
         # Each genus its 6 bands and its far level (DETAIL_LEVELS slots each)
@@ -634,7 +638,11 @@ def test_the_genera_may_overlap(genera):
     check_layers(CloudType.CUMULUS, 2200.0, False, None, genera)
     # The stratus inside the convective clouds' slab: one band of sky
     check_layers(
-        CloudType.CUMULUS, 2200.0, False, None, replace(genera, stratus_altitude=2000.0)
+        CloudType.CUMULUS,
+        2200.0,
+        False,
+        None,
+        replace(genera, stratus_altitude_m=2000.0),
     )
 
 

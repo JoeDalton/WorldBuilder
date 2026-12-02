@@ -38,6 +38,10 @@ Flights (boosted, from the first body's reference point, heading west):
     cruise   camera level, 3 km up, ~15 km/s
     descent  nose straight down from 3 planet radii, until 400 m above the
              ground
+    sun      toward a sun with a position (not run by default; skipped at
+             infinity): from 10 of its radii (terrain_shots.py's sun_10r),
+             nose at it, until 1.5 radii from its centre
+             (worlds/near_sun.yaml: SUN_PLAN.md part I)
 
 Each starts from a settled view, so it measures flying, not the initial fill.
 Per flight it prints the frame count, mean fps, frame time (mean, median,
@@ -178,8 +182,8 @@ TURN_SUN: tuple = (210.0, 35.0)
 
 def _start(demo: WorldDemo, flight: str) -> None:
     """Put the camera at a flight's start, boosted, its keys held."""
-    spec = demo.bodies[0].look.spec
-    lat, lon = spec.reference_lat, spec.reference_lon
+    spec = demo.home.look.spec
+    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
     if flight == "turn":
         # Turning on the spot (A held: yaw at the demo's rate), no move.
         pose = TURN_POSE or (lat, lon, 3000.0, 0.0, 0.0)
@@ -187,10 +191,18 @@ def _start(demo: WorldDemo, flight: str) -> None:
         demo._keys["a"] = True
         tools.set_local_sun(demo, *TURN_SUN)
         return
+    if flight == "sun":
+        # 10 of its radii from its centre, looking at it (terrain_shots.py's
+        # sun_10r: off the line to the first body, none in the way).
+        tools.set_local_sun(demo, 210.0, 35.0)
+        demo.place_camera(*tools.sun_view_pose(demo, 10.0))
+        demo._keys["arrow_up"] = True
+        demo._keys["shift"] = True
+        return
     if flight == "descent":
         # Nose straight down, flying forward: the camera's own "down" would
         # point backwards at any other pitch, and climb away.
-        demo.place_camera(lat, lon, 3.0 * demo.bodies[0].radius, 0.0, -89.9)
+        demo.place_camera(lat, lon, 3.0 * demo.home.radius, 0.0, -89.9)
         demo._keys["arrow_up"] = True
     else:
         altitude = 300.0 if flight == "low" else 3000.0
@@ -229,8 +241,8 @@ def run(
     tools.settle(demo, 60.0)
     _start(demo, flight)
     frames, updates, backlog, finest = [], [], [], []
-    generated = sum(body.terrain.stats["generated"] for body in demo.bodies)
-    for body in demo.bodies:
+    generated = sum(body.terrain.stats["generated"] for body in demo.planets)
+    for body in demo.planets:
         body.terrain.refine_lags.clear()
     original = demo._update
 
@@ -256,13 +268,17 @@ def run(
         frames.append(now - last)
         if trace:
             trace.end((now - last) * 1e3)
-        backlog.append(sum(body.terrain.stats["wanted"] for body in demo.bodies))
-        finest.append(demo.body.terrain.stats["finest"])
+        backlog.append(sum(body.terrain.stats["wanted"] for body in demo.planets))
+        finest.append(demo.planet.terrain.stats["finest"])
         last = now
-        if flight == "descent" and (
-            float(np.linalg.norm(demo._relative())) - demo.body.radius - demo._ground
-            < 400.0
-        ):
+        if flight == "sun":
+            sun = demo.world.world.star_geometry
+            gap = np.linalg.norm(demo.cam_world - sun.position)
+            if gap < 1.5 * sun.radius:
+                break
+        planet = demo.planet
+        over = float(np.linalg.norm(demo._relative(planet))) - planet.radius
+        if flight == "descent" and over - demo._ground < 400.0:
             break
     if profiler:
         profiler.disable()
@@ -273,10 +289,12 @@ def run(
     _release(demo)
 
     elapsed = time.perf_counter() - start
-    generated = sum(body.terrain.stats["generated"] for body in demo.bodies) - generated
+    generated = (
+        sum(body.terrain.stats["generated"] for body in demo.planets) - generated
+    )
     f = np.array(frames[3:]) * 1e3
     u = np.array(updates[3:]) * 1e3
-    lagged = [lag for b in demo.bodies for lag in b.terrain.refine_lags] or [(0, 0.0)]
+    lagged = [lag for b in demo.planets for lag in b.terrain.refine_lags] or [(0, 0.0)]
     lags = np.array([t for _, t in lagged]) * 1e3
     near = np.array([t for level, t in lagged if level <= 2] or [0.0]) * 1e3
     print(
@@ -308,7 +326,8 @@ def main() -> None:
         "--flight",
         nargs="*",
         default=list(FLIGHTS),
-        help="low, cruise, descent; turn (A held at --at)",
+        help="low, cruise, descent; turn (A held at --at); sun (toward a sun "
+        "with a position)",
     )
     parser.add_argument(
         "--at",
@@ -354,6 +373,8 @@ def main() -> None:
     settings = tools.settings_from_args(args)
     trace = Trace() if args.trace else None  # before the demo: see Trace
     demo = WorldDemo(args.world, settings=settings)
+    if demo.home is None:
+        raise SystemExit("the flights start on a planet: this world has none")
     demo.setFrameRateMeter(False)
     if args.no_hud:
         demo._update_hud = lambda: None
@@ -365,6 +386,9 @@ def main() -> None:
     )
     try:
         for flight in args.flight:
+            if flight == "sun" and demo.world.world.star is None:
+                print("sun      skipped: the world has no star")
+                continue
             run(demo, flight, args.seconds, args.profile, trace)
     finally:
         demo.destroy_world()

@@ -41,11 +41,11 @@ def main() -> None:
     args = parser.parse_args()
     spec = PlanetSpec(name="earthlike", seed=19)
     if args.radius is not None:
-        spec = replace(spec, radius=args.radius)
+        spec = replace(spec, radius_m=args.radius)
     spec = spec.resolved()
     grid = planet_for(spec).grid
     print(
-        f"planet radius {spec.radius / 1e3:g} km, levels 0-{grid.max_level}, "
+        f"planet radius {spec.radius_m / 1e3:g} km, levels 0-{grid.max_level}, "
         f"finest spacing {grid.spacing0:.2f} m"
     )
 
@@ -67,7 +67,7 @@ def main() -> None:
     selector = LodSelector(grid)
     up = TangentFrame.at(40.0, 20.0).up
     for altitude in LOD_ALTITUDES:
-        camera = up * (spec.radius + altitude)
+        camera = up * (spec.radius_m + altitude)
 
         def select(camera=camera):
             return selector.select(

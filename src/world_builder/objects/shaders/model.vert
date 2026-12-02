@@ -18,7 +18,7 @@ in vec4 p3d_Tangent;                   // glTF's (0 without: model_main.glsl's f
 out vec3 vRelPos;   // from the camera, render frame
 out vec3 vNormal;   // render frame
 out vec2 vUv;
-out vec4 vColor;
+out vec4 vColour;
 out vec4 vTangent;  // render frame, w its handedness
 
 void main() {
@@ -29,6 +29,6 @@ void main() {
     // Scaled unevenly too: the inverse transpose.
     vNormal = transpose(inverse(mat3(p3d_ModelMatrix))) * p3d_Normal;
     vUv = (p3d_TextureMatrix[0] * vec4(p3d_MultiTexCoord0, 0.0, 1.0)).xy;
-    vColor = p3d_Color;
+    vColour = p3d_Color;
     vTangent = vec4(mat3(p3d_ModelMatrix) * p3d_Tangent.xyz, p3d_Tangent.w);
 }

@@ -52,7 +52,7 @@ def _clouds(showbase, executor, **kwargs):
         showbase.render,
         R,
         executor,
-        altitude=2200.0,
+        altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2),
         planet=load_planet("forest"),
         **kwargs,
@@ -61,7 +61,7 @@ def _clouds(showbase, executor, **kwargs):
 
 def test_the_air_bounds_the_cirrus_before_anything_is_built(showbase, executor):
     atmospheres = Atmospheres()
-    index = atmospheres.add(R, AtmosphereParams(height=8500.0))
+    index = atmospheres.add(R, AtmosphereParams(height_m=8500.0))
     before = showbase.render.get_num_children()
     with pytest.raises(ValueError, match="inside the air"):
         _clouds(

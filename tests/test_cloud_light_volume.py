@@ -234,7 +234,7 @@ def test_the_genera_bake_is_one_volume_of_their_summed_depth(window):
     from world_builder.terrain.workers import ChunkExecutor
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
-    spec = PlanetSpec(name="clouds", radius=R)
+    spec = PlanetSpec(name="clouds", radius_m=R)
     genera = GeneraSpec(weather=WeatherSpec(spec, seed=11))
     clouds = PlanetClouds(
         window.render,

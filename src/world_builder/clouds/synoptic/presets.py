@@ -64,8 +64,8 @@ class WeatherPin:
         degrees from east toward north); None for east, the westerlies'
     """
 
-    lat: float
-    lon: float
+    lat_deg: float
+    lon_deg: float
     preset: Preset
     heading_deg: float | None = None
 
@@ -230,7 +230,7 @@ def _system_for(
     t = spec.time_s
     s = STAGE[pin.preset]
     heading = math.radians(pin.heading_deg or 0.0)
-    pin_dir = dirs_from_latlon(pin.lat, pin.lon)[0]
+    pin_dir = dirs_from_latlon(pin.lat_deg, pin.lon_deg)[0]
     seed = (spec.seed * 7919 + index * 104729) & 0x7FFFFFFF
     if pin.preset is Preset.HURRICANE:
         kind, r, strength, life, variant = (
@@ -260,7 +260,7 @@ def _system_for(
         )
     birth = t - s * life
     probe = SynopticObject(
-        kind, birth, life, pin.lat, pin.lon, r, strength, variant, heading, seed
+        kind, birth, life, pin.lat_deg, pin.lon_deg, r, strength, variant, heading, seed
     )
     role = role_point(pin.preset, probe, t)
     centre = _centre_for(pin_dir, role, heading, radius, r)
@@ -301,8 +301,8 @@ def _check(pin: WeatherPin, spec, scales: Scales, planet) -> None:
     """Raise :class:`ValueError` if the planet cannot hold *pin* there."""
     from world_builder.clouds.weather import _sampler
 
-    lat = abs(pin.lat)
-    where = f"{pin.preset.value} at ({pin.lat:.1f}, {pin.lon:.1f})"
+    lat = abs(pin.lat_deg)
+    where = f"{pin.preset.value} at ({pin.lat_deg:.1f}, {pin.lon_deg:.1f})"
     if pin.preset is Preset.HURRICANE:
         if not spec.planet.has_ocean:
             raise ValueError(
@@ -325,7 +325,7 @@ def _check(pin: WeatherPin, spec, scales: Scales, planet) -> None:
     if pin.preset in (Preset.HURRICANE, Preset.THUNDERSTORMS):
         sample, _ = _sampler(spec, planet)
         elevation, temperature, humidity = (
-            float(v[0]) for v in sample(dirs_from_latlon(pin.lat, pin.lon))
+            float(v[0]) for v in sample(dirs_from_latlon(pin.lat_deg, pin.lon_deg))
         )
         if pin.preset is Preset.HURRICANE:
             if elevation > -100.0:
@@ -455,7 +455,7 @@ def thunderstorm_boost(spec, scales: Scales, dirs: np.ndarray) -> np.ndarray:
     for pin in spec.pins:
         if pin.preset is not Preset.THUNDERSTORMS:
             continue
-        centre = dirs_from_latlon(pin.lat, pin.lon)[0]
+        centre = dirs_from_latlon(pin.lat_deg, pin.lon_deg)[0]
         angle = np.arccos(np.clip(dirs @ centre, -1.0, 1.0))
         width = THUNDERSTORM_RADIUS * scales.cyclone_radius / scales.radius
         boost = np.maximum(boost, np.exp(-((angle / width) ** 2)))

@@ -80,7 +80,7 @@ class TreeGallery:
 
     def __init__(self, demo: GalleryDemo, spacing: float):
         self.demo = demo
-        self.body = demo.bodies[0]
+        self.body = demo.home
         self.models: list[tuple] = []
         planet = Planet(self.body.look.spec)
         frame = TangentFrame.at(*SITE)
@@ -112,7 +112,7 @@ class TreeGallery:
                 text = TextNode(asset.name)
                 text.set_text(f"{asset.name}\n{asset.kind}, {asset.triangles} tris")
                 text.set_align(TextNode.ACenter)
-                text.set_text_color(1.0, 1.0, 1.0, 1.0)
+                text.set_text_colour(1.0, 1.0, 1.0, 1.0)
                 text.set_shadow(0.05, 0.05)
                 label = demo.render.attach_new_node(text)
                 label.set_scale(0.8 if kinds[0].startswith("tree") else 0.35)

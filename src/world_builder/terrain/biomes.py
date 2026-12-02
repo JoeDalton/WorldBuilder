@@ -153,6 +153,6 @@ def dominant(w: np.ndarray) -> np.ndarray:
     return np.argmax(w, axis=1)
 
 
-def colors(w: np.ndarray) -> np.ndarray:
+def colours(w: np.ndarray) -> np.ndarray:
     """:returns: (N, 3) flat colours blended by the weights"""
     return w @ BIOME_COLORS

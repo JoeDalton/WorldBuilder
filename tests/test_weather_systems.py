@@ -25,7 +25,7 @@ from world_builder.clouds.weather import WeatherSpec, _sampler
 from world_builder.terrain.planet import Planet, PlanetSpec
 from world_builder.world_file import load_planet
 
-EARTH = PlanetSpec("e", radius=6.371e6, day_length_h=23.934)
+EARTH = PlanetSpec("e", radius_m=6.371e6, day_length_h=23.934)
 DAY = 86400.0
 
 
@@ -60,7 +60,7 @@ def _eddy(jets, scales):
 def test_jet_meanders(earth):
     _, scales, jets, _ = earth
     lon = np.linspace(-180.0, 180.0, 721)
-    a_tot = min(8.0, 0.25 * math.degrees(scales.jet_spacing / EARTH.radius))
+    a_tot = min(8.0, 0.25 * math.degrees(scales.jet_spacing / EARTH.radius_m))
     for jet in _eddy(jets, scales):
         lat = jet_lat(jet, lon, 0.0)
         assert np.all(np.sign(lat) == jet.hemisphere)
@@ -95,7 +95,7 @@ def test_track_continuous(earth):
     for obj in objects:
         a = _dir(*position(obj, 3.0 * DAY))
         b = _dir(*position(obj, 3.0 * DAY + 60.0))
-        assert _gc(a, b, EARTH.radius) < limit
+        assert _gc(a, b, EARTH.radius_m) < limit
 
 
 def _lows_per_hemisphere(objects):
@@ -120,7 +120,7 @@ def test_population_steady(which, request):
 
 def test_lows_downstream_of_troughs(earth):
     spec, scales, jets, planet = earth
-    radius = EARTH.radius
+    radius = EARTH.radius_m
     hits = total = 0
     for t in np.linspace(0.0, 20.0 * DAY, 10):
         for obj in population(spec, scales, jets, planet, t):
@@ -179,7 +179,7 @@ def test_circulation_sense(earth, hemisphere):
         seed=1,
     )
     centre = _dir(45.0 * hemisphere, 10.0)
-    ring_angle = 0.5 * scales.cyclone_radius / EARTH.radius
+    ring_angle = 0.5 * scales.cyclone_radius / EARTH.radius_m
     pole = np.array([0.0, 0.0, 1.0])
     east = np.cross(pole, centre)
     east /= np.linalg.norm(east)
@@ -232,7 +232,7 @@ def test_spacing(earth):
         centres = np.array([_dir(*position(o, t)) for o in objects])
         radii = np.array([spacing_radius(o, t) for o in objects])
         signs = np.array([PRESSURE_SIGN[o.kind] for o in objects])
-        gc = _gc(centres[:, None], centres[None, :], EARTH.radius)
+        gc = _gc(centres[:, None], centres[None, :], EARTH.radius_m)
         same = signs[:, None] == signs[None, :]
         need = np.where(
             same,
@@ -263,7 +263,7 @@ def test_upper_wind_on_a_tilted_axis_is_the_jet_speed(earth):
     east = np.cross(pole, on_axis)
     east /= np.linalg.norm(east, axis=1, keepdims=True)
     north = np.cross(on_axis, east)
-    step = 1000.0 / EARTH.radius
+    step = 1000.0 / EARTH.radius_m
     probes = np.concatenate(
         [
             on_axis + step * east,

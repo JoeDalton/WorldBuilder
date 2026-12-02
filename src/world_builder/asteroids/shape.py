@@ -118,7 +118,7 @@ class PrototypeShape:
         count = int(rng.poisson(spec.craters))
         directions = rng.normal(size=(count, 3))
         directions /= np.linalg.norm(directions, axis=1)[:, None]
-        sizes = spec.crater_size.sample(rng.random(count))
+        sizes = spec.crater_size_rad.sample(rng.random(count))
         self.craters = np.column_stack((directions, sizes))
         self._noise_seed = (seed * 7919 + index * 104_729 + 17) & 0x7FFFFFFF
         # The family's own draws: a stream of their own, so a family's
@@ -180,13 +180,17 @@ class PrototypeShape:
             amplitude
             * s.lumps
             * noise.fbm(
-                dirs, s.lump_scale, LUMP_OCTAVES, seed, min_wavelength=min_wavelength
+                dirs,
+                s.lump_scale_radii,
+                LUMP_OCTAVES,
+                seed,
+                min_wavelength=min_wavelength,
             )
         )
         if s.ridges > 0.0:
             ridged = noise.ridged(
                 dirs,
-                s.lump_scale * RIDGE_SCALE,
+                s.lump_scale_radii * RIDGE_SCALE,
                 RIDGE_OCTAVES,
                 seed + 1,
                 min_wavelength=min_wavelength,
@@ -218,7 +222,7 @@ class PrototypeShape:
         if self.family == "bent":
             bent = dirs - self._bend * (dirs[:, 2:3] ** 2 - 1.0 / 3.0) * [1.0, 0.0, 0.0]
             bent /= np.linalg.norm(bent, axis=1)[:, None]
-            scale = s.lump_scale * WARP_SCALE
+            scale = s.lump_scale_radii * WARP_SCALE
             twist = np.column_stack(
                 [
                     noise.fbm(bent, scale, WARP_OCTAVES, seed + 11 + k,

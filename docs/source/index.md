@@ -55,6 +55,7 @@ The per-class API is in the auto-generated [code reference](apidocs/index.rst).
 
 world_file
 world
+sun
 terrain
 vegetation
 atmosphere

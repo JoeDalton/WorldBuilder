@@ -2124,7 +2124,7 @@ class CloudMarch:
                 )
                 recipe = None
             else:
-                east = tuple(float(v) for v in TangentFrame.at(*genera.focus).east)
+                east = tuple(float(v) for v in TangentFrame.at(*genera.focus_deg).east)
                 preset, field, peaks, recipe = genus_field(
                     name, base, thickness, seed, self.radius, east
                 )
@@ -2261,8 +2261,8 @@ class CloudMarch:
             "uPlanetCentre": self._planet_render,
             "sunDir": self._sun,
             # White: the planet's air colours it (planetCloudLight).
-            "sunColor": Vec3(1.0, 1.0, 1.0),
-            "skyColor": Vec3(0.45, 0.6, 0.85),
+            "sunColour": Vec3(1.0, 1.0, 1.0),
+            "skyColour": Vec3(0.45, 0.6, 0.85),
             "sunBrightness": float(sun_brightness),
             "skyStrength": float(sky_strength),
             "skyOcclusion": float(sky_occlusion),
@@ -2320,7 +2320,7 @@ class CloudMarch:
         """The high layer's slab, optics and light (``uHighSlab``,
         ``uHighPhase``, ``uHighLight``): ice (``CloudType.CIRRUS``'s
         optics)."""
-        base, thickness = genera.high_slab if genera is not None else HIGH_SLAB
+        base, thickness = genera.high_slab_m if genera is not None else HIGH_SLAB
         o = PRESETS[CloudType.CIRRUS].optics
         forward, backward, isotropic = phase_weights(o)
         order = sorted(HIGH_CHANNELS, key=HIGH_CHANNELS.get)
@@ -2352,7 +2352,7 @@ class CloudMarch:
     def high_slab(self) -> tuple[float, float] | None:
         """The high layer's slab, (base, thickness) above sea level, metres,
         while it draws a genus; None = no high layer."""
-        return self._high_spec.high_slab if self._high else None
+        return self._high_spec.high_slab_m if self._high else None
 
     # ── wiring ────────────────────────────────────────────────────────────
 
@@ -2610,7 +2610,7 @@ class CloudMarch:
         # the stretch's axis (the focus's east) and the cells' mean F1.
         east = (0.0, 1.0, 0.0)
         if self._genera_spec is not None:
-            east = TangentFrame.at(*self._genera_spec.focus).east
+            east = TangentFrame.at(*self._genera_spec.focus_deg).east
         f1_mean, edges_mean = cell_means(_cells())
         params[MAX_GENERA, LAYER_VEC4S + 2] = pack_recipe_frame(east, f1_mean)
         params[MAX_GENERA, LAYER_VEC4S + 1] = pack_recipe_cells(
@@ -2738,16 +2738,21 @@ class CloudMarch:
     def set_sun(
         self,
         direction: ArrayLike,
-        sun_color: ArrayLike | None = None,
-        sky_color: ArrayLike | None = None,
+        sun_colour: ArrayLike | None = None,
+        sky_colour: ArrayLike | None = None,
     ) -> None:
         """As :meth:`sphere.CloudVolume.set_sun`."""
         d = np.asarray(direction, dtype=float)
         self._sun[0] = LVecBase3f(*(d / np.linalg.norm(d)))
-        if sun_color is not None:
-            self._set_inputs(sunColor=Vec3(*sun_color))
-        if sky_color is not None:
-            self._set_inputs(skyColor=Vec3(*sky_color))
+        if sun_colour is not None:
+            self._set_inputs(sunColour=Vec3(*sun_colour))
+        if sky_colour is not None:
+            self._set_inputs(skyColour=Vec3(*sky_colour))
+
+    def set_exposure(self, exposure: float) -> None:
+        """The clouds' pre-tonemap exposure
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
+        self._set_inputs(exposure=float(exposure))
 
     def set_sky_light(self, strength: float) -> None:
         """As :meth:`sphere.CloudVolume.set_sky_light`."""

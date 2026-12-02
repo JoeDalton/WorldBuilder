@@ -9,8 +9,8 @@
 uniform sampler2D sceneTex;
 uniform vec2 texScale;
 in vec2 texcoord;
-out vec4 p3d_FragColor;
+out vec4 p3d_FragColour;
 
 void main() {
-    p3d_FragColor = vec4(texture(sceneTex, texcoord * texScale).rgb, 1.0);
+    p3d_FragColour = vec4(texture(sceneTex, texcoord * texScale).rgb, 1.0);
 }

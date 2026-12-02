@@ -32,7 +32,7 @@ uniform sampler2D inputTex;
 uniform vec2 inputSize;   // pixels of valid content in inputTex
 uniform vec2 outputSize;  // pixels of the target
 
-out vec4 p3d_FragColor;
+out vec4 p3d_FragColour;
 
 float rcpSafe(float x) { return 1.0 / max(x, 1e-30); }
 
@@ -152,5 +152,5 @@ void main() {
 
     // Normalise and dering against the nearest 2x2.
     vec3 pix = min(max4, max(min4, aC / aW));
-    p3d_FragColor = vec4(pix, 1.0);
+    p3d_FragColour = vec4(pix, 1.0);
 }

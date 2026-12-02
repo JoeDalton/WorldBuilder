@@ -89,6 +89,14 @@ shadows, near and far), mesa_above (straight down on a mesa from
 dusk_above_clouds (2.7 km, in the deck, and 4.5 km, over it, looking north,
 the sun 4 degrees up in the west). A world with a field (a ring) also has
 ring_orbit: 6 radii over the body nearest the first field, looking down.
+The star (SunView, skipped without one): sun_far (400 km
+over the point under it, looking up at it), sun_10r, sun_3r, sun_1_2r (that
+many of its radii from its centre, on a line 20 degrees off the one to the
+home planet, looking at it), eclipse_corona (in the moon's shadow in space,
+where it looks 5 % wider than the sun, looking at it: the corona round it),
+prominence (1.6 radii out, the biggest live prominence on the limb seen across
+its arc), prominence_under (under that one's arch, looking up at its top).
+
 Every other pose has the sun at azimuth 210, elevation 35, as seen there.
 """
 
@@ -123,7 +131,7 @@ class AimedSun:
     (at sea level) to the body's centre, turned *offset* degrees toward that
     point's north (an eclipse's depth).
 
-    :ivar body: the body's index in ``demo.bodies``
+    :ivar body: the body's index in ``demo.planets``
     :ivar offset: degrees
     """
 
@@ -131,8 +139,27 @@ class AimedSun:
     offset: float = 0.0
 
 
-#: Sun per pose: (azimuth, elevation) as seen there, or an :class:`AimedSun`;
-#: default (210, 35).
+@dataclass(frozen=True)
+class SunView:
+    """A pose toward a sun with a position (SUN_PLAN.md part I), placed once
+    the sun is (at 210, 35 from the reference point): *radii* of its radii
+    from its centre, on a line 20 degrees off the one to the home planet
+    (``tools.sun_view_pose``: no planet in the way), looking at it (None:
+    400 km over the point under it, looking up); *eclipse*: in the moon's shadow
+    in space instead, behind it, looking at it, the sun behind
+    it (its corona round it): where the moon looks 5 % wider than the sun.
+    Skipped without a star.
+    """
+
+    radii: float | None = None
+    eclipse: bool = False
+    #: at its biggest live prominence instead (tools.prominence_view_pose):
+    #: from *radii*, or (None) under its arch
+    prominence: bool = False
+
+
+#: Sun per pose: (azimuth, elevation) as seen there, an :class:`AimedSun`,
+#: or a :class:`SunView` (the pose placed from the sun); default (210, 35).
 SUNS = {
     "sunset": (270.0, 3.0),
     "night_orbit": (90.0, -60.0),
@@ -152,6 +179,13 @@ SUNS = {
     "mesa_above": (270.0, 8.0),
     "dusk_in_clouds": (270.0, 4.0),
     "dusk_above_clouds": (270.0, 4.0),
+    "sun_far": SunView(),
+    "sun_10r": SunView(10.0),
+    "sun_3r": SunView(3.0),
+    "sun_1_2r": SunView(1.2),
+    "eclipse_corona": SunView(eclipse=True),
+    "prominence": SunView(radii=1.6, prominence=True),
+    "prominence_under": SunView(prominence=True),
 }
 
 
@@ -159,12 +193,12 @@ def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, debug view,
     body index)"""
     start = demo.start
-    home = demo.bodies[0]
+    home = demo.home
     spec = home.look.spec
-    lat0 = start.get("lat", spec.reference_lat)
-    lon0 = start.get("lon", spec.reference_lon)
+    lat0 = start.get("lat", spec.reference_lat_deg)
+    lon0 = start.get("lon", spec.reference_lon_deg)
     ground_alt = start.get("alt", 800.0)
-    ref_lat, ref_lon = spec.reference_lat, spec.reference_lon
+    ref_lat, ref_lon = spec.reference_lat_deg, spec.reference_lon_deg
     corner_lat, corner_lon = (float(v[0]) for v in latlon(CORNER[None, :]))
     radius = home.radius
     poses = {
@@ -191,8 +225,8 @@ def _poses(demo: WorldDemo) -> dict:
         # The sun low in the west, looking at it (heading 90 = west).
         "sunset": (ref_lat, ref_lon, 600.0, 90.0, 2.0, 0, 0),
     }
-    if len(demo.bodies) > 1:
-        moon = demo.bodies[1]
+    if len(demo.planets) > 1:
+        moon = demo.planets[1]
         poses["moonrise"] = (ref_lat, ref_lon, 1500.0, 0.0, 6.0, 0, 0)
         # Over the moon's side facing the planet.
         facing = (home.position - moon.position) / np.linalg.norm(
@@ -252,13 +286,26 @@ def _poses(demo: WorldDemo) -> dict:
     beach = _beach_pose(home)
     if beach is not None:
         poses["beach"] = beach
-    if demo.world.spec.fields and len(demo.bodies) > 0:
-        field = np.array(demo.world.spec.fields[0].position)
+    # The sun with a position (SunView: placed from it, in main)
+    reference = (ref_lat, ref_lon, 3000.0, 0.0, 0.0, 0, 0)
+    for name in (
+        "sun_far",
+        "sun_10r",
+        "sun_3r",
+        "sun_1_2r",
+        "prominence",
+        "prominence_under",
+    ):
+        poses[name] = reference
+    if len(demo.planets) > 1:
+        poses["eclipse_corona"] = reference
+    if demo.world.spec.fields and len(demo.planets) > 0:
+        field = np.array(demo.world.spec.fields[0].position_m)
         index = min(
-            range(len(demo.bodies)),
-            key=lambda i: np.linalg.norm(demo.bodies[i].position - field),
+            range(len(demo.planets)),
+            key=lambda i: np.linalg.norm(demo.planets[i].position - field),
         )
-        body = demo.bodies[index]
+        body = demo.planets[index]
         poses["ring_orbit"] = (35.0, lon0, 6.0 * body.radius, 0.0, -89.9, 0, index)
     return poses
 
@@ -276,10 +323,10 @@ def _look_at(body, lat: float, lon: float, altitude: float, target) -> tuple:
 def _aim_sun(demo: WorldDemo, sun: AimedSun) -> None:
     """Point the sun as *sun* says, from the point under the camera (once it
     is placed)."""
-    relative = demo.cam_world - demo.body.position
+    relative = demo.cam_world - demo.planet.position
     up = relative / np.linalg.norm(relative)
-    ground = demo.body.position + up * demo.body.radius
-    toward = demo.bodies[sun.body].position - ground
+    ground = demo.planet.position + up * demo.planet.radius
+    toward = demo.planets[sun.body].position - ground
     toward /= np.linalg.norm(toward)
     lat, lon = latlon(up[None, :])
     side = TangentFrame.at(float(lat[0]), float(lon[0])).north
@@ -287,6 +334,38 @@ def _aim_sun(demo: WorldDemo, sun: AimedSun) -> None:
     side /= np.linalg.norm(side)
     angle = math.radians(sun.offset)
     demo.world.world.set_sun(math.cos(angle) * toward + math.sin(angle) * side)
+
+
+def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
+    """:returns: a :class:`SunView`'s pose (as :func:`_poses`'), the sun
+    placed; None without a star"""
+    geometry = demo.world.world.star_geometry
+    if demo.world.world.star is None:
+        return None
+    centre = geometry.position
+    if view.eclipse:
+        moon = demo.planets[1]
+        demo.world.world.set_sun(  # the moon between the home planet and it
+            moon.position - demo.home.position, about=demo.home.name
+        )
+        geometry = demo.world.world.star_geometry
+        centre = demo.world.world.star_geometry.position
+        away = (moon.position - centre) / np.linalg.norm(moon.position - centre)
+        lat, lon = (float(v[0]) for v in latlon(away[None, :]))
+        # Where the moon looks 5 % wider than the sun: a total eclipse, its
+        # corona all round.
+        alpha = float(geometry.angular_radius_at(moon.position))
+        distance = moon.radius / math.sin(min(1.05 * alpha, 1.5))
+        return (lat, lon, distance - moon.radius, 0.0, -89.9, 0, 1)
+    if view.prominence:
+        pose = tools.prominence_view_pose(demo, view.radii)
+        return None if pose is None else (*pose, 0, 0)
+    if view.radii is None:  # 400 km over the point under it, looking up
+        home = demo.home
+        toward = (centre - home.position) / np.linalg.norm(centre - home.position)
+        lat, lon = (float(v[0]) for v in latlon(toward[None, :]))
+        return (lat, lon, 400e3, 0.0, 89.9, 0, 0)
+    return (*tools.sun_view_pose(demo, view.radii), 0, 0)
 
 
 def _beach_pose(home) -> tuple | None:
@@ -297,7 +376,7 @@ def _beach_pose(home) -> tuple | None:
     """
     spec = home.look.spec
     chart = AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, home.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, home.radius
     )
     angles = np.radians(np.arange(0.0, 360.0, 10.0))
     reach = np.arange(0.0, 10000.0, 20.0)
@@ -328,7 +407,7 @@ def _beach_pose(home) -> tuple | None:
 
 def _set_debug_view(demo: WorldDemo, view: int) -> None:
     """0 shaded, 1 LOD, ... (Terrain.set_debug_mode), all bodies."""
-    for body in demo.bodies:
+    for body in demo.planets:
         body.terrain.set_debug_mode(view)
 
 
@@ -392,9 +471,9 @@ def main() -> None:
     demo = WorldDemo(args.world, settings=settings)
     if args.start is not None:
         lat, lon = args.start
-        spec = demo.bodies[0].look.spec
+        spec = demo.home.look.spec
         demo.start = {
-            "body": demo.bodies[0].name,
+            "body": demo.home.name,
             "lat": lat,
             "lon": lon,
             "alt": tools.ground_height(spec, lat, lon) + tools.START_CLEARANCE,
@@ -403,7 +482,7 @@ def main() -> None:
         }
     demo.setFrameRateMeter(False)
     demo.hide_hud()
-    for body in demo.bodies:
+    for body in demo.planets:
         if body.clouds is not None:
             body.clouds.set_debug(args.cloud_debug)
             if args.no_clouds:
@@ -417,17 +496,25 @@ def main() -> None:
     if args.at is not None:
         at_body = 0
         if args.at_body is not None:
-            names = [b.name for b in demo.bodies]
+            names = [b.name for b in demo.planets]
             at_body = names.index(args.at_body)
         poses["at"] = (*args.at, 0, at_body)
     for name in args.pose or list(poses):
         lat, lon, alt, heading, pitch, view, body = poses[name]
         _set_debug_view(demo, view)
-        demo.place_camera(lat, lon, alt, heading, pitch, demo.bodies[body])
+        demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
         sun = SUNS.get(name, (210.0, 35.0))
         if name == "at" and args.sun is not None:
             sun = tuple(args.sun)
-        if isinstance(sun, AimedSun):
+        if isinstance(sun, SunView):
+            tools.set_local_sun(demo, 210.0, 35.0)
+            pose = _sun_view(demo, sun)
+            if pose is None:
+                print(f"{name:<13} skipped: the world has no star")
+                continue
+            lat, lon, alt, heading, pitch, view, body = pose
+            demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
+        elif isinstance(sun, AimedSun):
             _aim_sun(demo, sun)
         else:
             tools.set_local_sun(demo, *sun)
@@ -443,8 +530,8 @@ def main() -> None:
         median = float(np.median(times)) * 1e3
         path = args.out / f"{name}.png"
         demo.win.save_screenshot(Filename.from_os_specific(str(path)))
-        s = demo.bodies[body].terrain.stats
-        bake = demo.bodies[body].shadow_map.bake_seconds
+        s = demo.planets[body].terrain.stats
+        bake = demo.planets[body].shadow_map.bake_seconds
         print(
             f"{name:<13} {'settled' if settled else 'TIMEOUT'}  {s['shown']} chunks, "
             f"finest {s['finest']}, LOD {s['select_ms']:.1f} ms, "

@@ -43,9 +43,9 @@ _FRAGMENT = """
 #version 330
 uniform sampler2D uClouds;
 in vec2 vUv;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
-    fragColor = texture(uClouds, vUv);  // premultiplied
+    fragColour = texture(uClouds, vUv);  // premultiplied
 }
 """
 

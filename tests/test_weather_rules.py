@@ -14,7 +14,7 @@ from world_builder.clouds.synoptic.systems import Kind, SynopticObject
 from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import PlanetSpec
 
-EARTH = PlanetSpec("e", radius=6.371e6, day_length_h=23.934)
+EARTH = PlanetSpec("e", radius_m=6.371e6, day_length_h=23.934)
 SCALES = Scales.from_planet(EARTH)
 R = SCALES.cyclone_radius
 LIFE = 5.0 * 86400.0
@@ -148,7 +148,7 @@ def test_interfaces_unchanged():
     weather = WeatherSpec(load_planet("earthlike"))
     table = np.linspace(-1.0, 1.0, SHIFT_TABLE_SIZE)
     assert weather_cube(weather, table, 32).shape == (6, 32, 32, 2)
-    genera = GeneraSpec(weather, focus=(29.7, 29.8))
+    genera = GeneraSpec(weather, focus_deg=(29.7, 29.8))
     tables = tuple(tuple(table) for _ in DEPTHS)
     assert genus_cube(genera, CONVECTIVE, tables, 32).shape == (6, 32, 32, 4)
     assert coverage_cube(genera, "A", 32).shape == (6, 32, 32, 4)
@@ -158,7 +158,7 @@ def test_interfaces_unchanged():
 
     for f, centre, _ in _feature_dirs(genera):
         channel = 2 if f.genus == "stratus" else 0
-        if f.radius < 10e3:
+        if f.radius_m < 10e3:
             continue  # smaller than a few texels at this size
         value = sample_cube(planes[..., channel], centre[None])[0]
         assert value >= 0.9 * f.coverage, f
@@ -207,7 +207,7 @@ def test_system_layers_carry_the_mesoscale_texture():
         lat, lon = position(obj, state.t)
         frame = TangentFrame.at(lat, lon)
         a = np.linspace(0.0, 2.0 * np.pi, 96, endpoint=False)
-        angle = 1.3 * obj.radius / weather.planet.radius
+        angle = 1.3 * obj.radius / weather.planet.radius_m
         ring = math.cos(angle) * frame.up + math.sin(angle) * (
             np.cos(a)[:, None] * frame.east + np.sin(a)[:, None] * frame.north
         )

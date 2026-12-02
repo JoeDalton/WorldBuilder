@@ -10,6 +10,8 @@
 // diffuse term here drops its 1/pi and the specular term takes pi: a rough
 // dielectric is as bright as the terrain lights it.
 
+#pragma include "../../shaders/sun_light.glsl"
+
 const float PBR_PI = 3.141592653589793;
 // Filament's floor: a mirror-like metal's sun glint stays a few pixels.
 const float PBR_MIN_ROUGHNESS = 0.045;
@@ -68,25 +70,32 @@ vec3 pbrEnvironmentBrdf(vec3 f0, float roughness, float NoV) {
 // objectLight's units (the sunlight arriving, N toward the camera's side).
 // The sunlight a surface reflects specularly (pbrSun's specular term
 // alone: a leaf keeps its own translucent diffuse, tree_common.glsl).
+// The sun is a sphere (sun_light.glsl): the highlight from its point nearest
+// the reflected ray, its lobe's energy as widened by its size.
 vec3 pbrSunSpecular(PbrSurface s, vec3 N, vec3 L, vec3 V, vec3 sunlight) {
-    float NoL = dot(N, L);
-    if (NoL <= 0.0) {
+    if (dot(N, L) <= 0.0) {
         return vec3(0.0);
     }
-    vec3 H = normalize(L + V);
+    float sinRadius = sunSinRadius();
+    vec3 Ls = sunRepresentativeL(reflect(-V, N), L, sinRadius);
+    float NoL = clamp(dot(N, Ls), 1e-4, 1.0);
+    vec3 H = normalize(Ls + V);
     float NoV = clamp(abs(dot(N, V)), 1e-4, 1.0);
     float a = s.roughness * s.roughness;
+    float kept = a / sunWidenedA(a, sinRadius);
     vec3 F = pbrFresnel(s.f0, clamp(dot(V, H), 0.0, 1.0));
     float DV = pbrDistribution(clamp(dot(N, H), 0.0, 1.0), a) * pbrVisibility(NoL, NoV, a);
-    return F * (DV * PBR_PI) * sunlight * NoL;
+    return F * (DV * PBR_PI * kept * kept) * sunlight * NoL;
 }
 
 vec3 pbrSun(PbrSurface s, vec3 N, vec3 L, vec3 V, vec3 sunlight) {
-    float NoL = dot(N, L);
-    if (NoL <= 0.0) {
+    // The sphere's light: N.L while its disc is wholly up, its part above
+    // the horizon as it sets (sun_light.glsl).
+    float lit = sphereLightCosine(dot(N, L), sunSinRadius());
+    if (lit <= 0.0) {
         return vec3(0.0);
     }
-    return s.diffuse * sunlight * NoL + pbrSunSpecular(s, N, L, V, sunlight);
+    return s.diffuse * sunlight * lit + pbrSunSpecular(s, N, L, V, sunlight);
 }
 
 // How much of the environment's reflection an occluded surface keeps

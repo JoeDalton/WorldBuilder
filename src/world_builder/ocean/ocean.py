@@ -188,18 +188,28 @@ _ACES_M2 = np.array(
 )
 
 
-def aces_tonemap(color: ArrayLike, exposure: float = DEFAULT_EXPOSURE) -> np.ndarray:
-    """The shaders' ``aces_tonemap(color * exposure)``: linear light to the
+#: display.glsl's toe: under ACES_TOE (the input matrix's v) the curve is
+#: ACES_TOE_VALUE * (v / ACES_TOE) ** ACES_TOE_POWER, the fit's value and
+#: slope there (the fit alone crushed v < 0.00325 to black, with a hard edge)
+ACES_TOE = 0.01
+ACES_TOE_VALUE = 0.0010525346409898456
+ACES_TOE_POWER = 1.7278107219872314
+
+
+def aces_tonemap(colour: ArrayLike, exposure: float = DEFAULT_EXPOSURE) -> np.ndarray:
+    """The shaders' ``aces_tonemap(colour * exposure)``: linear light to the
     display colour (gamma 1/2.2) that the sky and terrain write.
 
-    :param color: linear (r, g, b)
+    :param colour: linear (r, g, b)
     :param exposure: pre-tonemap exposure
     :return: display (r, g, b) in [0, 1]
     """
-    v = _ACES_M1 @ (np.asarray(color, dtype=np.float64) * exposure)
+    v = _ACES_M1 @ (np.asarray(colour, dtype=np.float64) * exposure)
     a = v * (v + 0.0245786) - 0.000090537
     b = v * (0.983729 * v + 0.4329510) + 0.238081
-    return np.clip(_ACES_M2 @ (a / b), 0.0, 1.0) ** (1.0 / 2.2)
+    toe = ACES_TOE_VALUE * (np.maximum(v, 0.0) / ACES_TOE) ** ACES_TOE_POWER
+    f = np.where(v < ACES_TOE, toe, a / b)
+    return np.clip(_ACES_M2 @ f, 0.0, 1.0) ** (1.0 / 2.2)
 
 
 #: display.glsl's KEEP_HUE_FROM and KEEP_HUE_TO: where displayColour starts
@@ -217,11 +227,11 @@ def _smoothstep(edge0: float, edge1: float, x: float) -> float:
     return t * t * (3.0 - 2.0 * t)
 
 
-def display_colour(color: ArrayLike) -> np.ndarray:
+def display_colour(colour: ArrayLike) -> np.ndarray:
     """display.glsl's ``displayColour`` (after exposure): the tonemap per
     channel, fading to the colour's hue kept at its brightest channel's
     level between :data:`KEEP_HUE_FROM` and :data:`KEEP_HUE_TO`."""
-    c = np.asarray(color, dtype=np.float64)
+    c = np.asarray(colour, dtype=np.float64)
     peak = max(float(c.max()), 1e-6)
     display = aces_tonemap(c, 1.0)
     keep = _smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak)
@@ -240,6 +250,8 @@ def aces_inverse(display: ArrayLike) -> np.ndarray:
     qb = 0.0245786 - 0.4329510 * w
     qc = -(0.000090537 + 0.238081 * w)
     v = (-qb + np.sqrt(np.maximum(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa)
+    toe = ACES_TOE * (np.maximum(w, 0.0) / ACES_TOE_VALUE) ** (1.0 / ACES_TOE_POWER)
+    v = np.where(w < ACES_TOE_VALUE, toe, v)
     return np.maximum(_ACES_M1_INV @ v, 0.0)
 
 
@@ -410,7 +422,7 @@ def bind_sea_defaults(node: NodePath) -> None:
         "uSeaCamForward": LVecBase3f(0.0, 1.0, 0.0),
         "uSeaPixelAngle": 0.001,
         "uSeaNear": 0.0,
-        "iWaterColor": LVecBase3f(0.02, 0.06, 0.14),
+        "iWaterColour": LVecBase3f(0.02, 0.06, 0.14),
         "iWaterLight": LVecBase3f(1.0, 1.0, 1.0),
         "iWaterSun": LVecBase3f(0.0, 0.0, 0.0),
         "iReflectionTex": blank,
@@ -438,7 +450,7 @@ def bind_sea_defaults(node: NodePath) -> None:
         "uDepthColourOn": 0,
         "uFoamOn": 0,
         "uFoamNoiseOn": 0,
-        "uFoamColor": LVecBase3f(0.8, 0.8, 0.8),
+        "uFoamColour": LVecBase3f(0.8, 0.8, 0.8),
         "uFoamDepth": 2.5,
         "uFoamSpacing": 0.6,
         "uFoamSpeed": 1.2,

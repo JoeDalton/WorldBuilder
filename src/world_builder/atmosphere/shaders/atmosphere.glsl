@@ -541,14 +541,31 @@ vec3 applyAtmospheres(vec3 background, vec3 dir, float dist, vec3 sunDir) {
 
 // Sunlight reaching a point (relative to atmosphere i's centre) through that
 // atmosphere: 1 above it, reddened near the terminator, 0 in the planet's
-// shadow. Multiply the sun's colour by it.
+// shadow. Multiply the sun's colour by it. The sun is a disc
+// (uSunAngularRadius, sun.glsl): within its radius of the geometric
+// horizon, the share of it above (ownShadow's straight limb), seen through
+// the air along the middle of that part. Atmospheres.transmittance_to_sun
+// on the CPU.
 vec3 atmoSunlight(int i, vec3 p, vec3 sunDir) {
     vec4 shape = uAtmoShape[i];
     float r = max(length(p), shape.x);
     float cosSun = dot(p, sunDir) / r;
+    float share = 1.0;
+    float a = uSunAngularRadius;
+    float ratio = shape.x / r;
+    float dip = acos(min(ratio, 1.0));  // the horizon under the horizontal
+    float above = asin(clamp(cosSun, -1.0, 1.0)) + dip;  // the centre over it
+    if (above < a) {
+        float x = clamp(-above / a, -1.0, 1.0);
+        share = 0.5 - (x * sqrt(1.0 - x * x) + asin(x)) / 3.14159265;
+        if (share <= 0.0) {
+            return vec3(0.0);
+        }
+        cosSun = sin(0.5 * (above + a) - dip);  // the visible part's middle
+    }
     float curve = max(uAtmoExtra[i].y, 1.0);
     vec2 depth = atmoDepthToward(r, cosSun, shape.x, shape.zw, curve);
     float ozone = atmoTransmittanceTexel(i, r, cosSun).a * 1e3;  // km to metres
-    return exp(-(uAtmoScatter[i].rgb * depth.x + uAtmoMie[i].x * depth.y
-                 + uAtmoOzone[i].rgb * ozone));
+    return share * exp(-(uAtmoScatter[i].rgb * depth.x + uAtmoMie[i].x * depth.y
+                         + uAtmoOzone[i].rgb * ozone));
 }

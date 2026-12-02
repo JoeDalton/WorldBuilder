@@ -662,7 +662,7 @@ What remains:
   broken down.
 - **Between 12 and 18 km the near look fades out** instead of switching at
   15 km, so the reflection pass and the near look run up to 18 km (2.5 ms at
-  17 km, where the old ocean was hidden). `OceanLook.near_band` sets the
+  17 km, where the old ocean was hidden). `OceanLook.near_band_m` sets the
   band; a lower one moves that cost down.
 
 Flights: the low flight 15.3 → 14.5 ms median (`flight_bench.py`), and the
@@ -3076,6 +3076,58 @@ shader and the fix interleaved:
 
 Within noise. At noon (the window rising more than three slices) the frame
 is the same to 0.1/255 on average.
+
+## 45. The sun as a sphere (#61, SUN_PLAN.md parts D to J, 2026-11-30)
+
+The sun impostor, its surface, the corona and prominences, the sphere-light
+terms and the objects' penumbra. `frame_profile.py --offscreen --size "2560
+1440"` (its `sun` column: the impostor shown less hidden; the corona and
+prominences are in the `sky` column, the sky draws them), median frames:
+
+| pose | frame | sky | sun |
+|---|---|---|---|
+| three_planets, ground | 9.46 | 0.37 | 0.04 |
+| looking at the sun from the ground | 5.55 | 0.45 | 0.03 |
+| looking at it from 400 km | 3.70 | 0.32 | 0.04 |
+| near_sun (3 radii), from the ground | 6.84 | 1.60 | 0.36 |
+| near_sun, from 400 km | 4.90 | 1.45 | 0.38 |
+| 1.3 radii from it (the surface fills the view) | 4.17 | 0.75 | 0.16 |
+
+Today's sun costs nothing measurable. Near it, the impostor is under 0.4 ms
+and the corona and prominences add ~0.8-0.9 ms to the sky with all the view
+inside the corona's reach (6 radii): over the plan's 0.5 ms; the step counts
+(`StarSettings.prominence_steps`, `corona_steps`) are the knobs. On the way
+there: the corona's streamers sampled once a ray instead of every step, the
+cells searched over 8 instead of 27, the granules' second pattern only while
+crossfading, and the corona drawn by the sky rather than over a cap as wide
+as it (the sky drawn twice there): 2.8 ms to the figures above.
+
+`terrain_shots.py` (1600 x 900, 30 frames): near_sun's `sun_far` 2.50 ms,
+`sun_3r` 2.54, `eclipse_corona` 2.64; three_planets' `sun_far` 2.73,
+`sun_3r` 3.60, `eclipse_corona` 2.77. `flight_bench.py near_sun.yaml
+--flight sun --size "2560 1440"`: from 10 radii to 1.5, mean 2.6 ms, p99
+3.5, max 4.3 (283 frames: the boost follows the altitude over the sun).
+
+## 46. The sun's magma (#61, 2026-12-01)
+
+The sun's surface as the magma material (granules and supergranules
+flowing, two scales at the HIGH preset's `StarSettings.detail` 2; design:
+`docs/superpowers/specs/2026-12-01-magma-material-design.md`), against the
+cellular granulation before it. `frame_profile.py near_sun.yaml --offscreen
+--size "2560 1440" --pose sun_1_2r sun_3r` (its new sun poses), median
+frames, ms:
+
+| pose | frame before | after | `sun` before | after |
+|---|---|---|---|---|
+| `sun_1_2r` (the surface fills the view) | 3.66 | 3.85 | 1.01 | 1.17 |
+| `sun_3r` | 3.71 | 3.71 | 0.38 | 0.37 |
+
++0.16 ms at most, under the design's 0.3 ms (+0.28 before the final review's fixes put the repeat breakers on the granules). (The `sky` column rose by about
+as much: the impostor is a child of the sky's node, so hiding the sky hides
+it too.) Per pixel and scale: three reads of the 128^3 RGBA8 volume (the
+flow's, two of height), two more and four value noises for the heaviest
+scale (the repeat breakers). Making the volume takes 0.21 s once a
+process, measuring a look (`MagmaInputs`) 0.4 s once a look.
 
 ## Not covered
 

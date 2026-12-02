@@ -97,7 +97,7 @@ class TerrainQuery:
         self.level = level
         self.planet = planet
         self.grid: CubeGrid = planet.grid
-        self.radius = planet.spec.radius
+        self.radius = planet.spec.radius_m
         self.store = store if store is not None else {}
         self._store_chunk = store_chunk or self._put
         self.version = version

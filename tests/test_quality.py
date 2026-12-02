@@ -40,6 +40,7 @@ COST_FIELDS = {
     "vegetation": ["mesh_range", "tree_range"],
     "atmosphere": ["steps", "vertex_steps"],
     "sky": ["star_fraction", "glow_size"],
+    "star": ["detail", "prominence_steps", "corona_steps"],
     "models": ["shading"],
     "clouds": [
         "march_scale",
@@ -69,6 +70,7 @@ COST_FIELDS = {
         "cloud_far_reach",
         "object_shadows",
         "caster_map_size",
+        "caster_soft_samples",
     ],
 }
 

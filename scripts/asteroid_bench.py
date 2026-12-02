@@ -197,8 +197,8 @@ class InstancedField:
             clock=lambda: self.t,
             settings=settings,
             sun_direction=-np.array(_SUN_TOWARD),
-            far=CAMERA_FAR_M,
-            position=-np.array(ORIGINS.get(Path(preset).stem, (0.0, 0.0, 0.0))),
+            far_m=CAMERA_FAR_M,
+            position_m=-np.array(ORIGINS.get(Path(preset).stem, (0.0, 0.0, 0.0))),
         )
         self.updates: list[float] = []
         self.in_range: list[int] = []

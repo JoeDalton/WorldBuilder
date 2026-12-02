@@ -12,7 +12,7 @@ of light from afar and fills the distance between drawn rocks up close.
   profile times the peak density times the clumping's coverage: the clumps
   averaged out) times the mean cross-section of the rocks under r_cut
   (:class:`HazeModel`). Approaching, the cut falls, rocks appear and the
-  haze thins by as much. Plus the spec's dust (``Density.dust``), never
+  haze thins by as much. Plus the spec's dust (``Density.dust_per_km``), never
   drawn: a constant optical depth per metre at full profile.
 - **The integral.** Along each pixel's ray, from where it enters the field
   to where it leaves (each interval of a ring's annulus apart), by
@@ -115,7 +115,7 @@ def phase(alpha: ArrayLike) -> np.ndarray:
 def radiance(
     albedo: ArrayLike,
     sun_direction: ArrayLike,
-    sun_color: ArrayLike,
+    sun_colour: ArrayLike,
     ambient: ArrayLike,
     view: ArrayLike,
 ) -> np.ndarray:
@@ -127,7 +127,7 @@ def radiance(
     view = np.asarray(view, dtype=np.float64)
     alpha = math.acos(float(np.clip(sun @ (-view / np.linalg.norm(view)), -1.0, 1.0)))
     return np.asarray(albedo) * (
-        np.asarray(sun_color) * (2.0 / 3.0) * float(phase(alpha)) + np.asarray(ambient)
+        np.asarray(sun_colour) * (2.0 / 3.0) * float(phase(alpha)) + np.asarray(ambient)
     )
 
 
@@ -166,12 +166,12 @@ class HazeModel:
 
     def __init__(self, spec: FieldSpec, cover: float = DEFAULT_COVER):
         self.spec = spec
-        sizes = spec.sizes
+        sizes = spec.sizes_m
         self.lo, self.hi = float(sizes.lo), float(sizes.hi)
         clumping = spec.density.clumping
         coverage = 1.0 if clumping is None else clumping.coverage
         self.density = spec.density.count_per_km3 * 1e-9 * coverage
-        self.dust = spec.density.dust * 1e-3
+        self.dust = spec.density.dust_per_km * 1e-3
         self.cover = float(cover)
         self.radii = self.lo * (self.hi / self.lo) ** np.linspace(0.0, 1.0, TABLE)
         # The rocks' sizes, by equally likely draws, each kept as the
@@ -276,8 +276,8 @@ def ring_depth(
     if not isinstance(shape, Annulus):
         raise TypeError("only a ring (an Annulus) casts a ring's shadow")
     model = HazeModel(spec, cover)
-    rho = np.linspace(shape.inner, shape.outer, samples)
-    thickness = shape.thickness - shape.edge
+    rho = np.linspace(shape.inner_m, shape.outer_m, samples)
+    thickness = shape.thickness_m - shape.edge_m
     return model.extinction(model.hi) * shape.radial(rho) * thickness
 
 
@@ -329,7 +329,7 @@ def intervals(shape: FieldShape, origin: ArrayLike, direction: ArrayLike) -> lis
     found: list[tuple[float, float]] = []
     if isinstance(shape, Box):
         lo, hi = 0.0, math.inf
-        for axis, h in enumerate(shape.half_size):
+        for axis, h in enumerate(shape.half_size_m):
             span = _slab(o[axis], d[axis], h)
             if span is None:
                 return []
@@ -337,19 +337,19 @@ def intervals(shape: FieldShape, origin: ArrayLike, direction: ArrayLike) -> lis
         found = [(lo, hi)]
     elif isinstance(shape, Sphere):
         b = float(o @ d)
-        c = float(o @ o) - shape.radius * shape.radius
+        c = float(o @ o) - shape.radius_m * shape.radius_m
         disc = b * b - c
         if disc < 0.0:
             return []
         s = math.sqrt(disc)
         found = [(max(-b - s, 0.0), -b + s)]
     elif isinstance(shape, Annulus):
-        z = _slab(o[2], d[2], 0.5 * shape.thickness)
-        outer = _cylinder(o, d, shape.outer)
+        z = _slab(o[2], d[2], 0.5 * shape.thickness_m)
+        outer = _cylinder(o, d, shape.outer_m)
         if z is None or outer is None:
             return []
         lo, hi = max(z[0], outer[0], 0.0), min(z[1], outer[1])
-        hole = _cylinder(o, d, shape.inner) if shape.inner > 0.0 else None
+        hole = _cylinder(o, d, shape.inner_m) if shape.inner_m > 0.0 else None
         if hole is None:
             found = [(lo, hi)]
         else:
@@ -409,7 +409,7 @@ def hull_triangles(shape: FieldShape) -> tuple[np.ndarray, np.ndarray]:
         normals.extend((n, n))
 
     if isinstance(shape, Box):
-        h = np.asarray(shape.half_size, dtype=np.float64) + 1.0
+        h = np.asarray(shape.half_size_m, dtype=np.float64) + 1.0
         for axis in range(3):
             u, v = (axis + 1) % 3, (axis + 2) % 3
             for sign in (-1.0, 1.0):
@@ -426,7 +426,7 @@ def hull_triangles(shape: FieldShape) -> tuple[np.ndarray, np.ndarray]:
         rings, segments = 24, 48
         theta = np.linspace(0.0, np.pi, rings + 1)
         phi = np.linspace(0.0, 2.0 * np.pi, segments + 1)
-        reach = shape.radius / (math.cos(np.pi / rings) * math.cos(np.pi / segments))
+        reach = shape.radius_m / (math.cos(np.pi / rings) * math.cos(np.pi / segments))
         reach += 1.0
         for i in range(rings):
             for j in range(segments):
@@ -451,9 +451,9 @@ def hull_triangles(shape: FieldShape) -> tuple[np.ndarray, np.ndarray]:
     elif isinstance(shape, Annulus):
         segments = RING_SEGMENTS
         angles = np.linspace(0.0, 2.0 * np.pi, segments + 1)
-        outer = shape.outer / math.cos(np.pi / segments) + 1.0
-        inner = max(shape.inner - 1.0, 0.0)
-        h = 0.5 * shape.thickness + 1.0
+        outer = shape.outer_m / math.cos(np.pi / segments) + 1.0
+        inner = max(shape.inner_m - 1.0, 0.0)
+        h = 0.5 * shape.thickness_m + 1.0
         for k in range(segments):
             a0, a1 = angles[k], angles[k + 1]
             e0 = np.array([math.cos(a0), math.sin(a0), 0.0])
@@ -568,16 +568,16 @@ class FieldHaze:
         root = self.field.root
         profile = np.zeros(PROFILE)
         size = (0.0, 0.0, 0.0)
-        edges = (shape.edge, 0.0)
+        edges = (shape.edge_m, 0.0)
         kind, profiled = 0, 0
         if isinstance(shape, Box):
-            size = shape.half_size
+            size = shape.half_size_m
         elif isinstance(shape, Sphere):
-            kind, size = 1, (shape.radius, 0.0, 0.0)
+            kind, size = 1, (shape.radius_m, 0.0, 0.0)
         else:
             kind = 2
-            size = (shape.inner, shape.outer, 0.5 * shape.thickness)
-            edges = (shape.edge, shape.radial_edge)
+            size = (shape.inner_m, shape.outer_m, 0.5 * shape.thickness_m)
+            edges = (shape.edge_m, shape.radial_edge_m)
             if shape.radial_profile:
                 profiled = 1
                 profile = interpolate(

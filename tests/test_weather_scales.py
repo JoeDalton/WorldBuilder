@@ -6,8 +6,8 @@ from dataclasses import replace
 from world_builder.clouds.synoptic import Scales
 from world_builder.terrain.planet import PlanetSpec
 
-EARTH = PlanetSpec("e", radius=6.371e6, day_length_h=23.934)
-JUP = PlanetSpec("j", radius=69.911e6, day_length_h=9.925)
+EARTH = PlanetSpec("e", radius_m=6.371e6, day_length_h=23.934)
+JUP = PlanetSpec("j", radius_m=69.911e6, day_length_h=9.925)
 KERBIN = PlanetSpec("k")  # 600 km, 6 h
 
 

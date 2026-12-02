@@ -58,14 +58,14 @@ uniform int   uDebugMode;  // 0 shaded, 1 LOD, 2 biomes, 3 slope, 4 normals, 5 s
                            // 6 the clouds' shadow
 uniform int   uMaxLevel;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 #ifdef SEA_NEAR
 #pragma include "../../ocean/shaders/swell.glsl"
 #pragma include "../../ocean/shaders/sea.glsl"
 #endif
 
-const vec3 WATER_SHALLOW = vec3(0.03, 0.09, 0.16);  // linear; ocean.py water_color is deep
+const vec3 WATER_SHALLOW = vec3(0.03, 0.09, 0.16);  // linear; ocean.py water_colour is deep
 const vec3 WATER_DEEP = vec3(0.02, 0.06, 0.14);
 
 
@@ -104,7 +104,7 @@ void main() {
     // The ground a pixel spans, metres (taken here, out of any branch).
     float footprint = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
     if (uDebugMode == 6) {
-        fragColor = vec4(vec3(cloudShade(L, footprint)), 1.0);
+        fragColour = vec4(vec3(cloudShade(L, footprint)), 1.0);
         return;
     }
 
@@ -124,7 +124,7 @@ void main() {
             near = aces_tonemap(applyAtmospheres(near, vRelPos / max(dist, 1e-3), dist, L)
                                 * uExposure);
         }
-        fragColor = vec4(near, 1.0);
+        fragColour = vec4(near, 1.0);
         return;
     }
 #endif
@@ -161,7 +161,7 @@ void main() {
     }
 
     if (uDebugMode == 1) {
-        fragColor = vec4(hue(float(vLevel) / float(uMaxLevel + 1)) * (0.55 + 0.45 * upN), 1.0);
+        fragColour = vec4(hue(float(vLevel) / float(uMaxLevel + 1)) * (0.55 + 0.45 * upN), 1.0);
         return;
     }
     if (uDebugMode == 3) {
@@ -169,15 +169,15 @@ void main() {
         // biomes.ROCK_SLOPE: rock from 35 degrees, all rock by 48
         vec3 ramp = slope < 35.0 ? mix(vec3(0.1, 0.5, 0.1), vec3(0.9, 0.9, 0.1), slope / 35.0)
                                  : mix(vec3(0.9, 0.5, 0.1), vec3(0.8, 0.0, 0.0), clamp((slope - 35.0) / 13.0, 0.0, 1.0));
-        fragColor = vec4(ramp, 1.0);
+        fragColour = vec4(ramp, 1.0);
         return;
     }
     if (uDebugMode == 4) {
-        fragColor = vec4(0.5 + 0.5 * N, 1.0);
+        fragColour = vec4(0.5 + 0.5 * N, 1.0);
         return;
     }
     if (uDebugMode == 5 && vBiomeB.a > 0.5) {
-        fragColor = vec4(1.0, 0.0, 1.0, 1.0);
+        fragColour = vec4(1.0, 0.0, 1.0, 1.0);
         return;
     }
 
@@ -250,7 +250,7 @@ void main() {
                                  vRelPos / max(dist, 1e-3), dist,
                                  -vSeabed, vStep, shade, raw);
             if (raw) {
-                fragColor = vec4(near, 1.0);
+                fragColour = vec4(near, 1.0);
                 return;
             }
             C = mix(C, near, uSeaNear);
@@ -261,5 +261,5 @@ void main() {
     if (uDebugMode == 5) {
         C = mix(C, hue(float(vLevel) / float(uMaxLevel + 1)), 0.5);
     }
-    fragColor = surfaceColor(C, vRelPos, L);
+    fragColour = surfaceColour(C, vRelPos, L);
 }

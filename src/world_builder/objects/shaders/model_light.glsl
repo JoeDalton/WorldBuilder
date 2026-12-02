@@ -5,7 +5,7 @@
 // #pragma include, after atmosphere.glsl (and shadows.glsl with it) and
 // cloud_field.glsl.
 
-uniform vec3 uSunColor;       // sunlight above any air, linear
+uniform vec3 uSunColour;       // sunlight above any air, linear
 uniform int  uOwnAtmosphere;  // the body's atmosphere index, -1 = airless
 uniform mat3 uPlanetAxes;     // the body's own axes to the render frame
                               // (Terrain.rotation): its shadow map's
@@ -27,7 +27,7 @@ vec3 modelUp(vec3 rel, vec3 fallback) {
 // on the CPU (an airless body's own horizon: Shadows.own_shadow).
 vec3 modelSunlight(vec3 rel, vec3 L, float footprint) {
     int self = uShadowSelf;
-    vec3 sunlight = uSunColor * (eclipseVisibility(rel, L, self) * ringVisibility(rel, L));
+    vec3 sunlight = uSunColour * (eclipseVisibility(rel, L, self) * ringVisibility(rel, L));
     if (self < 0) {
         return sunlight;  // open space: the other bodies alone
     }

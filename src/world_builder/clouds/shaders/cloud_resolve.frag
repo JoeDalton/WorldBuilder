@@ -49,7 +49,7 @@ uniform sampler2D uSceneDepth;
 uniform int   uDepthScale;           // view pixels per depth pixel, per axis
 uniform mat4  uClipToRender;
 
-layout(location = 0) out vec4 fragColor;
+layout(location = 0) out vec4 fragColour;
 layout(location = 1) out vec4 fragDistance;
 
 // How far to look along a ray with no cloud on it (the sky at infinity).
@@ -209,7 +209,7 @@ void main() {
         vec3 clearDir = rayDir((vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
         if (reproject(clearDir, 0.0, clearAt)
             && texture(uHistory, clearAt / vec2(textureSize(uHistory, 0))).a <= 0.0) {
-            fragColor = vec4(0.0);
+            fragColour = vec4(0.0);
             fragDistance = vec4(0.0, 1.0, 0.0, 1.0);
             return;
         }
@@ -292,6 +292,6 @@ void main() {
     if (colour.a <= 0.0) {
         km = 0.0;
     }
-    fragColor = colour;
+    fragColour = colour;
     fragDistance = vec4(km, count, 0.0, 1.0);
 }

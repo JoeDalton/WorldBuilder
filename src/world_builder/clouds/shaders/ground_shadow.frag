@@ -15,7 +15,7 @@
 #pragma include "cloud_field.glsl"
 
 in vec2 vNdc;
-out vec4 fragColor;
+out vec4 fragColour;
 
 uniform sampler2D uSceneDepth;
 uniform mat4  uClipToRender;     // the view's clip space -> the render frame
@@ -42,7 +42,7 @@ void main() {
     // Taken out of any branch (derivatives): this pass's own footprint.
     float local = max(length(dFdx(rel)), length(dFdy(rel))) / float(uDepthScale);
     if (!depthDrawn(sceneDepth)) {
-        fragColor = vec4(1.0, -1.0, 0.0, 1.0);  // the sky
+        fragColour = vec4(1.0, -1.0, 0.0, 1.0);  // the sky
         return;
     }
     float dist = length(rel);
@@ -67,5 +67,5 @@ void main() {
         shade = planetCloudShadow(planet, normalize(sunDir), uCloudShadowSteps,
                                   min(level, local));
     }
-    fragColor = vec4(shade, dist / KM, 0.0, 1.0);
+    fragColour = vec4(shade, dist / KM, 0.0, 1.0);
 }

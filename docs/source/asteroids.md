@@ -29,14 +29,14 @@ frame**: the field's own centre and axes.
 
 | Part | Class | What it sets |
 |---|---|---|
-| Extent | `Box(half_size, edge)`, `Sphere(radius, edge)`, `Annulus(inner, outer, thickness, edge, radial_edge, radial_profile)` | Where rocks are. The density fades to nothing over `edge` inside the surface. See [Rings](#rings). |
-| Density | `Density(count_per_km3, clumping, dust)` | Rocks per km³ where densest; dust only seen as [haze](#haze). |
-| Clumping | `Clumping(scale, coverage, softness, octaves)` | Patchiness: rocks gather where a 3D noise is high. |
-| Sizes | a `Distribution` | The rocks' bounding radii. |
-| Spin | `SpinSpec(rate, axis, size_exponent, tumble)` | How they turn. |
+| Extent | `Box(half_size_m, edge_m)`, `Sphere(radius_m, edge_m)`, `Annulus(radius_m, thickness_m, edge_m, radial_edge_m, radial_profile)` | Where rocks are. The density fades to nothing over `edge_m` inside the surface. See [Rings](#rings). |
+| Density | `Density(count_per_km3, clumping, dust_per_km)` | Rocks per km³ where densest; dust only seen as [haze](#haze). |
+| Clumping | `Clumping(scale_m, coverage, softness, octaves)` | Patchiness: rocks gather where a 3D noise is high. |
+| Sizes | `sizes_m`, a `Distribution` | The rocks' bounding radii. |
+| Spin | `SpinSpec(rate_rad_per_s, axis, size_exponent, tumble)` | How they turn. |
 | Shapes | `ShapeSpec(prototypes)` | How many distinct shapes. |
-| Material | `MaterialSpec(ice_fraction, patch_scale)` | Each rock's share of ice, laid out in patches of that size. See [Ice patches](#ice-patches). |
-| Keep-outs | `KeepOut(centre, radius, end=None)` | Balls or capsules no rock enters. |
+| Material | `MaterialSpec(ice_fraction, patch_scale_radii)` | Each rock's share of ice, laid out in patches of that size. See [Ice patches](#ice-patches). |
+| Keep-outs | `KeepOut(centre_m, radius_m, end_m=None)` | Balls or capsules no rock enters. |
 
 `FieldSpec.summary()` gives what a spec amounts to: the expected rock count,
 the mean spacing and the share of volume filled where densest, and the
@@ -54,7 +54,8 @@ icy rocks, 5,000 to 10,000 km from its axis and 4 km thick.
 
 A rock's `radius` is its bounding radius: no part of it reaches farther. Sizes,
 spin rates, cone angles and ice fractions are each a `Distribution`
-(`asteroids/distributions.py`): a family truncated to [lo, hi].
+(`asteroids/distributions.py`): a family truncated to [lo, hi] (in a file,
+`range: [lo, hi]`).
 
 | Family | Use |
 |---|---|
@@ -74,7 +75,7 @@ the same table, so they draw the same values.
 
 The idea of "asteroids where a noise is above a threshold" is kept, but it
 sets the density, not the rocks: a rock's chance to exist is multiplied by
-`smoothstep(t - softness, t + softness, fbm(x))`. `scale` is the noise's
+`smoothstep(t - softness, t + softness, fbm(x))`. `scale_m` is the noise's
 largest wavelength, the clusters' spacing. `coverage` is the share of space
 populated; the threshold `t` is derived from it through the measured
 distribution of the noise. `softness` is how gradually a cluster's edge
@@ -94,7 +95,7 @@ Each rock turns at a constant rate about a fixed axis.
 - **Axes** are `Isotropic()`, or `AroundAxis(axis, kappa)`: von
   Mises–Fisher around one direction, for a ring's rocks turning with its
   orbit. kappa 10 keeps most within about 25° of it, 100 within about 8°.
-- **Tumble** (`Tumble(fraction, cone_angle, ratio)`): a share of the rocks
+- **Tumble** (`Tumble(fraction, cone_angle_rad, ratio)`): a share of the rocks
   move as free symmetric tops. Their body z axis sweeps a cone about the
   fixed axis while they turn about it. `ratio` is I1/I3 - 1 for moments of
   inertia I1 = I2 and I3 about body z; it is positive for an elongated rock.
@@ -164,11 +165,11 @@ depends on its family (`ShapeSpec.family`: the first 40 % of the prototypes,
 
 On every family:
 
-- lumpy fbm noise (`lumps`, `lump_scale`) and faint ridged noise (`ridges`),
+- lumpy fbm noise (`lumps`, `lump_scale_radii`) and faint ridged noise (`ridges`),
   evaluated on the body's surface (not by direction: on an elongated rock's
   long sides, or a fragment's faces, noise by direction stretches into
   streaks);
-- craters with raised rims (`craters` per prototype, `crater_size` their
+- craters with raised rims (`craters` per prototype, `crater_size_rad` their
   angular radius, `crater_depth` over their diameter);
 - scaled so its farthest point is 1, measured on a fixed sampling with a 2 %
   margin, so the shape does not depend on the quality settings.
@@ -219,7 +220,7 @@ shared) and one normal-map texture array (six layers per prototype).
 draws a field around the camera; `update(camera_world, camera_render,
 cameras=)` every frame once the camera is placed. It hangs under render and
 is placed relative to the camera, as the terrain is. The field's own frame
-sits at `position` with `orientation` (world from field) in the world.
+sits at `position_m` with `orientation` (world from field) in the world.
 
 - **Prototypes** are built by the terrain's worker pool (its own channel)
   when the field is made: about 2.5 s for 32. `loading` is True until they
@@ -237,7 +238,7 @@ sits at `position` with `orientation` (world from field) in the world.
   over frames; `loading` stays True until every window is within 10 % of
   its range.
 - **Class limits.** No rock of a class is drawn past its window's radius
-  (while it grows) or the field's `far`: they fade out over the last fifth
+  (while it grows) or the field's `far_m`: they fade out over the last fifth
   of it, and the haze takes them in over the same band, class by class. A
   window lagging behind a fast camera is a soft edge into the haze, not a
   front.
@@ -324,7 +325,7 @@ visible pass in numpy (see the [backlog](asteroids_backlog.md)).
 
 A rock's ice is not spread over it: it lies in patches
 (`shape.IcePatches`). Each prototype has a smooth noise of the direction (3
-octaves, its largest wavelength `MaterialSpec.patch_scale` radii, 1.5 by
+octaves, its largest wavelength `MaterialSpec.patch_scale_radii`, 1.5 by
 default), ranked over its surface: the rank is the share of the surface
 lower, 0 to 1, measured on 8,192 directions of equal area. A rock of ice
 fraction f is ice where the rank is above 1 - f, so on the share f of its
@@ -446,9 +447,9 @@ first terrain made). Without terrain rocks (`--terrain-rocks 0`), median
 
 ## Rings
 
-`Annulus(inner, outer, thickness, edge, radial_edge, radial_profile)` is a
-ring around the field's z axis: its density fades over `edge` inside its
-faces and over `radial_edge` inside its rims, times `radial_profile`, values
+`Annulus(radius_m, thickness_m, edge_m, radial_edge_m, radial_profile)` is a
+ring around the field's z axis (`radius_m`: [inner, outer]): its density fades over `edge_m` inside its
+faces and over `radial_edge_m` inside its rims, times `radial_profile`, values
 evenly spaced from the inner rim to the outer (ringlets, gaps), linearly
 interpolated. The native scatter has it too (interface 11). A field's
 `orientation` tilts it.
@@ -490,7 +491,7 @@ approaching, rocks appear out of it while it thins by as much.
   (a quarter of its prototype's surface, about 0.59). Tested against the
   scatter's own rocks: the haze under any cut plus the rocks over it add up
   to the same cross-section within 1 %.
-- **Dust.** `Density(dust=)`, an optical depth per km at full profile, of
+- **Dust.** `Density(dust_per_km=)`, an optical depth per km at full profile, of
   particles under the smallest rock: never drawn nor solid, only haze. A
   thin ring bright from afar needs an optical depth of a few tenths across
   it; rocks alone would make it a wall up close. The `ring` preset has 0.03
@@ -554,7 +555,7 @@ approaching, rocks appear out of it while it thins by as much.
 
 ## In a world
 
-`World(fields=[FieldLook(name, spec, position=, orientation=, ...)])`
+`World(fields=[FieldLook(name, spec, position_m=, orientation=, ...)])`
 builds fields beside the bodies: on the world's worker pool, with its
 `asteroids` settings, its sun and clock (the rocks turn with the game's
 time), and the bodies' textures. They are part of `World.loading`,

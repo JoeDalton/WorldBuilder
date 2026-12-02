@@ -140,16 +140,16 @@ class AsteroidField:
         keep_outs: Sequence[KeepOut] = (),
         executor: ChunkExecutor | None = None,
         backend: str = "process",
-        position: ArrayLike = (0.0, 0.0, 0.0),
+        position_m: ArrayLike = (0.0, 0.0, 0.0),
         orientation: ArrayLike = (1.0, 0.0, 0.0, 0.0),
         sun_direction: ArrayLike = (0.4, 0.5, 0.6),
-        sun_color: ArrayLike = (2.4, 2.25, 2.0),
+        sun_colour: ArrayLike = (2.4, 2.25, 2.0),
         ambient: ArrayLike = (0.03, 0.03, 0.035),
         exposure: float = 0.9,
         tonemap: bool = True,
         materials: MaterialSet | None = None,
         parent: NodePath | None = None,
-        far: float | None = None,
+        far_m: float | None = None,
         name: str = "asteroids",
         haze: bool = True,
     ):
@@ -162,10 +162,10 @@ class AsteroidField:
         :param executor: a generation pool shared with others (this field
             takes its own channel); None = its own
         :param backend: its own pool's backend (see :class:`ChunkExecutor`)
-        :param position: the field's centre in the world, float64 metres
+        :param position_m: the field's centre in the world, float64 metres
         :param orientation: world from field, unit quaternion (w, x, y, z)
         :param sun_direction: toward the sun, world frame
-        :param sun_color: direct light, linear
+        :param sun_colour: direct light, linear
         :param ambient: sky light, linear
         :param exposure: pre-tonemap exposure
         :param tonemap: the world's ACES tonemap (True), or a plain display
@@ -174,7 +174,7 @@ class AsteroidField:
             None = loaded at ``settings.texture_size``
         :param parent: what to hang under (default render; not a node offset
             by large distances)
-        :param far: no rock farther is drawn: they fade out over its last
+        :param far_m: no rock farther is drawn: they fade out over its last
             fifth, into the haze (a game's far plane). None = as far as each
             is drawn by its size
         :param name: the root's name, and the executor channel's
@@ -188,8 +188,8 @@ class AsteroidField:
         if len(self.scatter.classes) > MAX_CLASSES:
             raise ValueError(f"more than {MAX_CLASSES} size classes")
         self.population = Population(self.scatter)
-        self.far = math.inf if far is None else float(far)
-        self.position = np.asarray(position, dtype=np.float64)
+        self.far = math.inf if far_m is None else float(far_m)
+        self.position = np.asarray(position_m, dtype=np.float64)
         self.orientation = np.asarray(orientation, dtype=np.float64)
         self._rotation_matrix = _rotation(self.orientation)
         self._owns_executor = executor is None
@@ -234,7 +234,7 @@ class AsteroidField:
         self._released = np.zeros(len(self.scatter.classes), dtype=bool)
         self._turning = np.zeros(len(self.scatter.classes), dtype=np.int64)
         self._set_inputs(
-            sun_direction, sun_color, ambient, exposure, tonemap, materials
+            sun_direction, sun_colour, ambient, exposure, tonemap, materials
         )
         self._make_table(self.population.capacity)
         self._make_index(1024)
@@ -283,18 +283,37 @@ class AsteroidField:
             self._clear_draws()
             self._request_prototypes()
 
+    def set_exposure(self, exposure: float) -> None:
+        """Its rocks', haze's and big rocks' pre-tonemap exposure
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
+        self.exposure = float(exposure)
+        self.root.set_shader_input("uExposure", self.exposure)
+        if getattr(self, "terrain_rocks", None) is not None:
+            self.terrain_rocks.set_exposure(self.exposure)
+
     def set_sun(
-        self, direction: ArrayLike, color: ArrayLike, ambient: ArrayLike
+        self,
+        direction: ArrayLike,
+        colour: ArrayLike,
+        ambient: ArrayLike,
+        gain: float = 1.0,
     ) -> None:
-        """:param direction: toward the sun, world frame (normalised here)
-        :param color: direct light, linear
-        :param ambient: sky light, linear"""
+        """:param direction: toward the sun from the field's centre, world
+            frame (normalised here): the haze's and the big rocks' (the
+            rocks take theirs per pixel, sun.glsl)
+        :param colour: direct light at the sun's reference distance, linear
+        :param ambient: sky light, linear
+        :param gain: the sun's brightness at the field's centre against the
+            reference distance (:meth:`StarGeometry.gain_at`): the haze's
+            and the big rocks' (the rocks take theirs per pixel)"""
         d = np.asarray(direction, dtype=np.float64)
         d = d / np.linalg.norm(d)
         self._frame["uSunDir"][0] = LVecBase3f(*d)
-        self._frame["uSunColor"][0] = LVecBase3f(*color)
+        self._frame["uSunColour"][0] = LVecBase3f(*colour)
         self._frame["uAmbient"][0] = LVecBase3f(*ambient)
-        self.sun = (tuple(d), tuple(color), tuple(ambient))
+        self._frame["uFieldSunGain"][0] = float(gain)
+        lit = tuple(float(c) * float(gain) for c in colour)
+        self.sun = (tuple(d), lit, tuple(ambient))
         if getattr(self, "terrain_rocks", None) is not None:
             self.terrain_rocks.set_sun(*self.sun)
 
@@ -337,7 +356,7 @@ class AsteroidField:
         """
         app_cam = getattr(self.app, "cam", None)
         pixels_per_radian = self._pixels_per_radian([app_cam] if app_cam else [])
-        largest = float(self.spec.sizes.hi)
+        largest = float(self.spec.sizes_m.hi)
         drawn = 2.0 * largest * pixels_per_radian / self._settings.min_pixels
         camera = self.to_field(camera_world)
         lo, hi = self.spec.shape.bounds()
@@ -539,7 +558,7 @@ class AsteroidField:
             self.spec.seed,
             _LODS[s.max_lod],
             s.normal_size,
-            self.spec.material.patch_scale,
+            self.spec.material.patch_scale_radii,
         )
         self._prototypes = {}
         self._errors = None
@@ -729,7 +748,7 @@ class AsteroidField:
     # ── inputs ────────────────────────────────────────────────────────────
 
     def _set_inputs(
-        self, sun_direction, sun_color, ambient, exposure, tonemap, materials
+        self, sun_direction, sun_colour, ambient, exposure, tonemap, materials
     ):
         root = self.root
         s = self._settings
@@ -782,17 +801,17 @@ class AsteroidField:
             ("uCamCell", MAX_CLASSES),
             ("uCamLocal", MAX_CLASSES),
             ("uSunDir", 1),
-            ("uSunColor", 1),
+            ("uSunColour", 1),
             ("uAmbient", 1),
         ):
             array = PTA_LVecBase3f.empty_array(size)
             self._frame[name] = array
             root.set_shader_input(name, array)
-        for name in ("uTime", "uPixelsPerRadian", "uMinPixels"):
+        for name in ("uTime", "uPixelsPerRadian", "uMinPixels", "uFieldSunGain"):
             array = PTA_float.empty_array(1)
             self._frame[name] = array
             root.set_shader_input(name, array)
-        self.set_sun(sun_direction, sun_color, ambient)
+        self.set_sun(sun_direction, sun_colour, ambient)
         self._set_rotation()
 
     def _set_rotation(self) -> None:

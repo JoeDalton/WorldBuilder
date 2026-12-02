@@ -75,18 +75,18 @@ void layeredMaterial(float w[6], vec2 uv, float height, vec3 N, vec3 Tu, vec3 Tv
     // lets every layer within it contribute, in proportion to its weight:
     // a smooth crossfade with only a hint of the height structure.
     float sum = 0.0;
-    vec3 color = vec3(0.0);
+    vec3 colour = vec3(0.0);
     vec4 nra = vec4(0.0);
     for (int i = 0; i < 6; ++i) {
         if (w[i] < 0.02) continue;
         float b = max(layerAlbedoH[i].a + w[i] - (best - uBlendDepth), 0.0) * w[i];
-        color += b * layerAlbedoH[i].rgb;
+        colour += b * layerAlbedoH[i].rgb;
         nra += b * layerNRA[i];
         sum += b;
     }
-    color /= max(sum, 1e-5);
+    colour /= max(sum, 1e-5);
     nra /= max(sum, 1e-5);
-    albedo = mix(color, meanAlbedo, far);
+    albedo = mix(colour, meanAlbedo, far);
     roughness = nra.b;
     ao = mix(nra.a, 1.0, far);
 

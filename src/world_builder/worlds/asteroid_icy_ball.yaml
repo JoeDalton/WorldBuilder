@@ -1,94 +1,81 @@
 # A ball of ice and rock 20 km across, spinning around one axis (z), tumbling.
-spec:
-  shape:
-    type: sphere
-    radius: 10000.0
-    edge: 2000.0
-  density:
-    count_per_km3: 1.0
-    clumping: null
-    dust: 0.0
-  sizes:
-    kind: lognormal
-    median: 150.0
-    sigma: 0.6
-    lo: 50.0
-    hi: 1000.0
-  spin:
-    rate:
-      kind: lognormal
-      median: 0.05
-      sigma: 0.5
-      lo: 0.005
-      hi: 0.3
-    axis:
-      type: around_axis
-      axis: [0.0, 0.0, 1.0]
-      kappa: 20.0
-    size_exponent: 1.5
-    tumble:
-      fraction: 0.3
-      cone_angle:
-        kind: uniform
-        lo: 0.2
-        hi: 0.8
-      ratio:
-        kind: uniform
-        lo: 0.3
-        hi: 1.5
-  shapes:
-    prototypes: 32
-    elongation:
-      kind: uniform
-      lo: 0.5
-      hi: 0.9
-    lumps: 0.16
-    lump_scale: 1.2
-    ridges: 0.02
-    craters: 10.0
-    crater_size:
-      kind: power_law
-      q: 2.5
-      lo: 0.06
-      hi: 0.5
-    crater_depth: 0.2
-    round_prototypes: 0.4
-    crooked_shares: [0.4, 0.35, 0.25]
-    round_share: [0.15, 0.85]
-    bulges: 0.18
-    crooked_elongation:
-      kind: uniform
-      lo: 0.35
-      hi: 0.6
-    lobe_ratio:
-      kind: uniform
-      lo: 0.45
-      hi: 0.8
-    lobe_overlap:
-      kind: uniform
-      lo: 0.2
-      hi: 0.35
-    bend:
-      kind: uniform
-      lo: 0.3
-      hi: 0.7
-    warp: 0.25
-    facets:
-      kind: uniform
-      lo: 4.0
-      hi: 7.99
-    facet_depth:
-      kind: uniform
-      lo: 0.45
-      hi: 0.75
-  material:
-    ice_fraction:
-      kind: u_shaped
-      a: 0.4
-      lo: 0.0
-      hi: 1.0
-      log: false
-    patch_scale: 1.5
-  keep_outs: []
-  seed: 0
-  cell_factor: 8.0
+spec:                             # the field
+  shape:                          # where the field is (its density profile)
+    type: sphere                  # its kind: annulus, box, sphere
+    radius_m: 10000.0             # its radius
+    edge_m: 2000.0                # depth over which the density fades inside the surface
+  density:                        # how many rocks, and how patchy
+    count_per_km3: 1.0            # rocks per cubic kilometre where the field is densest (at full profile and full clumping)
+    clumping: null                # patchiness; null = uniform
+    dust_per_km: 0.0              # optical depth per kilometre, at full profile
+  sizes_m:                        # the rocks' bounding radii
+    kind: lognormal               # its law: uniform, lognormal, power_law, u_shaped or table
+    median: 150.0                 # lognormal: the median value
+    sigma: 0.6                    # lognormal: the standard deviation of ln x
+    range: [50.0, 1000.0]         # [least, most] value
+  spin:                           # how they turn
+    rate_rad_per_s:               # the turn rate of the smallest rocks (radius = the sizes' lo)
+      kind: lognormal             # its law: uniform, lognormal, power_law, u_shaped or table
+      median: 0.05                # lognormal: the median value
+      sigma: 0.5                  # lognormal: the standard deviation of ln x
+      range: [0.005, 0.3]         # [least, most] value
+    axis:                         # the axes' directions
+      type: around_axis           # its kind: around_axis, isotropic
+      axis: [0.0, 0.0, 1.0]       # the direction, field frame
+      kappa: 20.0                 # concentration: 0 isotropic, 10 within ~25 degrees, 100 within ~8
+    size_exponent: 1.5            # rate ~ (radius / smallest)^-size_exponent: big rocks turn slower
+    tumble:                       # some rocks tumble instead; null = none
+      fraction: 0.3               # the share of rocks that tumble
+      cone_angle_rad:             # the cone's half-angle
+        kind: uniform             # its law: uniform, lognormal, power_law, u_shaped or table
+        range: [0.2, 0.8]         # [least, most] value
+      ratio:                      # the body's own turn rate over the cone's, divided by cos(cone angle)
+        kind: uniform             # its law: uniform, lognormal, power_law, u_shaped or table
+        range: [0.3, 1.5]         # [least, most] value
+  shapes:                         # what they look like
+    prototypes: 32                # distinct shapes
+    elongation:                   # each round or fragment prototype's shortest axis over its longest (body z)
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.5, 0.9]           # [least, most] value
+    lumps: 0.16                   # the lumpy noise's amplitude, a share of the radius
+    lump_scale_radii: 1.2         # its largest wavelength
+    ridges: 0.02                  # ridged noise's amplitude: crests and grooves
+    craters: 10.0                 # craters per prototype, on average
+    crater_size_rad:              # their angular radius
+      kind: power_law             # its law: uniform, lognormal, power_law, u_shaped or table
+      q: 2.5                      # power_law: density as x^-q (larger: more small ones)
+      range: [0.06, 0.5]          # [least, most] value
+    crater_depth: 0.2             # a crater's depth over its diameter (0.2 for a fresh bowl)
+    round_prototypes: 0.4         # the share of the prototypes that are round
+    crooked_shares: [0.4, 0.35, 0.25]  # how the others split: binary, bent, fragment
+    round_share: [0.15, 0.85]     # the chance a rock is round, at the smallest size and at the largest
+    bulges: 0.18                  # a round prototype's big bulges and dents, a share of its radius
+    crooked_elongation:           # a bent prototype's shortest axis over its longest
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.35, 0.6]          # [least, most] value
+    lobe_ratio:                   # a binary's small lobe over its big one
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.45, 0.8]          # [least, most] value
+    lobe_overlap:                 # how far the lobes overlap at the waist, a share of the small lobe's length
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.2, 0.35]          # [least, most] value
+    bend:                         # how far a bent prototype's ends curve aside
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.3, 0.7]           # [least, most] value
+    warp: 0.25                    # its directions' large-scale twist
+    facets:                       # a fragment's clipping planes (rounded down)
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [4.0, 7.99]          # [least, most] value
+    facet_depth:                  # how deep each cuts: its distance from the centre over the ellipsoid's radius there
+      kind: uniform               # its law: uniform, lognormal, power_law, u_shaped or table
+      range: [0.45, 0.75]         # [least, most] value
+  material:                       # what they are made of
+    ice_fraction:                 # each rock's share of ice (0 bare rock, 1 all ice)
+      kind: u_shaped              # its law: uniform, lognormal, power_law, u_shaped or table
+      a: 0.4                      # u_shaped: beta(a, a) (under 1: U-shaped, extremes favoured; 1: flat)
+      range: [0.0, 1.0]           # [least, most] value
+      log: false                  # u_shaped: across log x (sizes spanning decades), else across x
+    patch_scale_radii: 1.5        # the patches' size: their noise's largest wavelength, in rock radii
+  keep_outs: []                   # room no rock enters
+  seed: 0                         # each seed is a different field
+  cell_factor: 8.0                # the scatter's cell edge over the smallest radius of each size class (at least 4)

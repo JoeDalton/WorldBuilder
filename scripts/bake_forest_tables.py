@@ -98,12 +98,12 @@ uniform int uMode;     // 0 the hit's position, 1 its albedo
 uniform float uLodBias;  // the sun's maps sample the leaves' mips as the views do
 in vec3 vWorld;
 in vec2 vUv;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     vec4 base = uClass > 0.5 ? texture(p3d_Texture0, vUv, uLodBias)
                              : vec4(0.3, 0.3, 0.3, 1.0);
     if (base.a < 0.5) discard;
-    fragColor = uMode == 0 ? vec4(vWorld, uClass) : vec4(base.rgb, uClass);
+    fragColour = uMode == 0 ? vec4(vWorld, uClass) : vec4(base.rgb, uClass);
 }
 """
 

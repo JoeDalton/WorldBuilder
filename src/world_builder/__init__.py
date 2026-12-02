@@ -35,7 +35,7 @@ __version__ = _version.__version__
 #: Shallow water's colour (linear), and the depth over which the deep water's
 #: colour takes over from it (Beer-Lambert e-folding, metres). Shared by the
 #: sea's near and far looks, so its colour holds as they fade. The deep
-#: colour is the sea's ``water_color``.
+#: colour is the sea's ``water_colour``.
 SHALLOW_WATER_COLOR = (0.03, 0.16, 0.15)
 SHALLOW_WATER_DEPTH_M = 8.0
 

@@ -11,7 +11,7 @@ uniform sampler2D sceneTex;
 uniform vec2 texScale;   // usable fraction of the (possibly padded) texture
 uniform vec2 rcpFrame;   // one render-pixel in texture-UV space
 in vec2 texcoord;        // 0..1 across the quad
-out vec4 p3d_FragColor;
+out vec4 p3d_FragColour;
 
 const float FXAA_SPAN_MAX = 8.0;
 const float FXAA_REDUCE_MUL = 1.0 / 8.0;
@@ -54,7 +54,7 @@ void main() {
 
     float lumaB = dot(rgbB, LUMA);
     if (lumaB < lumaMin || lumaB > lumaMax)
-        p3d_FragColor = vec4(rgbA, 1.0);
+        p3d_FragColour = vec4(rgbA, 1.0);
     else
-        p3d_FragColor = vec4(rgbB, 1.0);
+        p3d_FragColour = vec4(rgbB, 1.0);
 }

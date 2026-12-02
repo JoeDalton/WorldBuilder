@@ -40,7 +40,7 @@ def test_uniforms_follow_the_camera_in_float64():
     cam = atmospheres._arrays["uAtmoCam"][index]
     assert cam[0] == pytest.approx(R + 1500.0)
     # |cam|^2 - top^2, computed before rounding to float32.
-    top = R + params.height
+    top = R + params.height_m
     assert cam[3] == pytest.approx((R + 1500.0) ** 2 - top**2, rel=1e-6)
     mie = atmospheres._arrays["uAtmoMie"][index]
     assert mie[3] == pytest.approx((R + 1500.0) ** 2 - R**2, rel=1e-6)
@@ -62,10 +62,10 @@ def test_sunlight_through_the_air():
     overhead = atmospheres.transmittance_to_sun(0, ground, (0.0, 0.0, 1.0))
     expected = np.exp(
         -(
-            np.asarray(params.rayleigh) * params.rayleigh_height
-            + params.mie_extinction * params.mie_height
+            np.asarray(params.rayleigh_per_m) * params.rayleigh_height_m
+            + params.mie_extinction_per_m * params.mie_height_m
             # the ozone's tent straight up: its area, the half-width
-            + np.asarray(params.ozone) * params.ozone_width
+            + np.asarray(params.ozone_per_m) * params.ozone_width_m
         )
     )
     np.testing.assert_allclose(overhead, expected, rtol=0.02)
@@ -85,8 +85,8 @@ def test_sunset_radius_reddens_only_a_low_sun():
     """A larger sunset radius lengthens the grazing path (redder near the
     terminator) and leaves the sun overhead as it was."""
     physical, earthlike = Atmospheres(), Atmospheres()
-    physical.add(R, AtmosphereParams(sunset_radius=None))
-    earthlike.add(R, AtmosphereParams(sunset_radius=6371e3))
+    physical.add(R, AtmosphereParams(sunset_radius_m=None))
+    earthlike.add(R, AtmosphereParams(sunset_radius_m=6371e3))
     ground = np.array([0.0, 0.0, R + 1.0])
     overhead = (0.0, 0.0, 1.0)
     np.testing.assert_allclose(

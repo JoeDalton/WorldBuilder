@@ -34,10 +34,10 @@ _FRAG = """
 #version 330
 #pragma include "cloud_cover.glsl"
 in vec3 vView;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float cover = cloudCoverBefore(gl_FragCoord.xy, length(vView));
-    fragColor = vec4(1.0, 0.0, 0.0, 1.0 - cover);
+    fragColour = vec4(1.0, 0.0, 0.0, 1.0 - cover);
 }
 """
 

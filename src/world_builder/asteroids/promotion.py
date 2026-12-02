@@ -129,10 +129,14 @@ class TerrainRocks:
             terrain.disable_collision()
 
     def set_sun(
-        self, direction: ArrayLike, color: ArrayLike, ambient: ArrayLike
+        self, direction: ArrayLike, colour: ArrayLike, ambient: ArrayLike
     ) -> None:
         for terrain in self._pool:
-            terrain.set_sun(direction, color, ambient)
+            terrain.set_sun(direction, colour, ambient)
+
+    def set_exposure(self, exposure: float) -> None:
+        for terrain in self._pool:
+            terrain.set_exposure(exposure)
 
     def update(
         self,
@@ -231,9 +235,9 @@ class TerrainRocks:
             shape=spec.shapes,
             seed=spec.seed,
             index=int(rock["proto"]),
-            radius=float(rock["radius"]),
+            radius_m=float(rock["radius"]),
             ice=float(rock["ice"]),
-            patch_scale=spec.material.patch_scale,
+            patch_scale=spec.material.patch_scale_radii,
             detail_seed=int(rock["id"]) & 0x7FFFFFFF,
             lowest=float(self._field.lowest[int(rock["proto"])]),
         )
@@ -256,7 +260,7 @@ class TerrainRocks:
                 tonemap=field.tonemap,
                 exposure=field.exposure,
                 sun_direction=field.sun[0],
-                sun_color=field.sun[1],
+                sun_colour=field.sun[1],
                 ambient=field.sun[2],
                 settings=ROCK_TERRAIN_SETTINGS,
             )

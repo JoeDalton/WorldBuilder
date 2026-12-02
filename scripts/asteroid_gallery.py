@@ -61,7 +61,7 @@ uniform vec3 uAlbedo;
 in vec3 vNormal;
 in vec3 vFaceUv;
 in vec3 vDir;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     vec3 n = normalize(vNormal);
     if (uMapped == 1) {
@@ -73,7 +73,7 @@ void main() {
     vec3 L = normalize(vec3(-0.6, -0.5, 0.7));
     float lambert = max(dot(n, L), 0.0);
     vec3 c = uAlbedo * (0.08 + 1.1 * lambert);
-    fragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
+    fragColour = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }
 """
 

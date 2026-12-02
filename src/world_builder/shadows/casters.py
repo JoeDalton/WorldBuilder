@@ -33,6 +33,7 @@ bounding square spans both).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -79,6 +80,22 @@ MARGIN = 1.0
 #: A caster whose shadow would be narrower than this, in pixels, wherever it
 #: falls, is not drawn.
 MIN_SHADOW_PIXELS = 2.0
+#: The sun's penumbra (casterShadow's PCSS) is at most this share of the map
+#: on each side (its samples spread over it; the filter's average fades a
+#: shadow whose penumbra outgrows its caster); wider, the shadow is lightened
+#: as the true one would be.
+MAX_PENUMBRA_SHARE = 0.25
+
+
+def raw_sampler() -> SamplerState:
+    """The map read as depths (the blocker search), not compared."""
+    sampler = SamplerState()
+    sampler.set_minfilter(SamplerState.FT_nearest)
+    sampler.set_magfilter(SamplerState.FT_nearest)
+    sampler.set_wrap_u(SamplerState.WM_clamp)
+    sampler.set_wrap_v(SamplerState.WM_clamp)
+    return sampler
+
 
 _DEPTH_VERTEX = """#version 330
 uniform mat4 p3d_ModelViewProjectionMatrix;
@@ -120,6 +137,9 @@ class CasterMap:
         self._matrix[0] = LMatrix4f.ident_mat()
         self._on = PTA_int.empty_array(1)
         self._bias = PTA_LVecBase4f.empty_array(1)
+        self._soft = PTA_LVecBase4f.empty_array(1)
+        #: The penumbra's samples a side (ShadowSettings.caster_soft_samples)
+        self.soft_samples = 0
         self.texture = Texture("caster_map")
         self.texture.setup_2d_texture(
             1, 1, Texture.T_float, Texture.F_depth_component32
@@ -160,7 +180,9 @@ class CasterMap:
             uCasterOn=self._on,
             uCasterMatrix=self._matrix,
             uCasterBias=self._bias,
+            uCasterSoft=self._soft,
         )
+        node.set_shader_input("uCasterDepth", self.texture, raw_sampler())
         self._nodes.append(node)
 
     def set_size(self, size: int) -> None:
@@ -207,6 +229,7 @@ class CasterMap:
         self._nodes = [node for node in self._nodes if not node.is_empty()]
         for node in self._nodes:
             node.set_shader_input("uCasterMap", self.texture)
+            node.set_shader_input("uCasterDepth", self.texture, raw_sampler())
 
     def _remove_buffer(self) -> None:
         if self.buffer is not None:
@@ -220,6 +243,7 @@ class CasterMap:
         sun_direction: ArrayLike,
         camera_render: ArrayLike,
         pixel_angle: float | None = None,
+        sun_angular_radius: float = 0.0,
     ) -> None:
         """Per frame, before the frame is drawn: fit the map to the casters
         in sight and draw it this frame, or turn it off (none, no map).
@@ -231,6 +255,8 @@ class CasterMap:
         :param pixel_angle: the angle a pixel of the view spans, radians: a
             caster whose shadow is under :data:`MIN_SHADOW_PIXELS` wherever
             it falls is left out; None = none is
+        :param sun_angular_radius: the sun's angular radius, radians: the
+            shadows' penumbra (:attr:`soft_samples` a side; 0: none)
         """
         sun = np.asarray(sun_direction, dtype=np.float64)
         sun = sun / np.linalg.norm(sun)
@@ -297,6 +323,13 @@ class CasterMap:
             NORMAL_OFFSET_TEXELS * texel,
             DEPTH_BIAS_TEXELS * texel / span,
             1.0 / self.size,
+            0.0,
+        )
+        # The penumbra: its uv a unit of map depth behind a blocker
+        self._soft[0] = LVecBase4f(
+            span * math.tan(min(sun_angular_radius, 1.5)) / side,
+            MAX_PENUMBRA_SHARE,
+            float(self.soft_samples),
             0.0,
         )
         self.buffer.set_active(True)

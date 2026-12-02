@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
+from magma_looks import SOLAR_SURFACE
 from panda3d.core import BitMask32, Camera, LPoint3f, NodePath, Shader, ShaderAttrib
 
 from world_builder.asteroids.distributions import Distribution
@@ -35,20 +36,26 @@ from world_builder.ocean import Sea
 from world_builder.settings import WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, SUN_ANGULAR_RADIUS, Shadows
 from world_builder.sky import Sky
+from world_builder.sky.corona import CoronaLook
+from world_builder.sky.prominences import ProminenceLook
+from world_builder.sky.sun import ChromosphereLook
+from world_builder.sun import StarGeometry
 from world_builder.terrain.chart import TangentFrame
-from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS
+from world_builder.terrain.planet import LOW_TEMPERATURE, PLANET_HEIGHT_BOUNDS, Planet
 from world_builder.terrain.quadtree import UNKNOWN_BOUNDS
 from world_builder.world import (
+    ABSOLUTE_ZERO_C,
     COLLISION_RANGE_FIELDS_M,
     LIGHT_STAGES,
     MIN_GRAVITY_NORM,
+    AutoExposureLook,
     Body,
     BodyLook,
     CloudLook,
     FieldLook,
     OceanLook,
     SkyLook,
-    SunLook,
+    StarLook,
     World,
 )
 from world_builder.world_file import load_planet
@@ -57,9 +64,9 @@ R = 600e3
 EARTHLIKE = load_planet("earthlike")
 #: A small icy ring around the world's origin.
 RING = FieldSpec(
-    shape=Annulus(2.0e6, 3.0e6, 2000.0, edge=300.0),
+    shape=Annulus((2.0e6, 3.0e6), 2000.0, edge_m=300.0),
     density=Density(5.0),
-    sizes=Distribution.power_law(3.0, 50.0, 2000.0),
+    sizes_m=Distribution.power_law(3.0, 50.0, 2000.0),
     shapes=ShapeSpec(prototypes=2),
 )
 MOON = replace(load_planet("moon"), seed=7)
@@ -110,15 +117,15 @@ def test_looks_are_their_parts_arguments(look, part, own):
     "bodies,message",
     [
         (
-            [BodyLook("a", EARTHLIKE, mass=1.0), BodyLook("a", MOON, mass=1.0)],
+            [BodyLook("a", EARTHLIKE, mass_kg=1.0), BodyLook("a", MOON, mass_kg=1.0)],
             "must differ",
         ),
         (
-            [BodyLook("a", EARTHLIKE, clouds=CloudLook(), mass=1.0)],
+            [BodyLook("a", EARTHLIKE, clouds=CloudLook(), mass_kg=1.0)],
             "need an atmosphere",
         ),
         (
-            [BodyLook("a", load_planet("desert"), ocean=OceanLook(), mass=1.0)],
+            [BodyLook("a", load_planet("desert"), ocean=OceanLook(), mass_kg=1.0)],
             "has_ocean",
         ),
         (
@@ -128,8 +135,8 @@ def test_looks_are_their_parts_arguments(look, part, own):
                     "a",
                     EARTHLIKE,
                     atmosphere=AtmosphereParams(),
-                    clouds=CloudLook(altitude=10800.0, cirrus=True),
-                    mass=1.0,
+                    clouds=CloudLook(altitude_m=10800.0, cirrus=True),
+                    mass_kg=1.0,
                 )
             ],
             "above the clouds",
@@ -139,9 +146,9 @@ def test_looks_are_their_parts_arguments(look, part, own):
                 BodyLook(
                     "a",
                     EARTHLIKE,
-                    atmosphere=AtmosphereParams(height=8500.0),
+                    atmosphere=AtmosphereParams(height_m=8500.0),
                     clouds=CloudLook(cirrus=True),
-                    mass=1.0,
+                    mass_kg=1.0,
                 )
             ],
             "inside the air",
@@ -173,8 +180,8 @@ def test_fields_follow_the_camera_the_sun_and_the_loading():
     belt.loading = False
     assert not world.loading
     world.set_sun((0.0, 1.0, 0.0))
-    _, color, ambient = ring.set_sun.call_args[0]
-    np.testing.assert_allclose(color, [2.0, 2.0, 2.0])
+    _, colour, ambient = ring.set_sun.call_args[0]
+    np.testing.assert_allclose(colour, [2.0, 2.0, 2.0])
     np.testing.assert_allclose(ambient, [0.1, 0.2, 0.3])  # the space's
     np.testing.assert_allclose(belt.set_sun.call_args[0][2], [0.5, 0.5, 0.5])
     assert world.field("belt") is belt
@@ -186,10 +193,59 @@ def test_fields_follow_the_camera_the_sun_and_the_loading():
 
 
 def _body(name="planet", spec=EARTHLIKE, position=(0.0, 0.0, 0.0), mass=1.0, **look):
-    terrain = MagicMock(position=np.array(position, float), radius=spec.radius)
+    terrain = MagicMock(position=np.array(position, float), radius=spec.radius_m)
     terrain.loading = False
     terrain.planet.height_bounds = PLANET_HEIGHT_BOUNDS
-    return Body(look=BodyLook(name, spec, position, mass=mass, **look), terrain=terrain)
+    return Body(
+        look=BodyLook(name, spec, position, mass_kg=mass, **look), terrain=terrain
+    )
+
+
+#: The stand-ins' sun: so far along +z that its direction and gain are the
+#: same anywhere near the origin, as large as the shipped worlds' old sun
+FAR_SUN_M = 1e20
+
+
+def _far_sun(toward=(0.0, 0.0, 1.0), colour=(2.0, 2.0, 2.0)) -> StarGeometry:
+    radius = FAR_SUN_M * math.sin(SUN_ANGULAR_RADIUS)
+    star = StarLook(
+        colour=colour,
+        reference_distance_m=FAR_SUN_M,
+        surface=None,
+        corona=None,
+        prominences=None,
+        chromosphere=None,
+    )
+    return StarGeometry(np.multiply(toward, FAR_SUN_M), radius, star)
+
+
+#: The worlds' stars' distance
+SUN_DISTANCE_M = 1.5e11
+
+
+def _sun(
+    direction=(0.3, -0.8, 0.5), distance=SUN_DISTANCE_M, radius=None, **star
+) -> BodyLook:
+    """A star *distance* from the origin toward *direction*, its colour held
+    there, as wide as the shipped worlds' old sun by default."""
+    unit = np.asarray(direction, dtype=np.float64)
+    unit /= np.linalg.norm(unit)
+    if radius is None:
+        radius = distance * math.sin(SUN_ANGULAR_RADIUS)
+    star.setdefault("reference_distance_m", distance)
+    star.setdefault("surface", SOLAR_SURFACE)
+    star.setdefault("corona", CoronaLook())
+    star.setdefault("prominences", ProminenceLook())
+    star.setdefault("chromosphere", ChromosphereLook())
+    return BodyLook(
+        "sun",
+        None,
+        tuple(unit * distance),
+        ambient=(0.0, 0.0, 0.0),
+        mass_kg=2e30,
+        radius_m=radius,
+        star=StarLook(**star),
+    )
 
 
 def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
@@ -201,7 +257,7 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world.bodies = list(bodies)
     world.shadows = Shadows()
     for body in bodies:
-        world.shadows.add(body.radius, body.position)
+        body.shadow = world.shadows.add(body.radius, body.position)
     world.shadows.set_sun([0.0, 0.0, 1.0])  # as world._sun below
     world.tracked = TrackedLights(NodePath("render"))
     world.light_scale = 1.0
@@ -212,7 +268,13 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world.sky = MagicMock() if sky else None
     world.sun_light = world.ambient_light = None
     world._sun = np.array([0.0, 0.0, 1.0])
-    world._sun_color = np.array([2.0, 2.0, 2.0])
+    world.star_geometry = _far_sun()  # toward +z, gain 1 near the origin
+    world._sky_sun = None
+    world.auto_exposure = None  # no auto-exposure
+    world.star_disc = None
+    world.star = world.home = None
+    world._smooth_collisions = []
+    world._sun_colour = np.array([2.0, 2.0, 2.0])
     world._space_ambient = np.array([0.1, 0.2, 0.3])
     world.fields = []
     world._field_looks = []
@@ -314,7 +376,7 @@ def test_the_far_distance_covers_every_body():
         [
             (R, R + 800.0, UNKNOWN_BOUNDS[1], 0.0),
             (
-                MOON.radius,
+                MOON.radius_m,
                 float(np.linalg.norm(origin - [0.0, 1e7, 0.0])),
                 UNKNOWN_BOUNDS[1],
                 UNKNOWN_BOUNDS[0],
@@ -329,7 +391,7 @@ def test_nearest_body_is_by_sea_level():
     moon = _body("moon", MOON, position=(0.0, 1e7, 0.0))
     world = _world(planet, moon)
     assert world.nearest([0.0, 0.0, R + 1e5]) is planet
-    assert world.nearest([0.0, 1e7 - MOON.radius - 10.0, 0.0]) is moon
+    assert world.nearest([0.0, 1e7 - MOON.radius_m - 10.0, 0.0]) is moon
 
 
 def test_gravity_field_pulls_toward_the_bodies():
@@ -338,7 +400,7 @@ def test_gravity_field_pulls_toward_the_bodies():
     field = _world(planet, moon).gravity_field(g_constant=6.674e-11)
     g = field.acceleration([0.0, 0.0, R + 1e5])
     assert g[2] == pytest.approx(-6.674e-11 * 6e24 / (R + 1e5) ** 2, rel=1e-2)
-    assert field.acceleration([0.0, 1e7 - MOON.radius, 0.0])[1] > 0
+    assert field.acceleration([0.0, 1e7 - MOON.radius_m, 0.0])[1] > 0
 
 
 def test_light_through_the_air():
@@ -371,10 +433,10 @@ def test_panda_lights_are_the_light_at_the_camera_scaled():
 def test_airless_light_is_the_sun_or_the_shadow():
     moon = _body("moon", MOON, ambient=(0.01, 0.01, 0.01))
     world = _world(moon)
-    lit, ambient = world.light_at([0.0, 0.0, MOON.radius + 10.0])  # sun overhead
-    np.testing.assert_allclose(lit, world._sun_color)
+    lit, ambient = world.light_at([0.0, 0.0, MOON.radius_m + 10.0])  # sun overhead
+    np.testing.assert_allclose(lit, world._sun_colour)
     np.testing.assert_allclose(ambient, 0.01)
-    dark, _ = world.light_at([0.0, 0.0, -MOON.radius - 10.0])  # night side
+    dark, _ = world.light_at([0.0, 0.0, -MOON.radius_m - 10.0])  # night side
     np.testing.assert_allclose(dark, 0.0)
 
 
@@ -384,7 +446,7 @@ def test_a_moon_eclipses_the_light_on_the_planet():
     whole."""
     planet = _body(atmosphere=AtmosphereParams())
     planet.atmosphere = 0
-    distance = MOON.radius / math.sin(SUN_ANGULAR_RADIUS) + R
+    distance = MOON.radius_m / math.sin(SUN_ANGULAR_RADIUS) + R
     moon = _body("moon", MOON, position=(0.0, 0.0, distance))
     world = _world(planet, moon)
     direct, ambient = world.light_at([0.0, 0.0, R + 10.0])
@@ -403,7 +465,7 @@ def test_a_planet_eclipses_an_airless_moon():
     moon = _body("moon", MOON, position=(0.0, 0.0, -1e7), ambient=(0.01,) * 3)
     world = _world(planet, moon)
     # The sun along +z: the planet stands between it and the moon.
-    direct, _ = world.light_at([0.0, 0.0, -1e7 + MOON.radius + 10.0])
+    direct, _ = world.light_at([0.0, 0.0, -1e7 + MOON.radius_m + 10.0])
     np.testing.assert_allclose(direct, 0.0)
 
 
@@ -411,7 +473,7 @@ def test_lights_at_many_points_are_each_points_light():
     """The vectorised light is the single point's, point by point, each by
     its nearest body; sun_visibility is its eclipse share."""
     planet = _body(ambient=(0.2, 0.2, 0.2))
-    distance = MOON.radius / math.sin(SUN_ANGULAR_RADIUS) + R
+    distance = MOON.radius_m / math.sin(SUN_ANGULAR_RADIUS) + R
     moon = _body("moon", MOON, position=(0.0, 0.0, distance), ambient=(0.01,) * 3)
     world = _world(planet, moon)
     rng = np.random.default_rng(2)
@@ -441,6 +503,8 @@ def test_one_light_call_lights_the_camera_the_nodes_and_the_sea():
     world = _world(planet)
     world.atmospheres = Atmospheres()
     world.atmospheres.add(R, AtmosphereParams())
+    world.star_geometry = _far_sun((0.6, 0.0, 0.8))
+    planet.sun_direction = np.array([0.6, 0.0, 0.8])
     world._sun = np.array([0.6, 0.0, 0.8])
     world.sun_light, world.ambient_light = MagicMock(), MagicMock()
     camera = np.array([0.0, 0.0, R + 300.0])
@@ -490,14 +554,14 @@ def test_the_clouds_shade_the_sun_not_the_sky_nor_the_near_sea():
     points = np.array([[0.0, 0.0, R + 10.0], [0.0, 1e3, R + 10.0]])
 
     direct, ambient = world.lights_at(points)
-    np.testing.assert_allclose(direct, 0.25 * world._sun_color[None].repeat(2, 0))
+    np.testing.assert_allclose(direct, 0.25 * world._sun_colour[None].repeat(2, 0))
     np.testing.assert_allclose(ambient, 0.2)
     steps = planet.clouds.sun_visibility.call_args[0][2]
     assert steps == world.shadows.settings.cloud_shadow_steps > 0
     np.testing.assert_allclose(world.sun_visibility(points), 0.25)
     direct, _ = world.lights_at(points, local=[True, False])
-    np.testing.assert_allclose(direct[1], world._sun_color)
-    np.testing.assert_allclose(direct[0], 0.25 * world._sun_color)
+    np.testing.assert_allclose(direct[1], world._sun_colour)
+    np.testing.assert_allclose(direct[0], 0.25 * world._sun_colour)
 
     world.shadows.set_settings(ShadowSettings(cloud_shadow_steps=0))
     planet.clouds.sun_visibility.reset_mock()
@@ -516,8 +580,8 @@ def test_the_mountains_shade_the_sun_where_asked():
     world = _world(planet)
     points = np.array([[0.0, 0.0, R + 10.0], [0.0, 1e3, R + 10.0]])
     direct, ambient = world.lights_at(points, local=[True, False])
-    np.testing.assert_allclose(direct[0], 0.5 * world._sun_color)
-    np.testing.assert_allclose(direct[1], world._sun_color)
+    np.testing.assert_allclose(direct[0], 0.5 * world._sun_colour)
+    np.testing.assert_allclose(direct[1], world._sun_colour)
     np.testing.assert_allclose(ambient, 0.2)
     radius = planet.shadow_map.visibility.call_args[0][1]
     assert radius == world.shadows.sun_angular_radius
@@ -528,7 +592,7 @@ def test_a_tracked_node_is_lit_where_it_is():
     """A ball in the moon's umbra goes dark while the camera, outside the
     shadow, keeps the sun; untracked, it takes the camera's light again."""
     planet = _body()
-    distance = MOON.radius / math.sin(SUN_ANGULAR_RADIUS) + R
+    distance = MOON.radius_m / math.sin(SUN_ANGULAR_RADIUS) + R
     moon = _body("moon", MOON, position=(0.0, 0.0, distance))
     world = _world(planet, moon)
     world.light_scale = 0.5
@@ -715,6 +779,76 @@ def test_altitude_and_up_in_open_space():
     assert world.up_at([1e6, 0.0, 0.0]) is None
 
 
+def test_gravity_is_the_bodies_pull():
+    planet = _body(mass=9.8 * R**2)  # 9.8 m/s2 at the surface, G = 1
+    world = _world(planet)
+    surface = np.array([0.0, 0.0, R])
+    np.testing.assert_allclose(world.gravity_at(surface), [0.0, 0.0, -9.8])
+    # The same field as up_at's, built once per G
+    assert world._gravity_fields[1.0] is not None
+    np.testing.assert_allclose(world.up_at(surface), [0.0, 0.0, 1.0])
+    np.testing.assert_allclose(
+        world.gravity_at(surface, g_constant=2.0), [0.0, 0.0, -19.6]
+    )
+    # Open space: none
+    np.testing.assert_array_equal(_world().gravity_at([1e6, 0.0, 0.0]), np.zeros(3))
+
+
+def test_air_is_the_nearest_bodys_up_to_its_top():
+    planet = _body()
+    rock = _body("rock", MOON, position=(1e8, 0.0, 0.0))
+    planet.atmosphere = 0
+    world = _world(planet, rock)
+    params = AtmosphereParams()
+    world.atmospheres.params.return_value = params
+    up = np.array([0.0, 0.0, 1.0])
+
+    assert world.in_atmosphere_at(up * R)
+    assert world.air_density_at(up * R) == pytest.approx(1.0)
+    # Below sea level: as at sea level
+    assert world.air_density_at(up * (R - 100.0)) == pytest.approx(1.0)
+    # One scale height up: 1/e
+    point = up * (R + params.rayleigh_height_m)
+    assert world.air_density_at(point) == pytest.approx(math.exp(-1.0))
+    # At the top and above: none
+    for point in (up * (R + params.height_m), up * (R + 2.0 * params.height_m)):
+        assert not world.in_atmosphere_at(point)
+        assert world.air_density_at(point) == 0.0
+    world.atmospheres.params.assert_called_with(0)
+    # Airless body, open space: none
+    near_rock = np.array([1e8, 0.0, MOON.radius_m + 10.0])
+    assert not world.in_atmosphere_at(near_rock)
+    assert world.air_density_at(near_rock) == 0.0
+    assert not _world().in_atmosphere_at(up)
+    assert _world().air_density_at(up) == 0.0
+
+
+def test_temperature_is_the_climates_cooled_with_height():
+    planet = _body()
+    planet.terrain.planet = Planet(EARTHLIKE)
+    world = _world(planet)
+    direction = np.array([0.6, 0.0, 0.8])
+    sea_level = planet.terrain.planet.low_band(direction[None, :])[0, LOW_TEMPERATURE]
+
+    assert world.temperature_at(direction * R) == pytest.approx(sea_level)
+    lapse = EARTHLIKE.climate.lapse_rate_c_per_m
+    assert world.temperature_at(direction * (R + 1000.0)) == pytest.approx(
+        sea_level - 1000.0 * lapse
+    )
+    # Not below absolute zero
+    assert world.temperature_at(direction * 1e9) == ABSOLUTE_ZERO_C
+    # Not modelled: open space, a body without terrain
+    assert _world().temperature_at(direction) == 0.0
+    planet.terrain = None
+    assert world.temperature_at(direction * R) == 0.0
+
+
+def test_wind_is_still_for_now():
+    world = _world(_body())
+    np.testing.assert_array_equal(world.wind_at([0.0, 0.0, R]), np.zeros(3))
+    np.testing.assert_array_equal(_world().wind_at([0.0, 0.0, R]), np.zeros(3))
+
+
 def test_translucent_surfaces_read_the_nearest_cloudy_bodys_clouds():
     planet = _body()
     moon = _body("moon", MOON, position=(1e8, 0.0, 0.0))
@@ -749,8 +883,8 @@ def test_body_by_name():
 def _sea(look=OceanLook()):
     """A Sea over stand-ins: what its altitude band and its chart do."""
     sea = object.__new__(Sea)
-    sea.near_band = look.near_band
-    sea.anchor_range = look.anchor_range
+    sea.near_band_m = look.near_band_m
+    sea.anchor_range_m = look.anchor_range_m
     sea.terrain = MagicMock(radius=R, position=np.zeros(3))
     sea.terrain.to_render.side_effect = lambda p: np.asarray(p)
     sea.terrain.spec.has_ocean = True
@@ -772,7 +906,7 @@ def test_the_near_look_fades_through_its_band():
     sea._clock = lambda: 1.0
     sea._directions = np.zeros((64, 2))
     sea._chart_xy = (0.0, 0.0)
-    low, high = OceanLook().near_band
+    low, high = OceanLook().near_band_m
     up = TangentFrame.at(10.0, 20.0).up
     sea.update(up * (R + low - 1.0))
     assert sea.near == 1.0
@@ -837,13 +971,13 @@ def test_a_whole_world(window, monkeypatch):
                 "planet",
                 EARTHLIKE,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude=2200.0, cirrus=True),
+                clouds=CloudLook(altitude_m=2200.0, cirrus=True),
                 ocean=OceanLook(),
-                mass=5.97e24,
+                mass_kg=5.97e24,
             ),
-            BodyLook("moon", MOON, position=tuple(frame.up * 1e7), mass=7.35e22),
+            BodyLook("moon", MOON, position_m=tuple(frame.up * 1e7), mass_kg=7.35e22),
+            _sun(frame.up + frame.north),
         ],
-        sun=SunLook(direction=tuple(frame.up + frame.north)),
         sky=SkyLook(),
         settings=low_with_object_shadows,
         backend="inline",
@@ -913,8 +1047,7 @@ def test_open_space_builds_and_draws(window):
     level has: built, drawn, its lights the bare sun, gone after destroy."""
     world = World(
         window,
-        bodies=[],
-        sun=SunLook(direction=(0.3, -0.8, 0.5)),
+        bodies=[_sun()],
         sky=SkyLook(),
         settings=WorldSettings.preset("low"),
         backend="inline",
@@ -922,12 +1055,22 @@ def test_open_space_builds_and_draws(window):
         space_ambient=(0.1, 0.1, 0.2),
     )
     try:
-        assert world.bodies == [] and not world.loading
+        assert world.bodies == [world.star] and not world.loading
         for _ in range(2):
             world.update(np.array([5e6, 0.0, 0.0]), far=1e6)
             window.graphicsEngine.render_frame()
         sun = np.array(world.sun_light.node().get_color())[:3]
-        np.testing.assert_allclose(sun, 0.5 * np.array(SunLook().color), rtol=1e-6)
+        # 5,000 km off the reference distance: 1e-4 of the light
+        np.testing.assert_allclose(
+            sun,
+            0.5
+            * np.array(
+                StarLook(
+                    surface=None, corona=None, prominences=None, chromosphere=None
+                ).colour
+            ),
+            rtol=1e-4,
+        )
         ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_allclose(ambient, [0.05, 0.05, 0.1], rtol=1e-6)
     finally:
@@ -936,12 +1079,11 @@ def test_open_space_builds_and_draws(window):
 
 
 def test_a_world_without_sun_nor_ambient_gives_no_light(window):
-    """sun=None, space_ambient=None (a file's missing keys): the lights at
+    """No star, space_ambient=None (a file's missing keys): the lights at
     the camera are black, and the sky draws no sun."""
     world = World(
         window,
         bodies=[],
-        sun=None,
         sky=SkyLook(),
         settings=WorldSettings.preset("low"),
         backend="inline",
@@ -955,6 +1097,9 @@ def test_a_world_without_sun_nor_ambient_gives_no_light(window):
         ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_array_equal(sun, 0.0)
         np.testing.assert_array_equal(ambient, 0.0)
+        # its dark stand-in has no surface: no disc drawn, no magma
+        assert world.star_geometry.star.surface is None
+        assert world.star_disc is None
     finally:
         world.destroy()
 
@@ -964,11 +1109,10 @@ def test_extra_views_see_the_fields_too(window):
     rear-view mirror's); without, the app's alone."""
     world = World(
         window,
-        bodies=[],
-        sun=SunLook(direction=(0.3, -0.8, 0.5)),
+        bodies=[_sun()],
         settings=WorldSettings.preset("low"),
         backend="inline",
-        fields=[FieldLook("ring", RING, far=200_000.0)],
+        fields=[FieldLook("ring", RING, far_m=200_000.0)],
     )
     seen = []
     field = world.field("ring")
@@ -996,11 +1140,10 @@ def test_every_terrain_is_solid_from_the_start(window):
     def build(**args):
         return World(
             window,
-            bodies=[BodyLook("moon", MOON, mass=7.35e22)],
-            sun=SunLook(),
+            bodies=[BodyLook("moon", MOON, mass_kg=7.35e22), _sun()],
             settings=WorldSettings.preset("low"),
             backend="inline",
-            fields=[FieldLook("ring", RING, position=(1e7, 0.0, 0.0))],
+            fields=[FieldLook("ring", RING, position_m=(1e7, 0.0, 0.0))],
             **args,
         )
 
@@ -1042,16 +1185,14 @@ def test_a_missing_native_library_stops_the_load(window, monkeypatch):
     with pytest.raises(native.NativeCollisionError):
         World(
             window,
-            bodies=[BodyLook("moon", MOON, mass=7.35e22)],
-            sun=SunLook(),
+            bodies=[BodyLook("moon", MOON, mass_kg=7.35e22), _sun()],
             settings=WorldSettings.preset("low"),
             backend="inline",
         )
     # ... unless nothing is to be solid
     world = World(
         window,
-        bodies=[BodyLook("moon", MOON, mass=7.35e22)],
-        sun=SunLook(),
+        bodies=[BodyLook("moon", MOON, mass_kg=7.35e22), _sun()],
         settings=WorldSettings.preset("low"),
         backend="inline",
         collision_mask=None,
@@ -1059,17 +1200,206 @@ def test_a_missing_native_library_stops_the_load(window, monkeypatch):
     world.destroy()
 
 
+def test_a_sun_with_a_position_is_seen_where_it_is_and_moved(window):
+    """The star: its direction and disc from the camera, its light by the
+    inverse square of the distance, moved by set_sun (round the camera in
+    open space, its distance kept) or set_sun_position."""
+    sun = _sun(
+        (0.0, 0.6, 0.8),
+        distance=5e11,
+        radius=7e8,
+        reference_distance_m=2.5e11,
+        colour=(2.0, 1.0, 0.5),
+    )
+    world = World(
+        window,
+        bodies=[sun],
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+    )
+    try:
+        np.testing.assert_allclose(world.sun, [0.0, 0.6, 0.8])
+        assert world.shadows.sun_angular_radius == pytest.approx(math.asin(7e8 / 5e11))
+        direct, _ = world.light_at((0.0, 0.0, 0.0))
+        np.testing.assert_allclose(direct, [0.5, 0.25, 0.125])  # (2.5 / 5)^2
+        # Twice as near, four times as bright, and seen from there
+        direct, _ = world.light_at((0.0, 1.5e11, 2e11))
+        np.testing.assert_allclose(direct, [2.0, 1.0, 0.5])
+        # Moved round the camera (the origin, no body), its distance kept
+        world.set_sun((1.0, 0.0, 0.0))
+        np.testing.assert_allclose(world.star_geometry.position, [5e11, 0, 0])
+        np.testing.assert_allclose(world.star.position, [5e11, 0, 0])
+        np.testing.assert_allclose(world.sun, [1.0, 0.0, 0.0])
+        world.set_sun_position((0.0, 0.0, 2.5e11))
+        np.testing.assert_allclose(world.sun, [0.0, 0.0, 1.0])
+        np.testing.assert_allclose(world.light_at((0.0, 0.0, 0.0))[0], [2.0, 1.0, 0.5])
+    finally:
+        world.destroy()
+
+
+def test_a_sun_with_a_mass_is_a_body(window):
+    """The star is a body: it pulls (gravity_field, up_at), is the nearest
+    body near it, has an altitude over its surface, is within the far
+    distance, and is solid: a plane tangent to it under the camera."""
+    from panda3d.core import (
+        CollisionHandlerQueue,
+        CollisionNode,
+        CollisionSphere,
+        CollisionTraverser,
+    )
+
+    radius = 7e8
+    centre = np.array([0.0, 0.0, -radius])  # its surface through the origin
+    sun = _sun(centre, distance=radius, radius=radius)
+    sun = replace(sun, mass_kg=1400.0 * 4 / 3 * math.pi * radius**3)
+    world = World(
+        window,
+        bodies=[sun],
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        collision_mask=BitMask32.bit(5),
+    )
+    window.camera.set_pos(0.0, 0.0, 0.0)
+    try:
+        body = world.body("sun")
+        assert body is world.star and body.terrain is None and body.parts() == []
+        assert body.mass == pytest.approx(1400.0 * 4 / 3 * math.pi * radius**3)
+        point = np.array([0.0, 0.0, 300.0])
+        g = world.gravity_field(1e-9).acceleration(point[None])[0]
+        np.testing.assert_allclose(
+            g, [0, 0, -1e-9 * body.mass / (radius + 300.0) ** 2], rtol=1e-9
+        )
+        np.testing.assert_allclose(world.up_at(point, 1e-9, minimum=0.0), [0, 0, 1])
+        assert world.nearest(point) is body
+        assert world.altitude_at(point) == pytest.approx(300.0)
+        assert world.far_distance(point) >= 2 * radius
+
+        origin = np.array([0.0, 0.0, 50.0])  # the camera 50 m over it
+        world.update(origin)
+        queue = CollisionHandlerQueue()
+        traverser = CollisionTraverser()
+        ball = CollisionNode("ball")
+        ball.add_solid(CollisionSphere(0.0, 0.0, 0.0, 1.0))
+        ball.set_from_collide_mask(BitMask32.bit(5))
+        ball_np = window.render.attach_new_node(ball)
+        traverser.add_collider(ball_np, queue)
+        try:
+            for height, hit in ((-49.5, True), (-48.0, False)):  # render frame
+                ball_np.set_pos(0.0, 0.0, height)
+                traverser.traverse(window.render)
+                assert (queue.get_num_entries() > 0) is hit, height
+            # Out of range, 1000 km up: the sphere, whole
+            world.update(np.array([0.0, 0.0, 1e6]))
+            for height, hit in ((-1e6 - 500.0, True), (-5e5, False)):
+                ball_np.set_pos(0.0, 0.0, height)
+                traverser.traverse(window.render)
+                assert (queue.get_num_entries() > 0) is hit, height
+            ball_np.set_pos(0.0, 2e9, 0.0)  # far round it: clear
+            traverser.traverse(window.render)
+            assert queue.get_num_entries() == 0
+        finally:
+            ball_np.remove_node()
+    finally:
+        world.destroy()
+
+
+def test_the_exposure_follows_the_sun_s_distance(window):
+    """Twice as near the sun (four times its light), the exposure factor is
+    4^-k, eased toward over adaptation_s; 1 at the reference distance."""
+    sun = _sun((0.0, 0.0, 1.0), distance=4e11, radius=7e8)
+    now = [0.0]
+    world = World(
+        window,
+        bodies=[sun],
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        clock=lambda: now[0],
+        auto_exposure=AutoExposureLook(compensation=0.8, adaptation_s=1.0),
+        auto_exposure_on=True,
+    )
+    window.camera.set_pos(0.0, 0.0, 0.0)
+    try:
+        world.update(np.zeros(3))
+        assert world.auto_exposure_factor == 1.0
+        near = np.array([0.0, 0.0, 2e11])
+        world.update(near)  # no time passed: still the eye's
+        assert world.auto_exposure_factor == pytest.approx(1.0)
+        now[0] = 1.0  # one time constant: 63 % of the way, in log
+        world.update(near)
+        target = 4.0**-0.8
+        assert world.auto_exposure_factor == pytest.approx(
+            target ** (1.0 - math.exp(-1.0))
+        )
+        now[0] = 30.0
+        world.update(near)
+        assert world.auto_exposure_factor == pytest.approx(target)
+        exposure = world.space_models.inputs.get_shader_input("uExposure")
+        assert exposure.get_vector()[0] == pytest.approx(0.9 * target, rel=1e-6)
+        # Off: every part's look's own exposure (the home's), at once
+        world.auto_exposure_on = False
+        world.update(near)
+        assert world.auto_exposure_factor == 1.0
+        exposure = world.space_models.inputs.get_shader_input("uExposure")
+        assert exposure.get_vector()[0] == pytest.approx(0.9, rel=1e-6)
+        # On again: straight to the target, no easing from the looks'
+        world.auto_exposure_on = True
+        world.update(near)
+        assert world.auto_exposure_factor == pytest.approx(target)
+    finally:
+        world.destroy()
+
+
+def test_the_auto_exposure_is_off_by_default(window):
+    """Far from the sun's reference distance, the looks' exposure stays: the
+    auto-exposure is the game's to switch on, and never on without a look."""
+    sun = _sun((0.0, 0.0, 1.0), distance=4e11, radius=7e8)
+    world = World(
+        window, bodies=[sun], settings=WorldSettings.preset("low"), backend="inline"
+    )
+    try:
+        assert not world.auto_exposure_on
+        world.update(np.array([0.0, 0.0, 3e11]))  # 16 times the light
+        assert world.auto_exposure_factor == 1.0
+    finally:
+        world.destroy()
+    world = World(
+        window,
+        bodies=[sun],
+        settings=WorldSettings.preset("low"),
+        backend="inline",
+        auto_exposure=None,
+    )
+    try:
+        world.auto_exposure_on = True
+        assert not world.auto_exposure_on
+    finally:
+        world.destroy()
+
+
+def test_the_exposure_factor_is_clamped():
+    look = AutoExposureLook(compensation=1.0, factor_range=(0.5, 2.0))
+    assert look.factor(1.0) == 1.0
+    assert look.factor(100.0) == 0.5
+    assert look.factor(0.01) == 2.0
+    for bad in (
+        {"factor_range": (0.0, 2.0)},
+        {"factor_range": (0.5, 0.9)},
+        {"adaptation_s": -1.0},
+    ):
+        with pytest.raises(ValueError):
+            AutoExposureLook(**bad)
+
+
 def test_a_ring_in_open_space(window):
     """A world of a ring alone: built on the world's pool and settings,
     loaded, drawn (rocks and haze), set, and gone after destroy."""
     world = World(
         window,
-        bodies=[],
-        sun=SunLook(direction=(0.3, -0.8, 0.5)),
+        bodies=[_sun()],
         settings=WorldSettings.preset("low"),
         backend="inline",
         clock=lambda: 4.0,
-        fields=[FieldLook("ring", RING, far=200_000.0)],
+        fields=[FieldLook("ring", RING, far_m=200_000.0)],
     )
     try:
         ring = world.field("ring")
@@ -1147,7 +1477,7 @@ def test_a_moved_sun_or_a_new_tracked_node_sets_the_lights_at_once():
     log = _staged(world)
     _frames(world, 2)  # at once, then a stage of the next job
     log.clear()
-    world._sun = np.array([0.0, 1.0, 0.0])
+    world.star_geometry = _far_sun((0.0, 1.0, 0.0))
     _frames(world, 1)
     assert log == ["all"]  # the job under way dropped
     log.clear()
@@ -1252,11 +1582,11 @@ def test_the_world_gives_its_render_settings_to_the_depth_camera(window):
                 "planet",
                 EARTHLIKE,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude=2200.0),
-                mass=5.97e24,
-            )
+                clouds=CloudLook(altitude_m=2200.0),
+                mass_kg=5.97e24,
+            ),
+            _sun(),
         ],
-        sun=SunLook(direction=(0.3, -0.8, 0.5)),
         settings=settings,
         backend="inline",
         clock=lambda: 2.0,

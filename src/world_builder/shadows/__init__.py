@@ -65,6 +65,7 @@ from panda3d.core import (
 
 from world_builder.atmosphere import MAX_ATMOSPHERES
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
+from world_builder.sun import StarGeometry
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Bodies one shader can take (must match MAX_SHADOW_BODIES in the GLSL).
@@ -109,6 +110,9 @@ class ShadowSettings(QualitySettings):
     :ivar object_shadows: whether the game's casting models shadow the
         terrain, the sea and the models (:mod:`world_builder.shadows.casters`)
     :ivar caster_map_size: their shadow map's texels per side
+    :ivar caster_soft_samples: their penumbra from the sun's size: samples a
+        side of its blocker search and filter (n x n each); 0 = none (a
+        sharp edge, 3 x 3)
     """
 
     cloud_shadow_steps: int = knob(
@@ -215,6 +219,16 @@ class ShadowSettings(QualitySettings):
         help="Their shadow map, fitted to them: finer draws sharper shadows "
         "of their smaller parts.",
     )
+    caster_soft_samples: int = knob(
+        4,
+        "Objects' soft shadows",
+        unit="samples",
+        range=(0, 8),
+        advanced=True,
+        help="Their shadows' penumbra as wide as the sun makes it (wide near "
+        "a big sun): samples a side of its search and filter; 0 keeps them "
+        "sharp.",
+    )
 
     LABEL: ClassVar = "Shadows"
     PRESETS: ClassVar = {
@@ -227,6 +241,7 @@ class ShadowSettings(QualitySettings):
             "cloud_far_reach": 0.0,
             "object_shadows": False,
             "caster_map_size": 512,
+            "caster_soft_samples": 0,
         },
         QualityLevel.MID: {
             "cloud_shadow_steps": 4,
@@ -237,6 +252,7 @@ class ShadowSettings(QualitySettings):
             "cloud_light_slices": 2,
             "cloud_far_reach": 2000.0,
             "caster_map_size": 1024,
+            "caster_soft_samples": 3,
         },
         QualityLevel.ULTRA: {
             "cloud_shadow_steps": 12,
@@ -246,6 +262,7 @@ class ShadowSettings(QualitySettings):
             "cloud_far_reach": 8000.0,
             "cloud_light_slices": 2,
             "caster_map_size": 4096,
+            "caster_soft_samples": 6,
         },
     }
 
@@ -285,6 +302,14 @@ class Shadows:
         self._sun_angular_radius = float(sun_angular_radius)
         self._sun_radius = PTA_float.empty_array(1)
         self._sun_radius[0] = self._sun_angular_radius
+        # sun.glsl's inputs: a direction until set_star_geometry (a part alone)
+        self._geometry: StarGeometry | None = None
+        self._sun_input = PTA_LVecBase4f.empty_array(1)
+        self._sun_input[0] = LVecBase4f(0.0, 0.0, 1.0, 0.0)
+        self._sun_metres = PTA_float.empty_array(1)
+        self._sun_metres[0] = 1.0
+        self._gain_range = PTA_LVecBase4f.empty_array(1)
+        self._gain = _gain_texture(None, self._gain_range)
         self._spheres = PTA_LVecBase4f.empty_array(MAX_SHADOW_BODIES)
         # Per body, a bit per body whose penumbra can reach it.
         self._casters = PTA_int.empty_array(MAX_SHADOW_BODIES)
@@ -311,8 +336,37 @@ class Shadows:
 
     @property
     def sun_angular_radius(self) -> float:
-        """The sun's angular radius, radians."""
+        """The sun's angular radius, radians: at the camera for a sun with a
+        position (as of the last :meth:`update`)."""
         return self._sun_angular_radius
+
+    @property
+    def geometry(self) -> StarGeometry | None:
+        """The sun as a sphere (:meth:`set_star_geometry`), None: a direction."""
+        return self._geometry
+
+    def sun_angular_radius_at(self, points_world: ArrayLike) -> np.ndarray:
+        """:returns: the sun's angular radius at points ((..., 3), world
+        frame), radians: sun.glsl's ``sunAngularRadiusAt``"""
+        points = np.asarray(points_world, dtype=np.float64)
+        if self._geometry is None:
+            return np.full(points.shape[:-1], self._sun_angular_radius)
+        return self._geometry.angular_radius_at(points)
+
+    def set_star_geometry(self, geometry: StarGeometry | None) -> None:
+        """The sun as a sphere (the world's star:
+        :class:`~world_builder.sun.StarGeometry`), or None: a direction
+        (:meth:`set_sun`) and the angular radius given, as a part takes it
+        without a world. Every shader's ``sunAt`` follows at the next
+        :meth:`update`."""
+        self._geometry = geometry
+        if geometry is None:
+            self._sun_input[0] = LVecBase4f(*self._sun, 0.0)
+            _gain_texture(None, self._gain_range, self._gain)
+        else:
+            self._sun_metres[0] = geometry.radius
+            _gain_texture(geometry, self._gain_range, self._gain)
+        self._cull()
 
     def add(
         self,
@@ -352,6 +406,8 @@ class Shadows:
         sun = sun / np.linalg.norm(sun)
         if not np.array_equal(sun, self._sun):  # a game may set it every frame
             self._sun = sun
+            if self._geometry is None:
+                self._sun_input[0] = LVecBase4f(*sun, 0.0)
             self._cull()
 
     def casters(self, body: int) -> list[int]:
@@ -367,17 +423,29 @@ class Shadows:
         half-angle the sun's radius a. A sphere meets it when its centre is
         nearer the cone than its radius (the apex, for a centre behind it),
         unless it lies wholly more than R sunward of the body's centre (the
-        cone's sunward part, where nothing is hidden)."""
-        a = self._sun_angular_radius
+        cone's sunward part, where nothing is hidden). A sun with a position:
+        the true cone from each caster toward it (apex between them, its
+        half-angle from both radii), not parallel rays."""
         for index, (_, centre, reach) in enumerate(self._bodies):
             mask = 0
             for k, (radius, position, _) in enumerate(self._bodies):
-                if k == index or (centre - position) @ self._sun - reach > radius:
+                sun, a = self._sun, self._sun_angular_radius
+                apex_distance = radius / math.sin(a)
+                if self._geometry is not None:
+                    # The true penumbra cone of a sphere lit by a sphere: its
+                    # apex between them, R d / (R_sun + R) from the caster,
+                    # its half-angle asin((R_sun + R) / d).
+                    sun = self._geometry.direction_at(position)
+                    d = float(self._geometry.distance_at(position))
+                    both = self._geometry.radius + radius
+                    a = math.asin(min(both / d, 1.0))
+                    apex_distance = radius * d / both
+                if k == index or (centre - position) @ sun - reach > radius:
                     continue
-                apex = position + self._sun * (radius / math.sin(a))
+                apex = position + sun * apex_distance
                 offset = centre - apex
-                behind = float(offset @ -self._sun)
-                aside = float(np.linalg.norm(offset + self._sun * behind))
+                behind = float(offset @ -sun)
+                aside = float(np.linalg.norm(offset + sun * behind))
                 if behind * math.cos(a) + aside * math.sin(a) < 0.0:
                     gap = float(np.linalg.norm(offset))  # nearest the apex
                 else:
@@ -409,6 +477,10 @@ class Shadows:
         node.set_shader_input("uShadowBodies", self._spheres)
         node.set_shader_input("uShadowCasters", self._casters)
         node.set_shader_input("uSunAngularRadius", self._sun_radius)
+        node.set_shader_input("uSunCentre", self._sun_input)
+        node.set_shader_input("uSunRadius", self._sun_metres)
+        node.set_shader_input("uSunGain", self._gain)
+        node.set_shader_input("uSunGainRange", self._gain_range)
         node.set_shader_input("uAtmoBody", self._atmosphere_bodies)
         node.set_shader_input("uCloudShadowSteps", self._cloud_steps)
         node.set_shader_input("uCloudFarReach", self._cloud_far)
@@ -477,6 +549,11 @@ class Shadows:
         :param camera_world: the camera in the world frame, metres
         """
         camera = np.asarray(camera_world, dtype=np.float64)
+        if self._geometry is not None:
+            centre = self._geometry.position
+            self._sun_input[0] = LVecBase4f(*(np.asarray(centre) - camera), 1.0)
+            self._sun_angular_radius = float(self._geometry.angular_radius_at(camera))
+            self._sun_radius[0] = self._sun_angular_radius
         for index, (radius, position, _) in enumerate(self._bodies):
             self._spheres[index] = LVecBase4f(*(position - camera), radius)
         for index, ring in enumerate(self._rings):
@@ -531,7 +608,7 @@ class Shadows:
             if index == exclude:
                 continue
             visible *= 1.0 - _body_coverage(
-                position - points, radius, sun, self.sun_angular_radius
+                position - points, radius, sun, self.sun_angular_radius_at(points)
             )
         return visible
 
@@ -559,12 +636,12 @@ class Shadows:
             np.sqrt(np.maximum((distance - radius) * (distance + radius), 0.0)), radius
         )
         # How deep the limb cuts into the sun's disc, in its radii.
-        x = np.clip(-(elevation + dip) / self.sun_angular_radius, -1.0, 1.0)
+        x = np.clip(-(elevation + dip) / self.sun_angular_radius_at(points), -1.0, 1.0)
         return 0.5 - (x * np.sqrt(1.0 - x * x) + np.arcsin(x)) / math.pi
 
 
 def _body_coverage(
-    centre: np.ndarray, radius: float, sun: np.ndarray, sun_radius: float
+    centre: np.ndarray, radius: float, sun: np.ndarray, sun_radius: ArrayLike
 ) -> np.ndarray | float:
     """The share of the sun's disc a sphere covers, seen from points it is
     at *centre* from ((..., 3), world frame); 0.0 (a float) when it is
@@ -576,7 +653,7 @@ def _body_coverage(
     # the sum of the radii, from their tangents.
     with np.errstate(divide="ignore", invalid="ignore"):
         body_tan = radius / np.sqrt(distance * distance - radius * radius)
-    sun_tan = math.tan(sun_radius)
+    sun_tan = np.tan(sun_radius)
     sum_cos = 1.0 - body_tan * sun_tan
     clear = (sum_cos > 0.0) & (across * sum_cos >= along * (body_tan + sun_tan))
     if np.all(clear):
@@ -587,10 +664,50 @@ def _body_coverage(
     return np.where(distance <= radius, 1.0, coverage)  # inside it: no sun
 
 
+#: shadows.glsl's SHADOW_SPHERICAL_FROM: both angular radii past it, the
+#: coverage is the caps' overlap on the sphere of directions
+SPHERICAL_FROM = 0.05
+
+
+def cap_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.ndarray:
+    """shadows.glsl's capCoverage: the share of the sun's cap of the sphere of
+    directions another cap covers, exact at any size (Tovchigrechko and
+    Vakser 2001)."""
+    a, b, s = np.broadcast_arrays(
+        *(np.asarray(v, dtype=np.float64) for v in (sun, body, separation))
+    )
+    sun_cap = 2.0 * np.sin(0.5 * a) ** 2
+    body_cap = 2.0 * np.sin(0.5 * b) ** 2
+    # Two cap sectors less the quadrilateral of the centres and the circles'
+    # crossings (L'Huilier's excess), as the shader: well conditioned.
+    h = 0.5 * (a + b + s)
+    sh, sa, sb, sd = np.sin(h), np.sin(h - a), np.sin(h - b), np.sin(h - s)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at_sun = 2.0 * np.arctan(np.sqrt(np.maximum(sa * sd / (sh * sb), 0.0)))
+        at_body = 2.0 * np.arctan(np.sqrt(np.maximum(sb * sd / (sh * sa), 0.0)))
+        excess = 4.0 * np.arctan(
+            np.sqrt(
+                np.maximum(
+                    np.tan(0.5 * h)
+                    * np.tan(0.5 * (h - a))
+                    * np.tan(0.5 * (h - b))
+                    * np.tan(0.5 * (h - s)),
+                    0.0,
+                )
+            )
+        )
+        area = 2.0 * at_sun * sun_cap + 2.0 * at_body * body_cap - 2.0 * excess
+        lens = np.clip(area / (2.0 * math.pi * sun_cap), 0.0, 1.0)
+        inside = np.where(b >= a, 1.0, body_cap / sun_cap)
+    coverage = np.where(s <= np.abs(a - b), inside, lens)
+    return np.where(s >= a + b, 0.0, coverage)
+
+
 def disc_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.ndarray:
     """The share of a uniform disc (the sun) another disc covers: their
     overlap's area over the sun's (shadows.glsl's discCoverage). Angles are
-    taken as flat (small) lengths.
+    taken as flat lengths, unless both radii pass :data:`SPHERICAL_FROM`:
+    then the caps' exact overlap (:func:`cap_coverage`).
 
     :param sun: the sun's angular radius, radians
     :param body: the occluder's angular radius, radians
@@ -613,7 +730,11 @@ def disc_coverage(sun: ArrayLike, body: ArrayLike, separation: ArrayLike) -> np.
         ) / (math.pi * a * a)
         inside = np.where(b >= a, 1.0, (b * b) / (a * a))
     coverage = np.where(s <= np.abs(a - b), inside, np.clip(lens, 0.0, 1.0))
-    return np.where(s >= a + b, 0.0, coverage)
+    flat = np.where(s >= a + b, 0.0, coverage)
+    spherical = np.minimum(a, b) > SPHERICAL_FROM
+    if not np.any(spherical):
+        return flat
+    return np.where(spherical, cap_coverage(a, b, s), flat)
 
 
 _DEFAULTS: dict | None = None
@@ -634,6 +755,31 @@ def _fill_ring_texture(tex: Texture, rows: np.ndarray) -> None:
     height, width = rows.shape
     tex.setup_2d_texture(width, height, Texture.T_float, Texture.F_r32)
     tex.set_ram_image(np.ascontiguousarray(rows, dtype=np.float32).tobytes())
+
+
+def _gain_texture(
+    geometry: StarGeometry | None,
+    gain_range: PTA_LVecBase4f,
+    tex: Texture | None = None,
+) -> Texture:
+    """sun.glsl's ``uSunGain`` (into *tex*, or a new one) and its
+    ``uSunGainRange`` (into *gain_range*): the artist's curve of a sun with a
+    position, a texel of 1 at infinity."""
+    if geometry is None:
+        values, lo, hi, reference = np.ones(1, np.float32), 0.0, 1.0, 1.0
+    else:
+        lut = geometry.gain_lut()
+        values, lo, hi = lut.values, lut.log_lo, lut.log_hi
+        reference = geometry.reference_distance_m
+    if tex is None:
+        tex = Texture("sun_gain")
+        tex.set_minfilter(SamplerState.FT_linear)
+        tex.set_magfilter(SamplerState.FT_linear)
+        tex.set_wrap_u(SamplerState.WM_clamp)
+    tex.setup_1d_texture(len(values), Texture.T_float, Texture.F_r32)
+    tex.set_ram_image(np.ascontiguousarray(values, dtype=np.float32).tobytes())
+    gain_range[0] = LVecBase4f(lo, hi, reference, len(values))
+    return tex
 
 
 def _no_local_shadow() -> Texture:
@@ -678,6 +824,7 @@ def bind_defaults(node: NodePath) -> None:
             casters[index] = 0
         sun_radius = PTA_float.empty_array(1)
         sun_radius[0] = SUN_ANGULAR_RADIUS
+        gain_range = PTA_LVecBase4f.empty_array(1)
         owners = PTA_int.empty_array(MAX_ATMOSPHERES)
         for index in range(MAX_ATMOSPHERES):
             owners[index] = -1
@@ -686,6 +833,10 @@ def bind_defaults(node: NodePath) -> None:
             "uShadowBodies": spheres,
             "uShadowCasters": casters,
             "uSunAngularRadius": sun_radius,
+            "uSunCentre": LVecBase4f(0.0, 0.0, 1.0, 0.0),
+            "uSunRadius": 1.0,
+            "uSunGain": _gain_texture(None, gain_range),
+            "uSunGainRange": gain_range,
             "uAtmoBody": owners,
             "uCloudShadowSteps": 0,
             "uCloudFarReach": 0.0,
@@ -702,6 +853,10 @@ def bind_defaults(node: NodePath) -> None:
             "uCasterOn": 0,
             "uCasterMatrix": LMatrix4f.ident_mat(),
             "uCasterBias": LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            "uCasterSoft": LVecBase4f(0.0, 0.0, 0.0, 0.0),
         }
     for name, value in _DEFAULTS.items():
         node.set_shader_input(name, value)
+    from world_builder.shadows.casters import raw_sampler
+
+    node.set_shader_input("uCasterDepth", _DEFAULTS["uCasterMap"], raw_sampler())

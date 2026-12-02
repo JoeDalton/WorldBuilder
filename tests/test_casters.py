@@ -25,6 +25,13 @@ from world_builder.depth import CASTER_BIT
 from world_builder.shadows import bind_defaults
 from world_builder.shadows.casters import CASTER_CAMERA_MASK, CasterMap
 
+#: sun.glsl, which shadows.glsl includes (pasted in its place here)
+SUN_GLSL = (
+    Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
+).read_text()
+SUN_INCLUDE = '#pragma include "../../shaders/sun.glsl"'
+
+
 SHADOWS = Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl"
 SIZE = 32
 
@@ -138,7 +145,9 @@ def _read_back(window, casters, rel, normals, sun):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    include = SHADOWS.read_text().replace("#pragma once", "")
+    include = (
+        SHADOWS.read_text().replace(SUN_INCLUDE, SUN_GLSL).replace("#pragma once", "")
+    )
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 in vec3 p3d_Normal;
@@ -153,9 +162,9 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vValue;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
-    fragColor = vec4(vValue, 0.0, 0.0, 1.0);
+    fragColour = vec4(vValue, 0.0, 0.0, 1.0);
 }
 """
     root = NodePath("caster_check")
@@ -252,3 +261,44 @@ def test_a_casters_box_bounds_give_the_sphere_around_the_box():
     assert (x, y, z) == pytest.approx((101.0, 1.0, 1.0))
     assert radius == pytest.approx(3**0.5)
     assert _sphere(render.attach_new_node("empty"), render) is None
+
+
+def test_a_big_sun_softens_the_shadow_as_its_disc_is_covered(window):
+    """A ball 30 m over a plane under a sun 0.1 radians wide, straight up:
+    the shadow's edge is a penumbra as wide as the depth behind the ball
+    times tan(0.1), close to the share of the sun's disc the ball leaves
+    each point (the blocker search and filter of casterShadow); with no
+    samples, the sharp edge of before."""
+    from world_builder.shadows import disc_coverage
+
+    scene = NodePath("scene")
+    casters = CasterMap(window.win, scene, 512)
+    try:
+        centre = np.array([0.0, 0.0, 40.0])
+        radius = 10.0
+        ball = _ball(window, scene, radius, centre)
+        sun = np.array([0.0, 0.0, 1.0])
+        camera = np.array([0.0, -60.0, 20.0])
+        x = np.linspace(0.0, 20.0, 64)
+        plane = np.c_[x, np.zeros(64), np.zeros(64)]
+        normals = np.tile([0.0, 0.0, 1.0], (64, 1))
+        theta = np.arctan2(x, 40.0)
+        beta = np.arcsin(radius / np.hypot(x, 40.0))
+        expected = 1.0 - disc_coverage(0.1, beta, theta)
+
+        casters.soft_samples = 6
+        casters.update([ball], sun, camera, sun_angular_radius=0.1)
+        window.graphicsEngine.render_frame()
+        soft = _read_back(window, casters, plane - camera, normals, sun)
+        casters.soft_samples = 0
+        casters.update([ball], sun, camera, sun_angular_radius=0.1)
+        window.graphicsEngine.render_frame()
+        sharp = _read_back(window, casters, plane - camera, normals, sun)
+    finally:
+        casters.destroy()
+        scene.remove_node()
+    # A penumbra a few metres wide where the sharp edge is a texel's
+    in_between = lambda v: np.sum((v > 0.1) & (v < 0.9))  # noqa: E731
+    assert in_between(sharp) <= 3 and in_between(soft) >= 10
+    assert np.mean(np.abs(soft - expected)) < 0.06
+    assert np.all(np.diff(soft) > -0.05)  # lighter away from the axis

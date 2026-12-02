@@ -16,7 +16,7 @@ uniform float uFar;          // metres
 uniform float uTop;          // the square's highest ground, metres: the
                              // march stops once nothing can rise above
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 const float NO_CEILING = -1.0e5;   // shadow_map.NO_CEILING
 
@@ -77,5 +77,5 @@ void main() {
             break;
         }
     }
-    fragColor = vec4(ceiling, distance, 0.0, 1.0);
+    fragColour = vec4(ceiling, distance, 0.0, 1.0);
 }

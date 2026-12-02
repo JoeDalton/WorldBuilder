@@ -12,7 +12,7 @@ lighting) and compare.
 
 The terrain, sky, ocean and clouds compute their lighting in physical units,
 where 1.0 is display white and a surface can be much brighter than that:
-noon sunlight in the shipped worlds is about 2.6 (`sun.color`), so a white surface
+noon sunlight in the shipped worlds is about 2.6 (the star's `colour`), so a white surface
 facing the sun reflects about 2.6 plus the sky's light. Before a pixel is
 written, every one of them applies the same three steps:
 
@@ -31,6 +31,17 @@ written, every one of them applies the same three steps:
 For example, [terrain.frag](../../src/world_builder/terrain/shaders/terrain.frag)
 ends with `aces_tonemap(C * uExposure)`. Over the ground, they also add the
 air between the camera and the surface (aerial perspective, `applyAtmospheres`).
+
+### Under a big sun
+
+The sun is a sphere ([The sun](sun.md)): the model shader takes its
+direction and brightness per pixel (`sun.glsl`'s `sunAt`; without a world's
+`Shadows`, the model's own `uSunDir`), its light as the disc sets below a surface's horizon
+(`sun_light.glsl`'s `sphereLightCosine`, N.L exactly while it is wholly up),
+and at the PBR tiers its highlight from the disc's point nearest the
+reflected ray, the lobe widened by the disc (Karis' representative point).
+Its shadows from other models have the disc's penumbra
+(`ShadowSettings.caster_soft_samples`).
 
 ## What models get without it
 

@@ -108,11 +108,11 @@ def main() -> None:
         settings = settings.with_value(section, name, value)
     demo = WorldDemo(TINY_WORLD, settings=settings)
     demo.setFrameRateMeter(False)
-    terrain = demo.body.terrain
+    terrain = demo.planet.terrain
     print(tools.describe_window(demo), f"settings {settings.to_dict()}")
     win = demo.win
     probe = win.make_display_region(0, 1 / win.get_x_size(), 0, 1 / win.get_y_size())
-    planet = Planet(demo.body.look.spec)
+    planet = Planet(demo.planet.look.spec)
     baseline = json.loads(args.baseline.read_text()) if args.baseline else {}
     results: dict[str, float] = {}
     for name in args.pose or list(POSES):

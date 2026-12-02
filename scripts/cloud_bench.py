@@ -315,8 +315,8 @@ class CloudBench(ShowBase):
         self.set_background_color(0.0, 0.0, 0.0, 1.0)
         self.settings = settings
 
-        self.spec = parse_world(tools.DEFAULT_WORLD).bodies[0].spec
-        self.radius = float(self.spec.radius)
+        self.spec = parse_world(tools.DEFAULT_WORLD).home_body().spec
+        self.radius = float(self.spec.radius_m)
         self.cam_world = np.array([0.0, 0.0, self.radius + 1000.0])
         self._orientation = LQuaternionf()
         self.sun = np.array([0.0, 0.0, 1.0])
@@ -339,7 +339,7 @@ class CloudBench(ShowBase):
         if genera:
             spec = GeneraSpec(
                 weather or WeatherSpec(self.spec),
-                focus=(self.spec.reference_lat, self.spec.reference_lon),
+                focus_deg=(self.spec.reference_lat_deg, self.spec.reference_lon_deg),
             )
         self.clouds = PlanetClouds(
             self.render,
@@ -347,7 +347,7 @@ class CloudBench(ShowBase):
             self.executor,
             atmospheres=self.atmospheres,
             atmosphere=0,
-            altitude=CLOUD_BASE,
+            altitude_m=CLOUD_BASE,
             cirrus=cirrus,
             planet=self.spec,
             weather=weather,
@@ -387,7 +387,9 @@ class CloudBench(ShowBase):
         metres along the ground): *altitude* metres up, heading and pitch in
         the local frame (degrees), the sun at (azimuth, elevation) as seen
         there."""
-        frame = TangentFrame.at(self.spec.reference_lat, self.spec.reference_lon)
+        frame = TangentFrame.at(
+            self.spec.reference_lat_deg, self.spec.reference_lon_deg
+        )
         up = frame.up
         distance = math.hypot(east, north)
         if distance > 0.0:
@@ -435,7 +437,9 @@ class CloudBench(ShowBase):
 
         :returns: whether a cloud was found
         """
-        frame = TangentFrame.at(self.spec.reference_lat, self.spec.reference_lon)
+        frame = TangentFrame.at(
+            self.spec.reference_lat_deg, self.spec.reference_lon_deg
+        )
         start = frame.up * (self.radius + POSES["model_in_cloud"][0])
         reach = np.arange(PROBE_VIEW + 50.0, 4000.0, 10.0)
         for heading in range(0, 360, 15):

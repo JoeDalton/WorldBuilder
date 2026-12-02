@@ -352,7 +352,7 @@ class Terrain:
         atmosphere: int | None = None,
         max_distance: float | None = None,
         sun_direction: ArrayLike = (0.4, 0.5, 0.6),
-        sun_color: ArrayLike = (2.4, 2.25, 2.0),
+        sun_colour: ArrayLike = (2.4, 2.25, 2.0),
         ambient: ArrayLike = (0.35, 0.45, 0.65),
         exposure: float = 0.9,
         materials: MaterialSet | None = None,
@@ -378,7 +378,7 @@ class Terrain:
         :param max_distance: terrain beyond this 3D distance is not drawn;
             None = out to the horizon
         :param sun_direction: toward the sun, planet frame
-        :param sun_color: direct light above any air, linear (may exceed 1)
+        :param sun_colour: direct light above any air, linear (may exceed 1)
         :param ambient: sky light, linear (near zero on an airless body); the
             shader fades it out through twilight
         :param exposure: pre-tonemap exposure, as the ocean's
@@ -421,7 +421,7 @@ class Terrain:
         self.materials = materials or load_materials(max_size=settings.texture_size)
         self.blend_depth = DEFAULT_BLEND_DEPTH
         self.min_level = settings.min_level
-        self._set_static_inputs(sun_direction, sun_color, ambient, exposure, textures)
+        self._set_static_inputs(sun_direction, sun_colour, ambient, exposure, textures)
         self.root.set_shader_input("uTonemap", int(tonemap))
         bind_defaults(self.root)
         bind_shadow_defaults(self.root)
@@ -746,7 +746,7 @@ class Terrain:
     @property
     def radius(self) -> float:
         """Sea-level radius, metres."""
-        return self.spec.radius
+        return self.spec.radius_m
 
     def set_orientation(self, orientation: ArrayLike) -> None:
         """Turn the body: world from planet frame, a unit quaternion (w, x, y,
@@ -777,7 +777,7 @@ class Terrain:
 
     def altitude(self, camera_planet: ArrayLike) -> float:
         """:returns: metres above sea level of a planet-frame position"""
-        return float(np.linalg.norm(camera_planet)) - self.spec.radius
+        return float(np.linalg.norm(camera_planet)) - self.spec.radius_m
 
     def to_render(self, point_planet: ArrayLike) -> np.ndarray:
         """Where a planet-frame point is in the render frame this frame.
@@ -813,33 +813,38 @@ class Terrain:
             else:
                 self.sea_root.clear_shader()  # the root's
 
-    def set_shallow_water(self, color: ArrayLike, depth: float) -> None:
+    def set_shallow_water(self, colour: ArrayLike, depth: float) -> None:
         """The sea's tint over shallow seabed, near and far (a
         :class:`world_builder.ocean.Sea` sets its own). Defaults to the shared
         :data:`world_builder.SHALLOW_WATER_COLOR` and
         :data:`world_builder.SHALLOW_WATER_DEPTH_M`.
 
-        :param color: linear (r, g, b)
+        :param colour: linear (r, g, b)
         :param depth: metres over which the deep colour takes over (e-folding)
         """
-        self.root.set_shader_input("uShallowWater", LVecBase3f(*color))
+        self.root.set_shader_input("uShallowWater", LVecBase3f(*colour))
         self.root.set_shader_input("uShallowDepth", float(depth))
 
     def set_sun(
-        self, direction: ArrayLike, color: ArrayLike, ambient: ArrayLike
+        self, direction: ArrayLike, colour: ArrayLike, ambient: ArrayLike
     ) -> None:
         """Relight the terrain (no rebuild).
 
         :param direction: toward the sun, planet frame (the render frame's
             axes are the planet's)
-        :param color: direct light above any air, linear (reddened by the
+        :param colour: direct light above any air, linear (reddened by the
             planet's own atmosphere, if any, in the shader)
         :param ambient: sky light, linear (near zero on an airless body)
         """
         frame = self._frame_inputs
         frame["uSunDir"][0] = Vec3(*direction).normalized()
-        frame["uSunColor"][0] = LVecBase3f(*color)
+        frame["uSunColour"][0] = LVecBase3f(*colour)
         frame["uAmbient"][0] = LVecBase3f(*ambient)
+
+    def set_exposure(self, exposure: float) -> None:
+        """The ground's, its trees' and its sea's pre-tonemap exposure
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
+        self.root.set_shader_input("uExposure", float(exposure))
 
     def set_debug_mode(self, mode: int) -> None:
         """Debug view: 0 shaded, 1 LOD level, 2 biomes (flat colours, lit),
@@ -875,7 +880,9 @@ class Terrain:
 
     # ── internals ──────────────────────────────────────────────────────────────
 
-    def _set_static_inputs(self, sun_direction, sun_color, ambient, exposure, textures):
+    def _set_static_inputs(
+        self, sun_direction, sun_colour, ambient, exposure, textures
+    ):
         root = self.root
         m = self.materials
         if textures is not None:
@@ -917,7 +924,7 @@ class Terrain:
             ("uCamPos", (0.0, 0.0, 0.0)),
             ("uPlanetCentre", (0.0, 0.0, -1.0)),
             ("uSunDir", (0.0, 0.0, 1.0)),
-            ("uSunColor", (1.0, 1.0, 1.0)),
+            ("uSunColour", (1.0, 1.0, 1.0)),
             ("uAmbient", (0.0, 0.0, 0.0)),
         ):
             array = PTA_LVecBase3f.empty_array(1)
@@ -930,7 +937,7 @@ class Terrain:
         root.set_shader_input("uSeaSurface", 0)
         self.set_shallow_water(SHALLOW_WATER_COLOR, SHALLOW_WATER_DEPTH_M)
         bind_sea_defaults(root)
-        self.set_sun(sun_direction, sun_color, ambient)
+        self.set_sun(sun_direction, sun_colour, ambient)
 
     def _rebase(self, cam: np.ndarray, render_cam: np.ndarray) -> None:
         altitude = max(self.altitude(cam), 0.0)
@@ -974,7 +981,7 @@ class Terrain:
             centre = (
                 np.zeros(3)
                 if cell_key is None
-                else self.grid.centre_dir(cell_key) * self.spec.radius
+                else self.grid.centre_dir(cell_key) * self.spec.radius_m
             )
             cell = (self.sea_root if wet else self.root).attach_new_node("cell")
             if self._origin is not None:

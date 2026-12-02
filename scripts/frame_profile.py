@@ -20,7 +20,8 @@ read back after each step, as terrain_shots.py times them):
   frame: CPU-bound there;
 * each part's cost: the median frame with it shown less with it off:
   **terrain** (the terrain's roots, the near sea with them), **refl** (the
-  sea's reflection pass), **sky**, **clouds** (the low clouds and their
+  sea's reflection pass), **sky**, **sun** (the sun impostor's cap),
+  **clouds** (the low clouds and their
   passes), **cirrus** (the march's, its high layer), **skyview** (the sky-view table and
   its bake against the sky's march: negative where it saves), **aerial** (the
   aerial-perspective cells and their bake against the terrain's, sea's and
@@ -106,14 +107,18 @@ SUNS = {
     "clouds_low": (210.0, 20.0),
 }
 DEFAULT_SUN = (210.0, 35.0)
+#: Poses toward the star, that many of its radii from its centre
+#: (``tools.sun_view_pose``, terrain_shots.py's of the same names); not
+#: default: ``--pose sun_3r`` on a world with a star (near_sun.yaml)
+SUN_VIEWS = {"sun_10r": 10.0, "sun_3r": 3.0, "sun_1_2r": 1.2}
 
 
 def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, body index), over
     the first body's reference point"""
-    spec = demo.bodies[0].look.spec
-    lat, lon = spec.reference_lat, spec.reference_lon
-    radius = demo.bodies[0].radius
+    spec = demo.home.look.spec
+    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
+    radius = demo.home.radius
     return {
         "ground": (lat, lon, 800.0, 0.0, 0.0, 0),
         "ground_up": (lat, lon, 800.0, 0.0, 11.0, 0),
@@ -131,23 +136,25 @@ def _poses(demo: WorldDemo) -> dict:
 
 
 def _bench_world(path: str, ocean: bool) -> str:
-    """:returns: a temporary world file: *path*'s with the first body simple
+    """:returns: a temporary world file: *path*'s with the home body simple
     (no vegetation, mountains 600 m, a sea or none)"""
     spec = parse_world(path)
-    body = spec.bodies[0]
+    body = spec.home_body()
     planet = replace(
         body.spec,
         has_vegetation=False,
         has_ocean=ocean,
-        elevation=replace(body.spec.elevation, mountain_height=600.0),
+        elevation=replace(body.spec.elevation, mountain_height_m=600.0),
     )
     if not ocean:
         body = replace(body, ocean=None)
     body = replace(body, spec=planet)
+    home = spec.home_body()
     simple = WorldSpec(
-        bodies=(body, *spec.bodies[1:]),
+        bodies=tuple(body if b is home else b for b in spec.bodies),
         fields=spec.fields,
-        sun=spec.sun,
+        home=spec.home,
+        auto_exposure=spec.auto_exposure,
         sky=spec.sky,
         space_ambient=spec.space_ambient,
     )
@@ -211,7 +218,7 @@ def _time_pipelined(demo: WorldDemo, probe, frames: int) -> tuple[float, float, 
 def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
     """Each part as (off, on) callables."""
     world = demo.world.world
-    terrains = [body.terrain.root for body in demo.bodies]
+    terrains = [body.terrain.root for body in demo.planets]
     parts = {
         "terrain": (
             lambda: [t.hide() for t in terrains],
@@ -233,6 +240,9 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
         )
     if world.sky is not None:
         parts["sky"] = (world.sky.node.hide, world.sky.node.show)
+    if getattr(world, "star_disc", None) is not None:
+        # the sun impostor's cap (the sky drawn again round the sun)
+        parts["sun"] = (world.star_disc.node.hide, world.star_disc.node.show)
     atmospheres = world.atmospheres
     if getattr(atmospheres, "aerial", None) is not None:
         # the aerial-perspective cells against the per-pixel march
@@ -254,13 +264,13 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
             lambda: view.set_active(False),
             lambda: view.set_active(True),
         )
-    oceans = [body.ocean for body in demo.bodies if body.ocean is not None]
+    oceans = [body.ocean for body in demo.planets if body.ocean is not None]
     if oceans:
         parts["refl"] = (
             lambda: [o.refl_buffer.set_active(False) for o in oceans],
             lambda: [o.refl_buffer.set_active(bool(o._showing)) for o in oceans],
         )
-    clouds = [body.clouds for body in demo.bodies if body.clouds is not None]
+    clouds = [body.clouds for body in demo.planets if body.clouds is not None]
     if clouds:
         parts["clouds"] = (
             lambda: [c.set_visible(False) for c in clouds],
@@ -341,15 +351,20 @@ def main() -> None:
     columns = ["frame", "p95", "step", "terrain"]
     if args.terrain_passes:
         columns += list(TERRAIN_PASSES)
-    columns += ["refl", "sky", "clouds", "cirrus", "asteroids"]
+    columns += ["refl", "sky", "sun", "clouds", "cirrus", "asteroids"]
     columns += ["skyview", "aerial", "godrays", "atmo"]
     print(f"{'pose':<12} " + " ".join(f"{c:>7}" for c in columns))
     default = list(BENCH_POSES if args.scene else POSES)
     try:
         for name in (args.pose or default) + extra:
-            lat, lon, alt, heading, pitch, body = poses[name]
-            demo.place_camera(lat, lon, alt, heading, pitch, demo.bodies[body])
-            tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
+            if name in SUN_VIEWS:
+                tools.set_local_sun(demo, *DEFAULT_SUN)
+                pose = tools.sun_view_pose(demo, SUN_VIEWS[name])
+                demo.place_camera(*pose, demo.home)
+            else:
+                lat, lon, alt, heading, pitch, body = poses[name]
+                demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
+                tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
             settled = tools.settle(demo, args.timeout)
             frame, p95, step = timer(demo, probe, frames)
             row = {"frame": frame, "p95": p95, "step": step}

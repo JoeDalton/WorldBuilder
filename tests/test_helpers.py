@@ -116,7 +116,7 @@ def test_requests_before_a_spec_are_ignored():
 
 def test_atmospheres_bookkeeping():
     atmospheres = Atmospheres()
-    params = AtmosphereParams(height=40e3)
+    params = AtmosphereParams(height_m=40e3)
     index = atmospheres.add(500e3, params, position=(1.0, 2.0, 3.0))
     assert len(atmospheres) == 1
     assert atmospheres.params(index) is params

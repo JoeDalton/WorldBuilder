@@ -172,7 +172,7 @@ def genera_spec():
     from world_builder.clouds.weather import WeatherSpec
     from world_builder.terrain.planet import PlanetSpec
 
-    return GeneraSpec(WeatherSpec(PlanetSpec(name="clouds", radius=R)))
+    return GeneraSpec(WeatherSpec(PlanetSpec(name="clouds", radius_m=R)))
 
 
 def test_cube_a_holds_the_stratus_coverage_in_its_channel(genera_spec):
@@ -305,7 +305,7 @@ def mid_genus(monkeypatch):
     from world_builder.clouds.weather import WeatherSpec
     from world_builder.terrain.planet import PlanetSpec
 
-    spec = PlanetSpec(name="clouds", radius=R)
+    spec = PlanetSpec(name="clouds", radius_m=R)
     features = DEFAULT_FEATURES + (Feature(20e3, -30e3, 10e3, MID, 0.8),)
     return GeneraSpec(
         WeatherSpec(spec, seed=11), features=features,
@@ -324,7 +324,7 @@ def test_a_third_genus_takes_its_slab_and_its_channel(mid_genus):
     specs = genus_specs(mid_genus, 2200.0)
     assert [s[0] for s in specs] == ["convective", "stratus", MID]
     # The stratus: its family's slab, 300 m under its base (genera.STRATUS_FAMILY)
-    assert specs[0][2] == 2200.0 and specs[1][2] == mid_genus.stratus_altitude - 300.0
+    assert specs[0][2] == 2200.0 and specs[1][2] == mid_genus.stratus_altitude_m - 300.0
     assert specs[2][2:] == (3000.0, 1000.0, ("A", 1))
     cube = coverage_cube(mid_genus, "A", 256)
     planes = genus_planes(mid_genus, 256)
@@ -380,7 +380,7 @@ def test_a_genus_inside_another_s_slab_renders(window, mid_genus):
         window.render,
         R,
         executor,
-        altitude=2200.0,
+        altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2),
         genera=mid_genus,
     )
