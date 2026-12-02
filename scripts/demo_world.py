@@ -271,15 +271,15 @@ class WorldDemo(ShowBase):
         if not self.world.spec.fields:
             return {"position": (0.0, 0.0, 0.0)}
         look = self.world.spec.fields[0]
-        centre = np.array(look.position)
+        centre = np.array(look.position_m)
         keep_outs = look.spec.keep_outs
-        if keep_outs and keep_outs[0].end is not None:
-            a, b = np.array(keep_outs[0].centre), np.array(keep_outs[0].end)
+        if keep_outs and keep_outs[0].end_m is not None:
+            a, b = np.array(keep_outs[0].centre_m), np.array(keep_outs[0].end_m)
             return {"position": tuple(centre + a), **_look_along(b - a)}
         shape = look.spec.shape
         extent = {
             Box: lambda s: max(s.half_size_m),
-            Sphere: lambda s: s.radius,
+            Sphere: lambda s: s.radius_m,
             Annulus: lambda s: s.outer_m,
         }.get(type(shape), lambda s: 1000.0)(shape)
         return {
