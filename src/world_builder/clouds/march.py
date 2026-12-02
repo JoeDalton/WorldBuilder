@@ -61,7 +61,7 @@ from numpy.typing import ArrayLike
 from panda3d.core import (
     Camera,
     CardMaker,
-    ColourBlendAttrib,
+    ColorBlendAttrib,
     DepthTestAttrib,
     FrameBufferProperties,
     GraphicsOutput,
@@ -1410,9 +1410,9 @@ def _buffer(
     texture): half-float colour and a half-float aux plane (the cloud's
     distance, in kilometres), or a depth texture."""
     props = FrameBufferProperties()
-    if GraphicsOutput.RTP_colour in targets:
+    if GraphicsOutput.RTP_color in targets:
         props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_colour(True)
+        props.set_float_color(True)
     else:
         props.set_rgba_bits(8, 8, 8, 8)
     if GraphicsOutput.RTP_aux_hrgba_0 in targets:
@@ -1469,11 +1469,11 @@ class _Resolve:
             size,
             sort,
             {
-                GraphicsOutput.RTP_colour: self.colour,
+                GraphicsOutput.RTP_color: self.colour,
                 GraphicsOutput.RTP_aux_hrgba_0: self.distance,
             },
         )
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.set_clear_color_active(False)
         self.card = _fullscreen(
             self.buffer, name, _shader("cloud_march.vert", "cloud_resolve.frag")
         )
@@ -1533,9 +1533,9 @@ class _GroundShadow:
     ) -> None:
         self.texture = texture
         self.buffer = _buffer(
-            app, output, name, size, sort, {GraphicsOutput.RTP_colour: texture}
+            app, output, name, size, sort, {GraphicsOutput.RTP_color: texture}
         )
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.set_clear_color_active(False)
         self.card = _fullscreen(
             self.buffer, name, _shader("cloud_march.vert", "ground_shadow.frag")
         )
@@ -1611,12 +1611,12 @@ class _MarchLayer:
             self._march_size(view),
             sort + 2,
             {
-                GraphicsOutput.RTP_colour: self.colour,
+                GraphicsOutput.RTP_color: self.colour,
                 GraphicsOutput.RTP_aux_hrgba_0: self.distance,
             },
         )
-        self.buffer.set_clear_colour_active(True)
-        self.buffer.set_clear_colour((0.0, 0.0, 0.0, 0.0))
+        self.buffer.set_clear_color_active(True)
+        self.buffer.set_clear_color((0.0, 0.0, 0.0, 0.0))
         self.buffer.set_clear_value(
             GraphicsOutput.RTP_aux_hrgba_0, (0.0, 0.0, 0.0, 0.0)
         )
@@ -2219,10 +2219,10 @@ class CloudMarch:
         self.decks = deck_nodes(self.root, self.radius, slabs)
         self.deck = self.decks[0]
         self.root.set_attrib(
-            ColourBlendAttrib.make(
-                ColourBlendAttrib.M_add,
-                ColourBlendAttrib.O_one,
-                ColourBlendAttrib.O_one_minus_incoming_alpha,
+            ColorBlendAttrib.make(
+                ColorBlendAttrib.M_add,
+                ColorBlendAttrib.O_one,
+                ColorBlendAttrib.O_one_minus_incoming_alpha,
             )
         )
 

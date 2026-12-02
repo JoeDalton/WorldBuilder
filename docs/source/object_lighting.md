@@ -104,9 +104,9 @@ through one `model_<tier>.frag` per shading tier, see
 [PBR](#physically-based-shading) below), with every world shadow per pixel:
 
 - **Colour.** The base colour's texture (`p3d_TextureModulate`, white
-  without one) times the vertex colour (or `set_colour`), the colour scale
-  and the material's base colour (the larger of `baseColour` and `diffuse`:
-  1 without a material, `baseColour` for a PBR one, whose `diffuse` its
+  without one) times the vertex colour (or `set_color`), the colour scale
+  and the material's base colour (the larger of `baseColor` and `diffuse`:
+  1 without a material, `baseColor` for a PBR one, whose `diffuse` its
   metalness darkens). A model authored as displayed is decoded with
   `pow(2.2)`; a glTF one is in linear light already (its colour textures
   are sRGB, which the GPU decodes), so `World.track_light` marks its parts
@@ -186,7 +186,7 @@ sun, the shadows, the air and the tonemap stay the world's:
   white Lambert surface to the sunlight itself, so the diffuse term drops
   simplepbr's 1/pi and the specular term takes pi. A rough dielectric is as
   bright as at the simple tier (`test_a_rough_dielectric_looks_alike_at_every_tier`).
-- **The material**, glTF's as panda3d-gltf loads it: `baseColour`,
+- **The material**, glTF's as panda3d-gltf loads it: `baseColor`,
   `metallic` and `roughness` times the metal-roughness texture
   (`p3d_TextureSelector`: G roughness, B metal), `emission` times its
   texture (`p3d_TextureEmission`), added as linear light before the air.

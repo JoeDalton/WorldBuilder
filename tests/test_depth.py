@@ -284,7 +284,7 @@ def test_the_reversed_camera_hides_what_is_behind(window, distance):
         maker.set_frame(-half, half, -half, half)
         card = app.render.attach_new_node(maker.generate())
         card.set_pos(0.0, d, 0.0)
-        card.set_colour(*colour)
+        card.set_color(*colour)
         card.set_light_off()
         card.set_shader_off()
         card.set_bin("fixed", order)  # the far one drawn last
@@ -370,7 +370,7 @@ def test_drawing_into_the_window_leaves_its_other_render_textures(window):
     output = window.win
     theirs = Texture("theirs")
     output.add_render_texture(
-        theirs, GraphicsOutput.RTM_copy_ram, GraphicsOutput.RTP_colour
+        theirs, GraphicsOutput.RTM_copy_ram, GraphicsOutput.RTP_color
     )
     try:
         camera = ReversedDepthCamera(window, near=1.0, scene_buffer=False)
@@ -423,7 +423,7 @@ def test_the_scene_buffer_takes_the_render_scale_and_the_chain_shows_it(window):
     maker.set_frame(-50.0, 50.0, -50.0, 50.0)
     card = app.render.attach_new_node(maker.generate())
     card.set_pos(0.0, 10.0, 0.0)
-    card.set_colour(0.0, 0.8, 0.0, 1.0)
+    card.set_color(0.0, 0.8, 0.0, 1.0)
     card.set_light_off()
     card.set_shader_off()
     full = (app.win.get_x_size(), app.win.get_y_size())

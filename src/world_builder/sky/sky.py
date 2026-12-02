@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
-    ColourBlendAttrib,
+    ColorBlendAttrib,
     CullBinManager,
     DepthTestAttrib,
     Geom,
@@ -257,10 +257,10 @@ class Sky:
             # added to them: hidden behind the disc, which writes its depth.
             self.stars.set_bin(SKY_BIN, 2)
             self.stars.set_attrib(
-                ColourBlendAttrib.make(
-                    ColourBlendAttrib.M_add,
-                    ColourBlendAttrib.O_one,
-                    ColourBlendAttrib.O_one,
+                ColorBlendAttrib.make(
+                    ColorBlendAttrib.M_add,
+                    ColorBlendAttrib.O_one,
+                    ColorBlendAttrib.O_one,
                 )
             )
             self._show_stars(self._settings.star_fraction)

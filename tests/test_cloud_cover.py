@@ -59,9 +59,9 @@ def _cloud(alpha: float, km: float) -> tuple[Texture, Texture]:
     *km* from the camera."""
     colour, distance = Texture("colour"), Texture("distance")
     colour.setup_2d_texture(1, 1, Texture.T_float, Texture.F_rgba32)
-    colour.set_clear_colour((alpha, alpha, alpha, alpha))
+    colour.set_clear_color((alpha, alpha, alpha, alpha))
     distance.setup_2d_texture(1, 1, Texture.T_float, Texture.F_rgba32)
-    distance.set_clear_colour((km, 0.0, 0.0, 0.0))
+    distance.set_clear_color((km, 0.0, 0.0, 0.0))
     for texture in (colour, distance):
         texture.make_ram_image()
     return colour, distance
@@ -90,7 +90,7 @@ def _red(window) -> float:
 
 @pytest.fixture
 def scene(window):
-    window.set_background_colour(0, 0, 0, 1)
+    window.set_background_color(0, 0, 0, 1)
     # The app's lens and pose, given back after: they are the session's
     # (a lens of its own left on the app's camera reached later tests).
     saved_lens = window.cam.node().get_lens()

@@ -174,8 +174,8 @@ class _Target:
         )
         assert self.output is not None
         # Red where the chain would leave a pixel undrawn.
-        self.output.set_clear_colour_active(True)
-        self.output.set_clear_colour((1, 0, 0, 1))
+        self.output.set_clear_color_active(True)
+        self.output.set_clear_color((1, 0, 0, 1))
         self.texture = Texture("post_target")
         self.output.add_render_texture(self.texture, GraphicsOutput.RTM_copy_ram)
 

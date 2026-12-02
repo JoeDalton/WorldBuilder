@@ -95,7 +95,7 @@ def main() -> None:
     from direct.showbase.ShowBase import ShowBase
 
     base = ShowBase()
-    base.set_background_colour(0.05, 0.05, 0.07, 1)
+    base.set_background_color(0.05, 0.05, 0.07, 1)
     spec = ShapeSpec()
     job = PrototypeJob(spec, seed=args.seed)
     keys = [

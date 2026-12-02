@@ -168,9 +168,9 @@ class TrackedLights:
         toward = -np.asarray(sun_direction, dtype=np.float64)
         toward = np.broadcast_to(toward, direct.shape)
         for tracked, sun, sky, light in zip(self._tracked, direct, ambient, toward):
-            tracked.sun.node().set_colour((*sun, 1.0))
+            tracked.sun.node().set_color((*sun, 1.0))
             tracked.sun.node().set_direction(Vec3(*light))
-            tracked.ambient.node().set_colour((*sky, 1.0))
+            tracked.ambient.node().set_color((*sky, 1.0))
 
     def clear(self) -> None:
         """Untrack every node."""

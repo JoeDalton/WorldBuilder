@@ -61,7 +61,7 @@ def test_the_reversed_camera_follows_the_scene_into_a_post_process_buffer(window
     from direct.filter.FilterManager import FilterManager
 
     manager = FilterManager(window.win, window.cam)
-    assert manager.renderSceneInto(colourtex=Texture("scene")) is not None
+    assert manager.renderSceneInto(colortex=Texture("scene")) is not None
     try:
         buffer = window.cam.node().get_display_region(0).get_window()
         assert buffer != window.win
@@ -185,7 +185,7 @@ def test_sea_light(sea):
     np.testing.assert_allclose(tuple(light), (0.5, 0.25, 0.0))
     # The shader decodes the reflection as display colours, so where it
     # renders nothing it must find the lit water's colour tonemapped.
-    clear = made.refl_buffer.get_clear_colour()
+    clear = made.refl_buffer.get_clear_color()
     lit = np.multiply(tuple(made._water_colour), (0.5, 0.25, 0.0))
     np.testing.assert_allclose(tuple(clear)[:3], aces_tonemap(lit), atol=1e-6)
     # The sun's share apart (the shadows dim it per pixel): the clear colour
@@ -193,7 +193,7 @@ def test_sea_light(sea):
     made.set_light((0.2, 0.1, 0.0), sun=(0.3, 0.15, 0.0))
     sun = made._frame_inputs["iWaterSun"][0]
     np.testing.assert_allclose(tuple(sun), (0.3, 0.15, 0.0))
-    clear = made.refl_buffer.get_clear_colour()
+    clear = made.refl_buffer.get_clear_color()
     np.testing.assert_allclose(tuple(clear)[:3], aces_tonemap(lit), atol=1e-6)
 
 
@@ -460,7 +460,7 @@ def test_the_gpu_reads_each_chunks_values(window, terrain):
     width = max(slots) + 1
     props = FrameBufferProperties()
     props.set_rgba_bits(32, 32, 32, 32)
-    props.set_float_colour(True)
+    props.set_float_color(True)
     texture = Texture("chunk_table_check")
     buffer = window.win.make_texture_buffer(
         "chunk_table_check", width, 3, texture, True, props

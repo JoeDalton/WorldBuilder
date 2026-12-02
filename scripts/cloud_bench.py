@@ -312,7 +312,7 @@ class CloudBench(ShowBase):
         self.disable_mouse()
         self.camLens.set_near_far(1.0, INITIAL_FAR_M)
         self.camLens.set_fov(70)
-        self.set_background_colour(0.0, 0.0, 0.0, 1.0)
+        self.set_background_color(0.0, 0.0, 0.0, 1.0)
         self.settings = settings
 
         self.spec = parse_world(tools.DEFAULT_WORLD).home_body().spec
@@ -363,7 +363,7 @@ class CloudBench(ShowBase):
         self.probe = self.loader.load_model("models/smiley")
         self.probe.set_texture_off(1)
         self.probe.set_light_off(1)
-        self.probe.set_colour(0.0, 0.0, 0.0, 1.0)
+        self.probe.set_color(0.0, 0.0, 0.0, 1.0)
         self.probe.set_scale(PROBE_RADIUS)  # a unit sphere
         self.probe.reparent_to(self.render)
         #: The probe in the planet frame, None = not shown

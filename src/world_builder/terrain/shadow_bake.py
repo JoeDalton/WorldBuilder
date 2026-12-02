@@ -170,7 +170,7 @@ class CeilingBake(_Bake):
         self.texture.set_minfilter(SamplerState.FT_linear)
         props = FrameBufferProperties()
         props.set_rgba_bits(16, 16, 0, 0)
-        props.set_float_colour(True)
+        props.set_float_color(True)
         engine = output.get_engine()
         self.buffer = engine.make_output(
             output.get_pipe(),
@@ -187,8 +187,8 @@ class CeilingBake(_Bake):
         mode = GraphicsOutput.RTM_bind_or_copy
         if to_ram:
             mode = GraphicsOutput.RTM_copy_ram
-        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_colour)
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_color)
+        self.buffer.set_clear_color_active(False)
         self.root = NodePath("terrain_shadow_bake")
         self.root.set_shader(
             Shader.load(
@@ -302,7 +302,7 @@ class LocalBake(_Bake):
         self.texture.set_wrap_v(SamplerState.WM_clamp)
         props = FrameBufferProperties()
         props.set_rgba_bits(32, 32, 0, 0)
-        props.set_float_colour(True)
+        props.set_float_color(True)
         engine = output.get_engine()
         self.buffer = engine.make_output(
             output.get_pipe(),
@@ -319,8 +319,8 @@ class LocalBake(_Bake):
         mode = GraphicsOutput.RTM_bind_or_copy
         if to_ram:
             mode = GraphicsOutput.RTM_copy_ram
-        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_colour)
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_color)
+        self.buffer.set_clear_color_active(False)
         self.root = NodePath("local_terrain_shadow_bake")
         self.root.set_shader(
             Shader.load(

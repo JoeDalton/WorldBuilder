@@ -138,7 +138,7 @@ class Bench:
     def _buffer(self, name: str, res: int):
         fbp = FrameBufferProperties()
         fbp.set_rgba_bits(32, 32, 32, 32)
-        fbp.set_float_colour(True)
+        fbp.set_float_color(True)
         fbp.set_depth_bits(24)
         buffer = self.base.graphicsEngine.make_output(
             self.base.pipe,
@@ -152,7 +152,7 @@ class Bench:
         )
         tex = Texture(name)
         buffer.add_render_texture(tex, GraphicsOutput.RTM_copy_ram)
-        buffer.set_clear_colour(LVecBase4f(0, 0, 0, -1))
+        buffer.set_clear_color(LVecBase4f(0, 0, 0, -1))
         buffer.set_active(False)
         lens = OrthographicLens()
         cam = self.base.make_camera(buffer, lens=lens)

@@ -211,7 +211,7 @@ class WorldDemo(ShowBase):
         self.disable_mouse()
         self._clock = ClockObject.get_global_clock()
         self.camLens.set_fov(70)
-        self.set_background_colour(0.0, 0.0, 0.0, 1.0)
+        self.set_background_color(0.0, 0.0, 0.0, 1.0)
         self.settings = settings or WorldSettings()
         self.speed = SPEED
         self.cam_world = np.zeros(3)

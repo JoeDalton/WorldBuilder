@@ -48,7 +48,7 @@ def _blank() -> Texture:
     """A 1 x 1 texture with no cloud: the samplers' input without clouds."""
     texture = Texture("cloud_cover_blank")
     texture.setup_2d_texture(1, 1, Texture.T_unsigned_byte, Texture.F_rgba8)
-    texture.set_clear_colour((0.0, 0.0, 0.0, 0.0))
+    texture.set_clear_color((0.0, 0.0, 0.0, 0.0))
     texture.make_ram_image()
     return texture
 

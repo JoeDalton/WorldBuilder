@@ -148,8 +148,8 @@ def main() -> None:
     from direct.showbase.ShowBase import ShowBase
 
     base = ShowBase(windowType="offscreen")
-    base.set_background_colour(0, 0, 0, 0)
-    base.win.set_clear_colour(LVecBase4f(0, 0, 0, 0))
+    base.set_background_color(0, 0, 0, 0)
+    base.win.set_clear_color(LVecBase4f(0, 0, 0, 0))
     base.disable_mouse()
     shader = Shader.make(Shader.SL_GLSL, VERT, FRAG)
     lens = OrthographicLens()

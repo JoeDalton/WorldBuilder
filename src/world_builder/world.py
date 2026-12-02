@@ -1978,10 +1978,10 @@ class World:
         )
         scale = self.light_scale
         if self.sun_light is not None:
-            self.sun_light.node().set_colour((*(direct[0] * scale), 1.0))
+            self.sun_light.node().set_color((*(direct[0] * scale), 1.0))
             toward = self._sun_toward(camera)
             self.sun_light.node().set_direction(Vec3(*(-toward)))
-            self.ambient_light.node().set_colour((*(ambient[0] * scale), 1.0))
+            self.ambient_light.node().set_color((*(ambient[0] * scale), 1.0))
         count = len(tracked)
         if count:
             self.tracked.apply(

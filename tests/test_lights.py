@@ -68,10 +68,10 @@ def test_positions_and_colours_in_order_and_removed_nodes_dropped(scene):
     np.testing.assert_allclose(lights.positions(), [[1, 2, 3], [-4, 5, 6]])
     lights.apply([[1.0, 0.5, 0.25], [0.0, 0.0, 0.0]], [[0.1] * 3, [0.2] * 3], (0, 0, 1))
     sun = scene.find("**/a_sun").node()
-    assert tuple(sun.get_colour())[:3] == pytest.approx((1.0, 0.5, 0.25))
+    assert tuple(sun.get_color())[:3] == pytest.approx((1.0, 0.5, 0.25))
     assert tuple(sun.get_direction()) == pytest.approx((0.0, 0.0, -1.0))
     sky = scene.find("**/b_ambient").node()
-    assert tuple(sky.get_colour())[:3] == pytest.approx((0.2, 0.2, 0.2))
+    assert tuple(sky.get_color())[:3] == pytest.approx((0.2, 0.2, 0.2))
     a.remove_node()
     assert lights.nodes == [b]
     np.testing.assert_allclose(lights.positions(), [[-4, 5, 6]])

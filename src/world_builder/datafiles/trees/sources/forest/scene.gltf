@@ -3254,7 +3254,7 @@
   ],
   "images": [
     {
-      "uri": "textures/Background_Tree_Atlas_baseColour.png"
+      "uri": "textures/Background_Tree_Atlas_baseColor.png"
     },
     {
       "uri": "textures/Background_Tree_Atlas_metallicRoughness.png"
@@ -3263,7 +3263,7 @@
       "uri": "textures/Background_Tree_Atlas_normal.png"
     },
     {
-      "uri": "textures/Rocks_baseColour.png"
+      "uri": "textures/Rocks_baseColor.png"
     },
     {
       "uri": "textures/Rocks_metallicRoughness.png"
@@ -3272,7 +3272,7 @@
       "uri": "textures/Rocks_normal.png"
     },
     {
-      "uri": "textures/Tree_Branches_01_baseColour.png"
+      "uri": "textures/Tree_Branches_01_baseColor.png"
     },
     {
       "uri": "textures/Tree_Branches_01_metallicRoughness.png"
@@ -3281,13 +3281,13 @@
       "uri": "textures/Tree_Branches_01_normal.png"
     },
     {
-      "uri": "textures/Tree_Branches_02_baseColour.png"
+      "uri": "textures/Tree_Branches_02_baseColor.png"
     },
     {
       "uri": "textures/Tree_Branches_02_normal.png"
     },
     {
-      "uri": "textures/Tree_Trunk_01_baseColour.png"
+      "uri": "textures/Tree_Trunk_01_baseColor.png"
     },
     {
       "uri": "textures/Tree_Trunk_01_metallicRoughness.png"
@@ -3296,7 +3296,7 @@
       "uri": "textures/Tree_Trunk_01_normal.png"
     },
     {
-      "uri": "textures/Tree_Trunk_02_baseColour.png"
+      "uri": "textures/Tree_Trunk_02_baseColor.png"
     },
     {
       "uri": "textures/Tree_Trunk_02_metallicRoughness.png"
@@ -3324,7 +3324,7 @@
         "index": 2
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 0
         },
         "metallicFactor": 0.0,
@@ -3343,7 +3343,7 @@
         "index": 4
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 3
         },
         "metallicFactor": 0.0,
@@ -3370,7 +3370,7 @@
         "index": 8
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 6
         },
         "metallicFactor": 0.0,
@@ -3397,7 +3397,7 @@
         "index": 10
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 9
         },
         "metallicFactor": 0.0,
@@ -3411,7 +3411,7 @@
         "index": 13
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 11
         },
         "metallicFactor": 0.0,
@@ -3427,7 +3427,7 @@
         "index": 16
       },
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 14
         },
         "metallicFactor": 0.0,

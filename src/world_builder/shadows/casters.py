@@ -42,7 +42,7 @@ from numpy.typing import ArrayLike
 from panda3d.core import (
     BitMask32,
     Camera,
-    ColourWriteAttrib,
+    ColorWriteAttrib,
     CullFaceAttrib,
     FrameBufferProperties,
     GraphicsOutput,
@@ -152,7 +152,7 @@ class CasterMap:
         self.camera.node().set_initial_state(
             RenderState.make(
                 ShaderAttrib.make(_depth_shader()),
-                ColourWriteAttrib.make(ColourWriteAttrib.C_off),
+                ColorWriteAttrib.make(ColorWriteAttrib.C_off),
                 CullFaceAttrib.make_reverse(),
                 TextureAttrib.make_off(),
                 1000,  # over the casters' own
@@ -197,7 +197,7 @@ class CasterMap:
 
     def _make_buffer(self, size: int) -> None:
         props = FrameBufferProperties()
-        props.set_rgb_colour(False)
+        props.set_rgb_color(False)
         props.set_depth_bits(32)
         props.set_float_depth(True)
         engine = self._output.get_engine()
@@ -223,7 +223,7 @@ class CasterMap:
         self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_depth)
         self.buffer.set_clear_depth_active(True)
         self.buffer.set_clear_depth(1.0)
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.set_clear_color_active(False)
         self.buffer.make_display_region().set_camera(self.camera)
         self.buffer.set_active(False)
         self._nodes = [node for node in self._nodes if not node.is_empty()]

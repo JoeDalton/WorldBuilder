@@ -211,7 +211,7 @@
   ],
   "images": [
     {
-      "uri": "textures/Tree_Pine_Snowy_baseColour.png"
+      "uri": "textures/Tree_Pine_Snowy_baseColor.png"
     }
   ],
   "materials": [
@@ -223,7 +223,7 @@
       },
       "name": "Tree_Pine_Snowy",
       "pbrMetallicRoughness": {
-        "baseColourTexture": {
+        "baseColorTexture": {
           "index": 0
         },
         "metallicFactor": 0.0

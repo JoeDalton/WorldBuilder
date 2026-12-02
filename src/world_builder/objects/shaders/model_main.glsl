@@ -27,13 +27,13 @@
 
 // The base colour's texture stage (white without one).
 uniform sampler2D p3d_TextureModulate;
-uniform vec4 p3d_ColourScale;
-// Without a material: baseColour 0 and diffuse 1, roughness 1 (matte),
-// metallic 0, emission 0. A PBR material's diffuse is its baseColour times
-// (1 - metallic), an older one's baseColour its diffuse: the larger of the
+uniform vec4 p3d_ColorScale;
+// Without a material: baseColor 0 and diffuse 1, roughness 1 (matte),
+// metallic 0, emission 0. A PBR material's diffuse is its baseColor times
+// (1 - metallic), an older one's baseColor its diffuse: the larger of the
 // two is the base colour in every case.
 uniform struct {
-    vec4 baseColour;
+    vec4 baseColor;
     vec4 diffuse;
     vec4 emission;
     float roughness;
@@ -71,7 +71,7 @@ uniform float uGroundAlbedo;  // the ground under the model (its bounce)
 // The node's own sun (TrackedLights): the sunlight where the model is, in
 // every world shadow, times uLightScale.
 uniform struct p3d_LightSourceParameters {
-    vec4 colour;
+    vec4 color;  // Panda's name: must be spelled "color"
 } p3d_LightSource[1];
 // The sky-view table's mip levels a fully rough reflection reads: a 256
 // texel table blurred to 8 texels (level 5); further, its two halves (the
@@ -125,14 +125,14 @@ vec3 groundLight(vec3 up, vec3 L, vec3 skylight) {
     if (uShadowSelf < 0) {
         return vec3(0.0);
     }
-    vec3 sun = p3d_LightSource[0].colour.rgb / uLightScale;
+    vec3 sun = p3d_LightSource[0].color.rgb / uLightScale;
     return uGroundAlbedo * (sun * max(dot(L, up), 0.0) + skylight);
 }
 #endif
 
 void main() {
     vec4 texel = texture(p3d_TextureModulate, vUv);
-    vec4 factor = vColour * p3d_ColourScale * max(p3d_Material.baseColour, p3d_Material.diffuse);
+    vec4 factor = vColour * p3d_ColorScale * max(p3d_Material.baseColor, p3d_Material.diffuse);
     vec4 base = texel * factor;
     vec3 albedo = uBaseLinear != 0 ? clamp(base.rgb, 0.0, 1.0)
                                    : pow(clamp(base.rgb, 0.0, 1.0), vec3(2.2));

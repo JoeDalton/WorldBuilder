@@ -78,13 +78,13 @@ class _Map:
         self.texture = Texture(name)
         props = FrameBufferProperties()
         props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_colour(True)
+        props.set_float_color(True)
         self.buffer = output.make_texture_buffer(
             name, size, size, self.texture, to_ram, props
         )
         # Before every camera that reads it, and only when asked.
         self.buffer.set_sort(-300)
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.set_clear_color_active(False)
         self.buffer.set_active(False)
         for setter in (self.texture.set_wrap_u, self.texture.set_wrap_v):
             setter(SamplerState.WM_clamp)

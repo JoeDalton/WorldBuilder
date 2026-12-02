@@ -12,7 +12,7 @@ uniform vec3 uCamRender;               // the MAIN camera, render frame (the mir
 in vec4 p3d_Vertex;
 in vec3 p3d_Normal;
 in vec2 p3d_MultiTexCoord0;
-in vec4 p3d_Colour;
+in vec4 p3d_Color;
 in vec4 p3d_Tangent;                   // glTF's (0 without: model_main.glsl's frame from the screen)
 
 out vec3 vRelPos;   // from the camera, render frame
@@ -29,6 +29,6 @@ void main() {
     // Scaled unevenly too: the inverse transpose.
     vNormal = transpose(inverse(mat3(p3d_ModelMatrix))) * p3d_Normal;
     vUv = (p3d_TextureMatrix[0] * vec4(p3d_MultiTexCoord0, 0.0, 1.0)).xy;
-    vColour = p3d_Colour;
+    vColour = p3d_Color;
     vTangent = vec4(mat3(p3d_ModelMatrix) * p3d_Tangent.xyz, p3d_Tangent.w);
 }

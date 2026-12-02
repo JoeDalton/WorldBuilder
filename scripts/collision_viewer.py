@@ -105,7 +105,7 @@ class Collider:
     def paint(self, colour) -> None:
         # Priority 1: the LineSegs under the visual carry their own
         # vertex-colour state, which would otherwise win.
-        self.holder.set_colour(*colour, 1)
+        self.holder.set_color(*colour, 1)
 
 
 class Viewer:
@@ -123,7 +123,7 @@ class Viewer:
         lens.set_near_far(1.0, 300_000.0)
         lens.set_fov(60.0)
         base.disableMouse()
-        base.set_background_colour(0.55, 0.7, 0.9, 1.0)
+        base.set_background_color(0.55, 0.7, 0.9, 1.0)
         self.text = base.aspect2d.attach_new_node(TextNode("readout"))
         self.text.node().set_text_colour(1, 1, 1, 1)
         self.text.node().set_shadow(0.05, 0.05)
@@ -302,12 +302,12 @@ class Viewer:
             collider = self.by_path[entry.from_node_path]
             colour = SENSOR_HIT if kind == "sensor" else HIT
             collider.paint(colour)
-            lines.set_colour(*colour)
+            lines.set_color(*colour)
             if kind == "laser":
                 hit_lasers.add(id(collider))
             lines.move_to(point)
             lines.draw_to(point + normal * 0.5)
-            lines.set_colour(1, 1, 1, 1)
+            lines.set_color(1, 1, 1, 1)
             lines.move_to(point)
             lines.draw_to(point + normal * 25.0)
         self.marks.attach_new_node(lines.create())

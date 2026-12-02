@@ -937,7 +937,7 @@ steps below; FRAME_COST_PLAN.md, performance.md §38-40).
   colour textures as sRGB, and the model shader decoded them again (too
   dark, too saturated). `objects.mark_model` marks the parts authored in
   linear light (on each geom's state); the base colour is now a PBR
-  material's `baseColour` (its `diffuse` is darkened by its metalness).
+  material's `baseColor` (its `diffuse` is darkened by its metalness).
 
 ## [0.4.0] 2026-11-12
 

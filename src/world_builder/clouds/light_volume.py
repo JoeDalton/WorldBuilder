@@ -380,7 +380,7 @@ class _Atlas:
         self.texture.set_minfilter(SamplerState.FT_linear)
         props = FrameBufferProperties()
         props.set_rgba_bits(16, 16, 0, 0)
-        props.set_float_colour(True)
+        props.set_float_color(True)
         engine = output.get_engine()
         self.buffer = engine.make_output(
             output.get_pipe(),
@@ -397,8 +397,8 @@ class _Atlas:
         mode = (
             GraphicsOutput.RTM_copy_ram if to_ram else GraphicsOutput.RTM_bind_or_copy
         )
-        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_colour)
-        self.buffer.set_clear_colour_active(False)  # slices kept between frames
+        self.buffer.add_render_texture(self.texture, mode, GraphicsOutput.RTP_color)
+        self.buffer.set_clear_color_active(False)  # slices kept between frames
         self.buffer.set_active(False)
         self.region = self.buffer.make_display_region()
         self.chart = PTA_LVecBase4f.empty_array(4)

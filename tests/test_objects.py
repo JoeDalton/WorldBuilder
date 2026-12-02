@@ -331,10 +331,10 @@ def _card_pixel(
     if mark:
         mark_model(model)
     sky = root.attach_new_node(AmbientLight("sky"))
-    sky.node().set_colour((*(_CARD_SKY * 0.5), 1.0))
+    sky.node().set_color((*(_CARD_SKY * 0.5), 1.0))
     model.set_light(sky)
     direct = root.attach_new_node(DirectionalLight("sun"))  # as TrackedLights
-    direct.node().set_colour((*(np.array(_CARD_SUN) * 0.5), 1.0))
+    direct.node().set_color((*(np.array(_CARD_SUN) * 0.5), 1.0))
     direct.node().set_direction(Vec3(*(-sun)))
     model.set_light(direct)
     lighting.apply(model)
@@ -429,7 +429,7 @@ def _pbr_twin(
 def _pbr_material(base, metallic, roughness, emission=None):
     def setup(card):
         material = Material()
-        material.set_base_colour((*base, 1.0))
+        material.set_base_color((*base, 1.0))
         material.set_metallic(metallic)
         material.set_roughness(roughness)
         if emission is not None:
@@ -444,7 +444,7 @@ def test_the_model_shader_lights_and_tonemaps_as_the_terrain(window):
     decoded, Lambert under the sun plus the sky light (its ambient light,
     less the light scale), exposed and tonemapped as the terrain is; no
     channel clipped."""
-    got = _card_pixel(window, SIMPLE, lambda card: card.set_colour(0.8, 0.6, 0.4, 1.0))
+    got = _card_pixel(window, SIMPLE, lambda card: card.set_color(0.8, 0.6, 0.4, 1.0))
     albedo = np.array([0.8, 0.6, 0.4]) ** 2.2
     lambert = 1.0 / math.sqrt(2.0)
     linear = albedo * (np.array(_CARD_SUN) * lambert + _CARD_SKY)
@@ -507,7 +507,7 @@ def test_an_srgb_texture_is_decoded_once(window):
     for shading in (SIMPLE, PBR):
         got = _card_pixel(window, shading, textured, mark=True)
         expected = _card_pixel(
-            window, shading, lambda card: card.set_colour(*colour, 1.0)
+            window, shading, lambda card: card.set_color(*colour, 1.0)
         )
         np.testing.assert_allclose(got, expected, atol=3 / 255.0)
         twice = _card_pixel(window, shading, textured)  # not marked
@@ -638,7 +638,7 @@ def test_gltf_occlusion_reads_the_maps_panda3d_gltf_drops(tmp_path):
 def _named_material(name, base, metallic, roughness, selector=None):
     def setup(card):
         material = Material(name)
-        material.set_base_colour((*base, 1.0))
+        material.set_base_color((*base, 1.0))
         material.set_metallic(metallic)
         material.set_roughness(roughness)
         card.set_material(material)

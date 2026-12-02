@@ -423,8 +423,8 @@ def test_panda_lights_are_the_light_at_the_camera_scaled():
     camera = np.array([0.0, 0.0, R + 10.0])
     world._light(camera, camera + world.tracked.positions())
 
-    world.sun_light.node().set_colour.assert_called_once_with((0.5, 0.5, 0.5, 1.0))
-    world.ambient_light.node().set_colour.assert_called_once_with(
+    world.sun_light.node().set_color.assert_called_once_with((0.5, 0.5, 0.5, 1.0))
+    world.ambient_light.node().set_color.assert_called_once_with(
         (0.25, 0.25, 0.25, 1.0)
     )
 
@@ -523,10 +523,10 @@ def test_one_light_call_lights_the_camera_the_nodes_and_the_sea():
 
     assert calls == [3]
     direct, ambient = world.light_at(camera)
-    assert world.sun_light.node().set_colour.call_args[0][0][:3] == pytest.approx(
+    assert world.sun_light.node().set_color.call_args[0][0][:3] == pytest.approx(
         tuple(direct)
     )
-    ball_sun = world.tracked.render.find("**/ball_sun").node().get_colour()
+    ball_sun = world.tracked.render.find("**/ball_sun").node().get_color()
     expected, _ = world.light_at(camera + [0.0, 2e5, 0.0])
     np.testing.assert_allclose(tuple(ball_sun)[:3], expected, rtol=1e-6)
     sea = np.array([0.0, 0.0, R])
@@ -603,11 +603,11 @@ def test_a_tracked_node_is_lit_where_it_is():
 
     world.update(origin)
 
-    camera_sun = world.sun_light.node().set_colour.call_args[0][0]
+    camera_sun = world.sun_light.node().set_color.call_args[0][0]
     assert camera_sun[:3] == pytest.approx((1.0, 1.0, 1.0))  # 2.0 * 0.5
     ball_sun = world.tracked.render.find("**/ball_sun").node()
-    assert tuple(ball_sun.get_colour())[:3] == pytest.approx((0.0, 0.0, 0.0), abs=1e-6)
-    ball_sky = world.tracked.render.find("**/ball_ambient").node().get_colour()
+    assert tuple(ball_sun.get_color())[:3] == pytest.approx((0.0, 0.0, 0.0), abs=1e-6)
+    ball_sky = world.tracked.render.find("**/ball_ambient").node().get_color()
     expected = 0.5 * np.asarray(planet.look.ambient) * ECLIPSE_SKY_FLOOR
     np.testing.assert_allclose(tuple(ball_sky)[:3], expected, rtol=1e-4)
     world.untrack_light(ball)
@@ -961,7 +961,7 @@ def test_a_whole_world(window, monkeypatch):
         up = planet.ocean.frame.get_quat(window.render).get_up()
         np.testing.assert_allclose(np.array(up), nadir, atol=1e-5)
         assert window.render.has_light(world.sun_light)
-        assert world.sun_light.node().get_colour()[0] > 0.0
+        assert world.sun_light.node().get_color()[0] > 0.0
     finally:
         depth.destroy()
         world.destroy()
@@ -988,7 +988,7 @@ def test_open_space_builds_and_draws(window):
         for _ in range(2):
             world.update(np.array([5e6, 0.0, 0.0]), far=1e6)
             window.graphicsEngine.render_frame()
-        sun = np.array(world.sun_light.node().get_colour())[:3]
+        sun = np.array(world.sun_light.node().get_color())[:3]
         # 5,000 km off the reference distance: 1e-4 of the light
         np.testing.assert_allclose(
             sun,
@@ -1000,7 +1000,7 @@ def test_open_space_builds_and_draws(window):
             ),
             rtol=1e-4,
         )
-        ambient = np.array(world.ambient_light.node().get_colour())[:3]
+        ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_allclose(ambient, [0.05, 0.05, 0.1], rtol=1e-6)
     finally:
         world.destroy()
@@ -1022,8 +1022,8 @@ def test_a_world_without_sun_nor_ambient_gives_no_light(window):
         for _ in range(2):
             world.update(np.array([5e6, 0.0, 0.0]), far=1e6)
             window.graphicsEngine.render_frame()
-        sun = np.array(world.sun_light.node().get_colour())[:3]
-        ambient = np.array(world.ambient_light.node().get_colour())[:3]
+        sun = np.array(world.sun_light.node().get_color())[:3]
+        ambient = np.array(world.ambient_light.node().get_color())[:3]
         np.testing.assert_array_equal(sun, 0.0)
         np.testing.assert_array_equal(ambient, 0.0)
         # its dark stand-in has no surface: no disc drawn, no magma

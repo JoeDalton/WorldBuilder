@@ -185,7 +185,7 @@ def _shoot(window, field, camera_world, look, near=10.0, view=None):
     (its lens's near plane set to *near*)."""
     from world_builder.depth import reversed_lens
 
-    window.set_background_colour(0, 0, 0, 1)
+    window.set_background_color(0, 0, 0, 1)
     window.camLens.set_near_far(near, 1.0e9)
     window.camera.set_pos(0.0, 0.0, 0.0)
     window.camera.look_at(*look)

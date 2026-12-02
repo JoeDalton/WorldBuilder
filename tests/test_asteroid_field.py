@@ -597,7 +597,7 @@ UPLOAD_FRAMES = 5
 
 def test_the_field_draws_its_rocks(window, built_field):
     field, _ = built_field
-    window.set_background_colour(0, 0, 0, 1)
+    window.set_background_color(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     image = _frame(window, field, camera)
@@ -630,7 +630,7 @@ def test_far_rocks_keep_their_textured_colour(window, built_field):
     mean colours mixed by weight made rocks of 10 % ice 1.5 times brighter
     and grey)."""
     field, _ = built_field
-    window.set_background_colour(0, 0, 0, 1)
+    window.set_background_color(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     try:
@@ -683,7 +683,7 @@ def test_pbr_rocks_are_as_bright_as_the_gloss_lit_ones(window, built_field):
     (live, uPbr), in the same units: a rough rock keeps its brightness and
     colour, the specular aside."""
     field, _ = built_field
-    window.set_background_colour(0, 0, 0, 1)
+    window.set_background_color(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     kept = field.settings

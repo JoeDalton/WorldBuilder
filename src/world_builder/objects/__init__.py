@@ -200,7 +200,7 @@ def _authored_linear(state: Any) -> bool:
                 return True
     if state.has_attrib(MaterialAttrib):
         material = state.get_attrib(MaterialAttrib).get_material()
-        if material is not None and material.has_base_colour():
+        if material is not None and material.has_base_color():
             return True
     return False
 

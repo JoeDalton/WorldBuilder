@@ -51,7 +51,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
-    ColourBlendAttrib,
+    ColorBlendAttrib,
     CullFaceAttrib,
     DepthTestAttrib,
     Geom,
@@ -535,10 +535,10 @@ class FieldHaze:
         self.set_depth_mode(DEPTH_STANDARD)
         node.set_attrib(CullFaceAttrib.make(CullFaceAttrib.M_cull_none))
         node.set_attrib(
-            ColourBlendAttrib.make(
-                ColourBlendAttrib.M_add,
-                ColourBlendAttrib.O_incoming_alpha,
-                ColourBlendAttrib.O_one_minus_incoming_alpha,
+            ColorBlendAttrib.make(
+                ColorBlendAttrib.M_add,
+                ColorBlendAttrib.O_incoming_alpha,
+                ColorBlendAttrib.O_one_minus_incoming_alpha,
             )
         )
         if not enabled:

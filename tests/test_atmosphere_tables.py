@@ -255,7 +255,7 @@ void main() { gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex; }
     target = Texture("evaluate")
     props = FrameBufferProperties()
     props.set_rgba_bits(32, 32, 32, 32)
-    props.set_float_colour(True)
+    props.set_float_color(True)
     engine = window.graphicsEngine
     buffer = engine.make_output(
         window.pipe,

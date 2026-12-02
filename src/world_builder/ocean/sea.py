@@ -314,7 +314,7 @@ class Sea:
         self._frame_inputs["iWaterLight"][0] = LVecBase3f(*light)
         self._frame_inputs["iWaterSun"][0] = LVecBase3f(*sun)
         total = np.asarray(light) + np.asarray(sun)
-        self.refl_buffer.set_clear_colour(self._clear_colour(total))
+        self.refl_buffer.set_clear_color(self._clear_colour(total))
 
     @property
     def settings(self) -> OceanSettings:
@@ -582,7 +582,7 @@ class Sea:
         )
         # Cleared to the water's colour: where the camera renders nothing,
         # the reflection blends into the water.
-        self.refl_buffer.set_clear_colour(clear_colour)
+        self.refl_buffer.set_clear_color(clear_colour)
         self.refl_buffer.make_display_region(0, 1, 0, 1).set_camera(self.refl_cam)
         uv_scale = LVecBase2f(
             buf_w / compute_next_power_of_2(buf_w),
@@ -597,7 +597,7 @@ class Sea:
         # Whether the pass runs, as update set it (the old buffer's own
         # is_active() is False until its first frame has opened it).
         active = old.is_active() if self._showing is None else self._showing
-        clear = old.get_clear_colour()
+        clear = old.get_clear_color()
         self.app.graphicsEngine.remove_window(old)
         self.refl_tex, uv_scale = self._make_reflection_buffer(
             self._settings.reflection_scale, clear

@@ -101,7 +101,7 @@ class SkyView:
         self.texture.set_wrap_v(SamplerState.WM_clamp)
         props = FrameBufferProperties()
         props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_colour(True)
+        props.set_float_color(True)
         engine = output.get_engine()
         self.buffer = engine.make_output(
             output.get_pipe(),
@@ -118,9 +118,9 @@ class SkyView:
         if self.buffer is None:
             raise RuntimeError("no offscreen buffer for the sky-view table")
         self.buffer.add_render_texture(
-            self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_colour
+            self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
         )
-        self.buffer.set_clear_colour_active(False)
+        self.buffer.set_clear_color_active(False)
         self.root = NodePath("sky_view_bake")
         self.root.set_shader(
             Shader.load(
