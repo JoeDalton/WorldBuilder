@@ -183,7 +183,7 @@ TURN_SUN: tuple = (210.0, 35.0)
 def _start(demo: WorldDemo, flight: str) -> None:
     """Put the camera at a flight's start, boosted, its keys held."""
     spec = demo.home.look.spec
-    lat, lon = spec.reference_lat, spec.reference_lon
+    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
     if flight == "turn":
         # Turning on the spot (A held: yaw at the demo's rate), no move.
         pose = TURN_POSE or (lat, lon, 3000.0, 0.0, 0.0)
@@ -272,7 +272,7 @@ def run(
         finest.append(demo.planet.terrain.stats["finest"])
         last = now
         if flight == "sun":
-            sun = demo.world.world.sun_geometry
+            sun = demo.world.world.star_geometry
             gap = np.linalg.norm(demo.cam_world - sun.position)
             if gap < 1.5 * sun.radius:
                 break

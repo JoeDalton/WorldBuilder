@@ -218,7 +218,7 @@ def sun_view_pose(demo, radii: float) -> tuple:
 
     :param demo: a ``demo_world.WorldDemo``, its sun with a position
     """
-    sun = demo.world.world.sun_geometry
+    sun = demo.world.world.star_geometry
     centre = sun.position
     home = demo.home
     out = (home.position - centre) / np.linalg.norm(home.position - centre)
@@ -257,7 +257,7 @@ def prominence_view_pose(demo, radii: float | None) -> tuple | None:
         None without prominences
     """
     world = demo.world.world
-    disc = world.sun_disc
+    disc = world.star_disc
     if disc is None or disc.prominences is None or disc.prominences.count == 0:
         return None
     from world_builder.sky.prominences import instances
@@ -265,7 +265,7 @@ def prominence_view_pose(demo, radii: float | None) -> tuple | None:
     insts = instances(disc.prominences, disc.time)
     # not an eruption: by then a faint swell far over the surface
     best = max(insts, key=lambda i: i.envelope * i.height * (not i.erupting))
-    sun = world.sun_geometry
+    sun = world.star_geometry
     to_world = disc.frame_at(disc.time).T  # the star's frame -> world
     apex = sun.position + sun.radius * (
         to_world @ (best.centre + best.radius * best.up)

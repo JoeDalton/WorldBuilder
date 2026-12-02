@@ -12,8 +12,8 @@ The light along a ray is summed by ``shaders/envelope.glsl``'s frame (the ray
 in the body's frame, from the camera to the envelope's edge, in the angle
 substitution s = h tan(theta) that makes r^-k smooth) and
 ``sky/shaders/corona.glsl``'s model. This module holds the look
-(:class:`CoronaLook`, world file ``star.corona``), what the shader is given
-(:func:`shader_inputs`) and the NumPy twins (:func:`corona`,
+(:class:`CoronaLook`, world file ``corona``, beside ``is_star: true``),
+what the shader is given (:func:`shader_inputs`) and the NumPy twins (:func:`corona`,
 :func:`dipole_field`).
 """
 
@@ -67,58 +67,58 @@ class CoronaField(enum.Enum):
 
 @dataclass(frozen=True)
 class CoronaLook:
-    """The star's corona (world file ``star.corona``): its light, fall-off,
-    reach and structure. Sizes in its radii; the gain a share of the disc's
-    light.
+    """The star's corona (world file ``corona``, beside ``is_star: true``):
+    its light, fall-off, reach and structure. Sizes in its radii; the gain a
+    share of the disc's light.
 
-    :ivar gain: its light just past the limb, seen from afar (the Sun's
+    :ivar gain_light: its light just past the limb, seen from afar (the Sun's
         ~1e-6, shown in eclipses)
     :ivar falloff: k, its light falling as r^-k (over 2: finite)
-    :ivar reach: where it has faded out, radii from the centre
-    :ivar color: its tint over the star's light, linear
+    :ivar reach_radii: where it has faded out, radii from the centre
+    :ivar colour: its tint over the star's light, linear
     :ivar field: its structure (:class:`CoronaField`)
     :ivar streamers: the rays' contrast (``rays``)
     :ivar helmet: the closed loops' and the sheet's brightening (``dipole``:
         their light 1 + helmet)
     :ivar holes: the open field's light over the poles (``dipole``)
-    :ivar cusp: where the loops open, radii from the centre (``dipole``;
+    :ivar cusp_radii: where the loops open, radii from the centre (``dipole``;
         the Sun's ~2.5): the helmets' tips, the sheet's base
     :ivar sheet_width: the streamer sheet's half thickness, as the sine of
         the magnetic latitude (``dipole``)
     :ivar warp: how far the sheet folds off the magnetic equator, the same
         (``dipole``)
     :ivar plumes: the plumes' contrast over the holes (``dipole``)
-    :ivar tilt: the dipole's tilt off the star's pole, degrees (``dipole``)
+    :ivar tilt_deg: the dipole's tilt off the star's pole, degrees (``dipole``)
     :ivar seed: its noises' seed
     """
 
-    gain: float = 1e-4
+    gain_light: float = 1e-4
     falloff: float = 4.0
-    reach: float = 6.0
-    color: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    reach_radii: float = 6.0
+    colour: tuple[float, float, float] = (1.0, 1.0, 1.0)
     field: CoronaField = CoronaField.DIPOLE
     streamers: float = 0.5
     helmet: float = 1.5
     holes: float = 0.35
-    cusp: float = 2.5
+    cusp_radii: float = 2.5
     sheet_width: float = 0.12
     warp: float = 0.15
     plumes: float = 0.6
-    tilt: float = 10.0
+    tilt_deg: float = 10.0
     seed: int = 7
 
     def __post_init__(self) -> None:
-        for name in ("gain", "streamers", "helmet", "holes", "warp", "plumes"):
+        for name in ("gain_light", "streamers", "helmet", "holes", "warp", "plumes"):
             if not getattr(self, name) >= 0.0:
                 raise ValueError(f"{name}: must not be negative")
-        if any(not c >= 0.0 for c in self.color):
-            raise ValueError("color: must not be negative")
+        if any(not c >= 0.0 for c in self.colour):
+            raise ValueError("colour: must not be negative")
         if not self.falloff > 2.0:
             raise ValueError("falloff: must be over 2 (a finite corona)")
-        if not self.reach > 1.0:
-            raise ValueError("reach: must be past the surface (> 1)")
-        if not 1.0 < self.cusp:
-            raise ValueError("cusp: must be past the surface (> 1)")
+        if not self.reach_radii > 1.0:
+            raise ValueError("reach_radii: must be past the surface (> 1)")
+        if not 1.0 < self.cusp_radii:
+            raise ValueError("cusp_radii: must be past the surface (> 1)")
         if not self.sheet_width > 0.0:
             raise ValueError("sheet_width: must be positive")
         if not isinstance(self.field, CoronaField):
@@ -138,22 +138,22 @@ def shader_inputs(look: CoronaLook) -> dict[str, tuple]:
     ``uCoronaField``, ``uCoronaGain``)"""
     k = float(look.falloff)
     return {
-        "uCorona": (k, corona_beta(k), float(look.streamers), float(look.reach)),
+        "uCorona": (k, corona_beta(k), float(look.streamers), float(look.reach_radii)),
         "uCoronaDipole": (
             float(look.helmet),
             float(look.holes),
-            float(look.cusp),
+            float(look.cusp_radii),
             float(look.sheet_width),
         ),
         "uCoronaShape": (
             float(look.warp),
             float(look.plumes),
-            math.radians(look.tilt),
+            math.radians(look.tilt_deg),
             0.0,
         ),
-        "uCoronaColour": tuple(float(c) for c in look.color),
+        "uCoronaColour": tuple(float(c) for c in look.colour),
         "uCoronaField": 1 if look.field is CoronaField.DIPOLE else 0,
-        "uCoronaGain": float(look.gain),
+        "uCoronaGain": float(look.gain_light),
     }
 
 
@@ -198,12 +198,12 @@ def dipole_field(
     q = np.asarray(q, dtype=np.float64)
     r = np.linalg.norm(q, axis=-1)
     n = q / r[..., None]
-    tilt = math.radians(look.tilt)
+    tilt = math.radians(look.tilt_deg)
     axis = np.array([math.sin(tilt), 0.0, math.cos(tilt)])
     folds, plume = dipole_noises(n, look.seed) if noises is None else noises
     mu = n @ axis - look.warp * (2.0 * folds - 1.0)
     apex = r / np.maximum(1.0 - mu * mu, 1e-4)  # its field line's top
-    cusp = look.cusp
+    cusp = look.cusp_radii
     closed = 1.0 - _smoothstep(HELMET_FROM * cusp, HELMET_TO * cusp, apex)
     sheet = np.exp(-((mu / look.sheet_width) ** 2)) * _smoothstep(0.85 * cusp, cusp, r)
     open_ = look.holes * np.maximum(1.0 + look.plumes * (2.0 * plume - 1.0), 0.0)
@@ -222,7 +222,7 @@ def corona(
     """``sunCorona`` for one ray (o the camera from the star's centre, d the
     ray, its frame, radii; h its impact, tc its closest approach from the
     camera): its light against the limb's seen from afar, structure and all."""
-    k, reach = look.falloff, look.reach
+    k, reach = look.falloff, look.reach_radii
     if (h <= 1.0 and tc > 0.0) or h >= reach or steps <= 0:
         return 0.0  # into the disc ahead (behind the camera: the corona)
     h = max(h, 1e-4)

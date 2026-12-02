@@ -157,7 +157,7 @@ Leads measured and closed (2026-11-27):
 | The clouds at a quarter of the view instead of a half; 32 steps instead of 64 | ~3.5 ms / ~1.4 ms GPU in the game | coarser, lower clouds (left to the presets) |
 | A lighter terrain shader in the reflection (camera tag states: no detail normals, fewer fetches; its coarse mesh is done, §34) | up to ~1 ms | hard to see at half resolution under ripples |
 | The terrain's atmosphere per vertex on far chunks | part of its ~2 ms per-pixel atmosphere | banding where the air changes fast (the limb, the terminator) |
-| A narrower sea fade band (`OceanLook.near_band`, 12-18 km) | its cost moves down (2.5 ms at 17 km) | where the sea's look changes |
+| A narrower sea fade band (`OceanLook.near_band_m`, 12-18 km) | its cost moves down (2.5 ms at 17 km) | where the sea's look changes |
 
 ## Generation and loading
 

@@ -105,7 +105,7 @@ vec3 ACESFilm(vec3 x){
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 
-void mainImage( out vec4 fragColor, in vec2 fragCoord ){
+void mainImage( out vec4 fragColour, in vec2 fragCoord ){
 
     vec2 uv = fragCoord/iResolution.xy;
     
@@ -145,5 +145,5 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ){
     // Adjust colour with noise scaled by quantization amount (8-bit max is 255)
     col += bNoise * (1.0/255.0);
     
-    fragColor = vec4(col, 1.0);
+    fragColour = vec4(col, 1.0);
 }

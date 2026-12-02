@@ -20,14 +20,14 @@ from world_builder.world_file import load_planet
 
 def _chunk(biome: int, key=(1, 2, 300, 400)):
     spec = load_planet("tiny").resolved()
-    grid = grid_for(spec.radius)
+    grid = grid_for(spec.radius_m)
     weights = np.zeros((VERTS * VERTS, len(BIOMES)), dtype=np.uint8)
     weights[:, biome] = 255
     elevation = np.full((VERTS, VERTS), 40.0, dtype=np.float32)
     ka, kb = grid.grid_indices(key)
     a, b = np.meshgrid(grid.param(ka), grid.param(kb))
     dirs = face_dirs(key[1], a.ravel(), b.ravel()).reshape(VERTS, VERTS, 3)
-    centre = grid.centre_dir(key) * (spec.radius + 40.0)
+    centre = grid.centre_dir(key) * (spec.radius_m + 40.0)
     return grid, key, dirs, elevation, weights, centre, spec
 
 
@@ -175,7 +175,7 @@ def test_the_far_data_matches_the_trees():
 def test_plants_stand_on_the_ground():
     grid, key, dirs, elevation, weights, centre, spec = _chunk(FOREST)
     plants, _ = forest.chunk_forest(grid, key, dirs, elevation, weights, centre, spec)
-    height = np.linalg.norm(plants[:, :3] + centre, axis=1) - spec.radius
+    height = np.linalg.norm(plants[:, :3] + centre, axis=1) - spec.radius_m
     np.testing.assert_allclose(height, 40.0 - forest.SINK, atol=0.05)
 
 
@@ -195,9 +195,9 @@ def test_a_chunk_carries_the_far_forest_in_its_vertices():
 
     assert VERTEX_DTYPE.itemsize == 40
     spec = replace(
-        load_planet("tiny"), reference_lat=33.3, reference_lon=-147.0
+        load_planet("tiny"), reference_lat_deg=33.3, reference_lon_deg=-147.0
     ).resolved()
-    grid = grid_for(spec.radius)
+    grid = grid_for(spec.radius_m)
     from world_builder.terrain.chart import dirs_from_latlon
 
     d = np.asarray(dirs_from_latlon(32.0, -147.6)).reshape(1, 3)
@@ -226,7 +226,7 @@ def test_a_density_paint_overrides_the_procedural_density(tmp_path):
     mask[:, :32, 3] = 255  # the west half painted bare, the rest untouched
     path = tmp_path / "density.png"
     write_png(path, mask)
-    placement = Placement(lat=10.0, lon=20.0, width=1000.0, height=1000.0)
+    placement = Placement(lat_deg=10.0, lon_deg=20.0, width_m=1000.0, height_m=1000.0)
     paint = DensityPaint(mask=str(path), placement=placement)
     radius = 20000.0
     chart = AzimuthalEquidistantChart(10.0, 20.0, radius)

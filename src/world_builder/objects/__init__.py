@@ -29,7 +29,7 @@ Usage without a ``World`` (it does all of this)::
     shadows.bind(lighting.inputs, body_index)
     shadow_map.bind(lighting.inputs)
     clouds.bind_shadow_inputs(lighting.inputs)
-    lighting.set_sun(sun, sun_color)
+    lighting.set_sun(sun, sun_colour)
     tracked.track(ship, shader=True)
     # every frame, after the lights:
     lighting.update(camera_render)
@@ -200,7 +200,7 @@ def _authored_linear(state: Any) -> bool:
                 return True
     if state.has_attrib(MaterialAttrib):
         material = state.get_attrib(MaterialAttrib).get_material()
-        if material is not None and material.has_base_color():
+        if material is not None and material.has_base_colour():
             return True
     return False
 
@@ -413,7 +413,7 @@ class ModelLighting:
         )
         self.set_ground_albedo(GROUND_ALBEDO)
         self._frame = {}
-        for name in ("uCamRender", "uSunDir", "uSunColor"):
+        for name in ("uCamRender", "uSunDir", "uSunColour"):
             array = PTA_LVecBase3f.empty_array(1)
             self._frame[name] = array
             self.inputs.set_shader_input(name, array)
@@ -432,16 +432,16 @@ class ModelLighting:
         self.set_light_scale(light_scale)
         self.set_sun((0.0, 0.0, 1.0), (1.0, 1.0, 1.0))
 
-    def set_sun(self, direction: ArrayLike, color: ArrayLike) -> None:
+    def set_sun(self, direction: ArrayLike, colour: ArrayLike) -> None:
         """:param direction: toward the sun, render frame (any length)
-        :param color: sunlight above any air, linear"""
+        :param colour: sunlight above any air, linear"""
         direction = np.asarray(direction, dtype=np.float64)
         self._frame["uSunDir"][0] = LVecBase3f(*(direction / np.linalg.norm(direction)))
-        self._frame["uSunColor"][0] = LVecBase3f(*np.asarray(color, dtype=np.float64))
+        self._frame["uSunColour"][0] = LVecBase3f(*np.asarray(colour, dtype=np.float64))
 
     def set_exposure(self, exposure: float) -> None:
         """Its models' pre-tonemap exposure
-        (:class:`ExposureLook`'s factor times the look's own)."""
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
         self.inputs.set_shader_input("uExposure", float(exposure))
 
     def set_settings(self, settings: ModelSettings) -> None:

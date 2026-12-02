@@ -19,10 +19,10 @@ its solid angle does), so ``sun_radiance`` is never scaled.
 
 Usage::
 
-    sun = SunGeometry(position, radius, star, anchor=home_planet_position)
+    sun = StarGeometry(position, radius, star, anchor=home_planet_position)
     sun.direction_at(points)        # (n, 3) unit vectors toward the centre
     sun.angular_radius_at(points)   # (n,) radians, asin(R / d)
-    sun.colour_at(points)           # (n, 3) star.color * gain
+    sun.colour_at(points)           # (n, 3) star.colour * gain
     lut = sun.gain_lut()            # the artist curve, for the shaders
 """
 
@@ -42,7 +42,7 @@ __all__ = [
     "GAIN_LUT_SIZE",
     "SOLAR_RADIUS_M",
     "GainLut",
-    "SunGeometry",
+    "StarGeometry",
     "representative_point",
     "sphere_light_cosine",
     "widened_a",
@@ -72,7 +72,7 @@ class GainLut:
     log_hi: float
 
 
-class SunGeometry:
+class StarGeometry:
     """The world's star seen from any point: a sphere of *radius* at
     *position*, its light a :class:`StarLook`'s.
 
@@ -99,19 +99,19 @@ class SunGeometry:
         :raises ValueError: no reference distance and no anchor
         """
         self.star = star
-        self._color = np.asarray(star.color, dtype=np.float64)
+        self._colour = np.asarray(star.colour, dtype=np.float64)
         self._position = np.asarray(position, dtype=np.float64)
         self._radius = float(radius)
         if not self._radius > 0.0:
             raise ValueError(f"radius: {radius!r} is not a positive length")
-        if star.reference_distance is not None:
-            self.reference_distance_m = float(star.reference_distance)
+        if star.reference_distance_m is not None:
+            self.reference_distance_m = float(star.reference_distance_m)
         elif anchor is not None:
             offset = self._position - np.asarray(anchor, dtype=np.float64)
             self.reference_distance_m = float(np.linalg.norm(offset))
         else:
             raise ValueError(
-                "a star needs a reference_distance when the world has no home body"
+                "a star needs a reference_distance_m when the world has no home body"
             )
         pairs = np.asarray(star.gain_points, dtype=np.float64).reshape(-1, 2)
         self._log_d = np.log(pairs[:, 0])
@@ -171,7 +171,7 @@ class SunGeometry:
     def colour_at(self, points: ArrayLike) -> NDArray[np.float64]:
         """:returns: the sunlight above any air at *points*: the star's colour
         times :meth:`gain_at`"""
-        return self.gain_at(points)[..., None] * self._color
+        return self.gain_at(points)[..., None] * self._colour
 
     # ── for the shaders ─────────────────────────────────────────────────────
 
@@ -189,7 +189,7 @@ class SunGeometry:
 
     def __repr__(self) -> str:
         return (
-            f"SunGeometry(position={tuple(self._position)}, "
+            f"StarGeometry(position={tuple(self._position)}, "
             f"radius={self._radius:g}, d_ref={self.reference_distance_m:g})"
         )
 

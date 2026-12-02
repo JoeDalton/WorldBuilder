@@ -431,10 +431,10 @@ class ReversedDepthCamera:
         if buffer is None:
             raise RuntimeError("no float-depth scene buffer could be made")
         buffer.add_render_texture(
-            self._texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
+            self._texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_colour
         )
-        buffer.set_clear_color_active(True)
-        buffer.set_clear_color(window.get_clear_color())
+        buffer.set_clear_colour_active(True)
+        buffer.set_clear_colour(window.get_clear_colour())
         self.output = buffer
         self._make_chain(size)
         return buffer

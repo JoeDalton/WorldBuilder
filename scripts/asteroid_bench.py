@@ -197,8 +197,8 @@ class InstancedField:
             clock=lambda: self.t,
             settings=settings,
             sun_direction=-np.array(_SUN_TOWARD),
-            far=CAMERA_FAR_M,
-            position=-np.array(ORIGINS.get(Path(preset).stem, (0.0, 0.0, 0.0))),
+            far_m=CAMERA_FAR_M,
+            position_m=-np.array(ORIGINS.get(Path(preset).stem, (0.0, 0.0, 0.0))),
         )
         self.updates: list[float] = []
         self.in_range: list[int] = []
@@ -312,11 +312,11 @@ def _time_collision(base, field) -> None:
 def _light(render: NodePath) -> None:
     """SpaceFlight's asteroid scene lighting (scenes/lighting.py)."""
     sun = DirectionalLight("sun")
-    sun.set_color((0.5, 0.5, 0.45, 1))
+    sun.set_colour((0.5, 0.5, 0.45, 1))
     sun_np = render.attach_new_node(sun)
     sun_np.look_at(30, 60, 0)
     ambient = AmbientLight("ambient")
-    ambient.set_color((0.2, 0.4, 0.6, 1))
+    ambient.set_colour((0.2, 0.4, 0.6, 1))
     render.set_light(sun_np)
     render.set_light(render.attach_new_node(ambient))
 
@@ -423,7 +423,7 @@ def main() -> None:
     base = ShowBase()
     base.disable_mouse()
     base.setFrameRateMeter(False)
-    base.set_background_color(0.02, 0.01, 0.04, 1)
+    base.set_background_colour(0.02, 0.01, 0.04, 1)
     lens = base.cam.node().get_lens()
     lens.set_near_far(1.0, CAMERA_FAR_M)
     if args.fov is not None:

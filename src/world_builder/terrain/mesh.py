@@ -60,10 +60,10 @@ def vertex_format() -> GeomVertexFormat:
     array.add_column(InternalName.get_vertex(), 3, Geom.NT_float32, Geom.C_point)
     array.add_column(InternalName.get_normal(), 3, Geom.NT_float32, Geom.C_normal)
     array.add_column(InternalName.make("height"), 1, Geom.NT_float32, Geom.C_other)
-    # C_color makes Panda pass the bytes normalised to [0, 1].
-    array.add_column(InternalName.make("biome_a"), 4, Geom.NT_uint8, Geom.C_color)
-    array.add_column(InternalName.make("biome_b"), 4, Geom.NT_uint8, Geom.C_color)
-    array.add_column(InternalName.make("forest"), 4, Geom.NT_uint8, Geom.C_color)
+    # C_colour makes Panda pass the bytes normalised to [0, 1].
+    array.add_column(InternalName.make("biome_a"), 4, Geom.NT_uint8, Geom.C_colour)
+    array.add_column(InternalName.make("biome_b"), 4, Geom.NT_uint8, Geom.C_colour)
+    array.add_column(InternalName.make("forest"), 4, Geom.NT_uint8, Geom.C_colour)
     for name in VERTEX_DTYPE.names:
         column = array.get_column(name)
         expected = VERTEX_DTYPE.fields[name][1]

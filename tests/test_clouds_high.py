@@ -124,7 +124,7 @@ SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"
 
 @pytest.fixture(scope="module")
 def weather():
-    return WeatherSpec(PlanetSpec(name="clouds", radius=R), seed=11)
+    return WeatherSpec(PlanetSpec(name="clouds", radius_m=R), seed=11)
 
 
 #: A placeholder high feature over the default cumulonimbus (40 km north).
@@ -143,9 +143,9 @@ def test_the_high_slab_is_a_band_of_its_own_above_the_union(weather, showcase):
     spec = GeneraSpec(weather, features=features)
     slabs = layer_slabs(CloudType.CONVECTIVE, 2200.0, spec)
     below = sky_bands(slabs)
-    bands = sky_bands([*slabs, spec.high_slab])
+    bands = sky_bands([*slabs, spec.high_slab_m])
     assert bands[:-1] == below
-    assert bands[-1] == spec.high_slab == HIGH_SLAB
+    assert bands[-1] == spec.high_slab_m == HIGH_SLAB
     assert HIGH_SLAB[0] > below[-1][0] + below[-1][1]  # a gap: never merged
 
 
@@ -169,9 +169,9 @@ def test_the_high_slab_must_clear_the_union_and_stay_in_the_air(weather, monkeyp
 def test_the_weather_cirrus_has_the_high_slab_without_genera():
     """A one-type march with the weather's cirrus (genera.weather_cirrus):
     the high layer's slab, and its rule, without a GeneraSpec."""
-    spec = weather_cirrus(WeatherSpec(PlanetSpec(name="clouds", radius=R)))
+    spec = weather_cirrus(WeatherSpec(PlanetSpec(name="clouds", radius_m=R)))
     assert spec.genera == () and spec.features == ()
-    assert spec.high_slab == HIGH_SLAB
+    assert spec.high_slab_m == HIGH_SLAB
     assert high_genera(spec, covered=True) == [("cirrus", 1)]
     check_layers(CloudType.CUMULUS, 2200.0, True, 60e3)
     with pytest.raises(ValueError, match="high layer's top"):
@@ -386,7 +386,7 @@ def test_an_eclipse_darkens_the_marched_clouds(window, weather, high):
     def lit(eclipse: bool) -> float:
         executor = ChunkExecutor(backend="inline", inline_budget=64)
         clouds = PlanetClouds(
-            window.render, R, executor, altitude=2200.0,
+            window.render, R, executor, altitude_m=2200.0,
             settings=CloudSettings(octave_bands=2), genera=spec,
         )  # fmt: skip
         depth = ReversedDepthCamera(window, near=1.0)
@@ -454,7 +454,7 @@ def test_the_high_layer_renders_only_when_covered(window, weather, genus):
     )
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(
-        window.render, R, executor, altitude=2200.0,
+        window.render, R, executor, altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2), genera=spec,
     )  # fmt: skip
     depth = ReversedDepthCamera(window, near=1.0)
@@ -516,7 +516,7 @@ def test_a_one_type_march_draws_the_weather_cirrus(window, weather):
     up = dirs[int(np.argmax(cover.reshape(-1)))]
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(
-        window.render, R, executor, altitude=2200.0,
+        window.render, R, executor, altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2), weather=weather, cirrus=True,
     )  # fmt: skip
     depth = ReversedDepthCamera(window, near=1.0)
@@ -607,7 +607,7 @@ def test_the_high_optics_are_packed_per_channel(weather):
 
     spec = GeneraSpec(weather)
     inputs = CloudMarch._high_inputs(spec)
-    base, thickness = spec.high_slab
+    base, thickness = spec.high_slab_m
     assert tuple(inputs["uHighSlab"])[:2] == (base, thickness)
     order = sorted(HIGH_CHANNELS, key=HIGH_CHANNELS.get)
     extinction = [HIGH_OPTICS[name].depth / thickness for name in order]
@@ -759,10 +759,10 @@ def test_the_showcase_has_the_high_genera_apart():
     assert {f.genus for f in high} <= set(HIGH_CHANNELS)
     for i, a in enumerate(high):
         for b in high[i + 1 :]:
-            gap = math.hypot(a.east - b.east, a.north - b.north)
-            assert gap > a.radius + b.radius, (a.genus, b.genus)
+            gap = math.hypot(a.east_m - b.east_m, a.north_m - b.north_m)
+            assert gap > a.radius_m + b.radius_m, (a.genus, b.genus)
     # The cirrostratus is a wide veil, the cirrocumulus a patch
-    radii = {f.genus: f.radius for f in high}
+    radii = {f.genus: f.radius_m for f in high}
     assert radii["cirrostratus"] >= 25e3 and radii["cirrocumulus"] <= 10e3
 
 
@@ -807,7 +807,7 @@ def test_each_high_genus_is_shot_with_no_low_cloud_in_view(slot):
 
 @pytest.fixture(scope="module")
 def wind_spec(weather):
-    return GeneraSpec(weather, focus=(29.7, 29.8))
+    return GeneraSpec(weather, focus_deg=(29.7, 29.8))
 
 
 def test_the_gpu_wind_is_the_upper_wind(wind_spec):
@@ -861,7 +861,7 @@ def test_the_wind_turns_over_the_planet(wind_spec):
 def test_a_set_wind_is_uniform_at_the_focus(weather):
     from world_builder.terrain.chart import TangentFrame
 
-    spec = GeneraSpec(weather, focus=(10.0, 20.0), wind=(0.0, 0.8))
+    spec = GeneraSpec(weather, focus_deg=(10.0, 20.0), wind=(0.0, 0.8))
     frame = TangentFrame.at(10.0, 20.0)
     wind, _ = upper_wind_field(spec, np.asarray(frame.up)[None])
     np.testing.assert_allclose(wind[0], 0.8 * np.asarray(frame.north), atol=1e-3)
@@ -908,9 +908,9 @@ def test_the_cirrus_showcase_slot_is_clear_of_every_feature():
     for f in showcase_features():
         if f.genus == "cirrus":
             continue
-        reach = f.radius * (3.0 if f.genus == "cumulonimbus" else 1.0)
-        gap = math.hypot(ci.east - f.east, ci.north - f.north)
-        assert gap > ci.radius + reach, f.genus
+        reach = f.radius_m * (3.0 if f.genus == "cumulonimbus" else 1.0)
+        gap = math.hypot(ci.east_m - f.east_m, ci.north_m - f.north_m)
+        assert gap > ci.radius_m + reach, f.genus
 
 
 @pytest.fixture(scope="module")
@@ -1099,7 +1099,7 @@ def test_the_stream_function_is_read_without_steps(wind_spec):
     from world_builder.terrain.chart import TangentFrame
 
     cube = high_wind_cube(wind_spec, 128)
-    frame = TangentFrame.at(*wind_spec.focus)
+    frame = TangentFrame.at(*wind_spec.focus_deg)
     up = np.asarray(frame.up, np.float64)
     wind, _ = upper_wind_field(wind_spec, up[None])
     across = np.cross(up, wind[0] / np.linalg.norm(wind[0]))

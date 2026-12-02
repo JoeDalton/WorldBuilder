@@ -7,7 +7,7 @@
 
     Based on:
     
-    https://github.com/tobspr/GLSL-Color-Spaces/blob/master/ColorSpaces.inc.glsl
+    https://github.com/tobspr/GLSL-Colour-Spaces/blob/master/ColourSpaces.inc.glsl
     https://scipython.com/blog/converting-a-spectrum-to-a-colour/
     https://www.fourmilab.ch/documents/specrend/
     https://en.wikipedia.org/wiki/Black-body_radiation
@@ -158,7 +158,7 @@ vec3 constrainRGB(vec3 col){
     return col;
 }
 
-void mainImage( out vec4 fragColor, in vec2 fragCoord ){
+void mainImage( out vec4 fragColour, in vec2 fragCoord ){
 
     vec2 uv = fragCoord/iResolution.xy;
     vec3 col = vec3(0);
@@ -202,5 +202,5 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ){
         col = texelFetch(iChannel1, ivec2(fragCoord.xy), 0).rgb;
     }
     
-    fragColor = vec4(col, 1.0);
+    fragColour = vec4(col, 1.0);
 }

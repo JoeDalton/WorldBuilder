@@ -117,7 +117,7 @@ def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, body index), over
     the first body's reference point"""
     spec = demo.home.look.spec
-    lat, lon = spec.reference_lat, spec.reference_lon
+    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
     radius = demo.home.radius
     return {
         "ground": (lat, lon, 800.0, 0.0, 0.0, 0),
@@ -144,7 +144,7 @@ def _bench_world(path: str, ocean: bool) -> str:
         body.spec,
         has_vegetation=False,
         has_ocean=ocean,
-        elevation=replace(body.spec.elevation, mountain_height=600.0),
+        elevation=replace(body.spec.elevation, mountain_height_m=600.0),
     )
     if not ocean:
         body = replace(body, ocean=None)
@@ -154,7 +154,7 @@ def _bench_world(path: str, ocean: bool) -> str:
         bodies=tuple(body if b is home else b for b in spec.bodies),
         fields=spec.fields,
         home=spec.home,
-        exposure=spec.exposure,
+        auto_exposure=spec.auto_exposure,
         sky=spec.sky,
         space_ambient=spec.space_ambient,
     )
@@ -240,9 +240,9 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
         )
     if world.sky is not None:
         parts["sky"] = (world.sky.node.hide, world.sky.node.show)
-    if getattr(world, "sun_disc", None) is not None:
+    if getattr(world, "star_disc", None) is not None:
         # the sun impostor's cap (the sky drawn again round the sun)
-        parts["sun"] = (world.sun_disc.node.hide, world.sun_disc.node.show)
+        parts["sun"] = (world.star_disc.node.hide, world.star_disc.node.show)
     atmospheres = world.atmospheres
     if getattr(atmospheres, "aerial", None) is not None:
         # the aerial-perspective cells against the per-pixel march

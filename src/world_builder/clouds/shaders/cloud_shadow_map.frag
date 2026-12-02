@@ -19,7 +19,7 @@
 uniform int  uMapSteps;
 uniform vec4 uMapChart[4];
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 void main() {
     float size = uMapChart[2].w;
@@ -33,5 +33,5 @@ void main() {
     vec3 start = dir * uMapChart[0].w;
     vec3 levels;
     float total = skyShadowLevels(start, sunDir, uMapSteps, 1.0, true, true, levels);
-    fragColor = vec4(total, levels);
+    fragColour = vec4(total, levels);
 }

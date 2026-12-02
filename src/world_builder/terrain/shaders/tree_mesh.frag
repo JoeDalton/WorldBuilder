@@ -21,7 +21,7 @@ in float vTint;
 in float vHeight;
 in vec3 vView;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 void main() {
     vec4 base = texture(p3d_Texture0, vUv);
@@ -30,6 +30,6 @@ void main() {
     }
     vec3 N = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
     vec3 albedo = treeAlbedo(base.rgb, vTint);
-    fragColor = treeColor(albedo, N, normalize(vView), normalize(vUp), vSun, vSky, vAirT, vAirS,
+    fragColour = treeColour(albedo, N, normalize(vView), normalize(vUp), vSun, vSky, vAirT, vAirS,
                           clamp(vHeight / 12.0, 0.0, 1.0));
 }

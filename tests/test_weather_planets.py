@@ -14,12 +14,12 @@ from world_builder.world_file import load_planet
 
 #: A rocky world of Jupiter's radius and spin (no gas giant: the same terrain,
 #: much larger).
-JUPITER_ROCKY = replace(load_planet("earthlike"), radius=69.911e6, day_length_h=9.925)
+JUPITER_ROCKY = replace(load_planet("earthlike"), radius_m=69.911e6, day_length_h=9.925)
 
 
 def test_earth_exists():
     earth = load_planet("earth")
-    assert earth.radius == 6.371e6 and earth.day_length_h == 23.934
+    assert earth.radius_m == 6.371e6 and earth.day_length_h == 23.934
     assert earth.has_ocean
 
 
@@ -31,7 +31,7 @@ def test_earth_preset_has_earths_scales():
 
 @pytest.mark.parametrize("spec", [load_planet("earth"), JUPITER_ROCKY])
 def test_grid_levels(spec):
-    grid = grid_for(spec.radius)
+    grid = grid_for(spec.radius_m)
     assert 1.0 <= grid.spacing0 <= 4.0, grid.spacing0
 
 

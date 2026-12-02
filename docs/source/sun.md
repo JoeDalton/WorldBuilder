@@ -16,21 +16,24 @@ home: planet                  # the colour holds at its distance (null: the firs
                               # body with terrain)
 bodies:
   - name: sun
-    position: [x, y, z]       # its centre, metres
-    density: 1408.0           # or mass: it pulls (World.gravity_field)
-    planet: null              # no terrain, so no air, clouds nor sea
-    radius: 6.957e8           # the Sun's
+    position_m: [x, y, z]     # its centre
+    density_kg_m3: 1408.0     # or mass_kg: it pulls (World.gravity_field)
+    terrain: null             # no terrain, so no air, clouds nor sea
+    radius_m: 6.957e8         # the Sun's
     atmosphere: null
     clouds: null
     ocean: null
     ambient: [0, 0, 0]
     exposure: 0.9
-    star:                     # StarLook: this body lights the world
-      color: [2.6, 2.5, 2.35] # sunlight above the air, at reference_distance
-      reference_distance: null  # null = the home body's distance
-      gain_points: []         # (distance in its radii, factor): an artist's curve
-      surface: {...}          # SunSurfaceLook: the disc and above it
-exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
+    is_star: true             # this body lights the world; StarLook's keys beside it:
+    colour: [2.6, 2.5, 2.35]   # sunlight above the air, at reference_distance_m
+    reference_distance_m: null  # null = the home body's distance
+    gain_points: []           # (distance in its radii, factor): an artist's curve
+    surface: {...}            # StarSurfaceLook: the disc
+    chromosphere: {...}       # ChromosphereLook: the layer over it; null: none
+    prominences: {...}        # ProminenceLook; null: none
+    corona: {...}             # CoronaLook; null: none
+auto_exposure: {compensation: 0.8, adaptation_s: 0.5, factor_range: [0.01, 100.0]}
 ```
 
 A world has one star at most. Without one it has no sunlight: every part
@@ -44,7 +47,7 @@ shipped worlds' former sun, 0.55 degrees of radius from the home planet
 
 ## Geometry and brightness
 
-`world_builder.sun.SunGeometry` gives what any point sees: the direction to
+`world_builder.sun.StarGeometry` gives what any point sees: the direction to
 its centre, the disc's angular radius asin(R / d), and the brightness gain
 
     gain(d) = (d_ref / d)^2 * artist(d / R)
@@ -78,11 +81,12 @@ direction from the camera.
 
 No HDR pipeline (see `BACKLOG.md`, "Sun"): every part keeps its own exposure
 as an artistic bias, and `World` multiplies them all by one factor
-(`ExposureLook`): `gain(d_camera) ** -compensation`, clamped, eased over
-`adaptation_s`. 1 near the reference distance (within 0.1 %: the parts are
-not touched), so a world looks as tuned there. `World.exposure` is the factor.
+(`AutoExposureLook`): `gain(d_camera) ** -compensation`, clamped to
+`factor_range`, eased over `adaptation_s`. 1 near the reference distance
+(within 0.1 %: the parts are not touched), so a world looks as tuned there.
+`World.auto_exposure_factor` is the factor.
 
-**Off by default for now** (`World.auto_exposure`, `World(auto_exposure=)`,
+**Off by default for now** (`World.auto_exposure_on`, `World(auto_exposure_on=)`,
 the demo's V key): without HDR, a factor that follows the sun alone saturates
 the sky far from it (the nebula, x100 at 27 AU) and blacks out the side away
 from it near it. Off, every part keeps its look's exposure: the home body's,
@@ -90,7 +94,7 @@ as tuned.
 
 ## The disc: the sun impostor
 
-`world_builder.sky.sun.SunImpostor`, a cap of the sky sphere round the sun
+`world_builder.sky.sun.StarImpostor`, a cap of the sky sphere round the sun
 (the disc and 8 pixels), drawn after the sky sphere and before the stars:
 
 - **The disc as a sphere** (`sun_surface.glsl`'s `sunDiscAlong`): a
@@ -115,9 +119,10 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
 
 - the **glare**: the low sun's, and a lens glare as the disc's solid angle,
   in space too;
-- the **chromosphere** (`sunChromosphere`): an exponential layer over the
-  surface, its light falling by e every `chromosphere_height` (radii; 0.003
-  shipped) up. Along a ray of impact h it is that layer's column from the
+- the **chromosphere** (`sunChromosphere`; `StarLook.chromosphere`, a
+  `ChromosphereLook`; world file `chromosphere` beside `is_star: true`, null
+  for none): an exponential layer over the surface, its light falling by e
+  every `height_radii` (0.003 shipped) up. Along a ray of impact h it is that layer's column from the
   camera on: `sqrt(h) exp(-(h - 1) / height)` whole (r ~ h + s^2 / 2h along
   the ray), times the share of it ahead of the camera,
   `erfc(-tc / sqrt(2 h height)) / 2` (tc: the closest approach's distance
@@ -125,8 +130,8 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
   layer's so nothing overflows under the limb). From afar that is the limb's
   profile, box-filtered over a wide pixel; from near the sun or inside the
   layer, the glow along the horizon and above it, to 3 % of the integral
-  along the ray. `chromosphere: 0` turns it off (`demo_world.py`: H, live);
-  `chromosphere_color` its glow (linear);
+  along the ray, times `gain_light` (a share of the disc's light; 0 turns it
+  off, as null does; `demo_world.py`: H, live); `colour` its glow (linear);
 - the **prominences** (below);
 
   Seen from near the surface, the chromosphere and the corona were cut flat
@@ -138,9 +143,9 @@ The sky itself (`sky.frag`) draws, on its own pixels and with the same code
 They stop at what is in front of the sky (a bloom over foreground edges needs
 the HDR pipeline). The corona shows round the moon in a total eclipse.
 
-`SunSurfaceLook` holds the surface's artist values (its magma, limb terms,
-glare, spot cover, faculae, rotation, the chromosphere and prominences);
-`StarLook.corona` the corona's (`CoronaLook`); `SunSettings` what they cost
+`StarSurfaceLook` holds the surface's artist values (its magma, limb terms,
+`gain_glare`, spot cover, `gain_faculae`, rotation); `StarLook.chromosphere`,
+`StarLook.prominences` and `StarLook.corona` the layers above it; `StarSettings` what they cost
 (`glare`, `detail`, `prominence_steps`, `corona_steps`;
 [Quality settings](quality.md)).
 
@@ -148,12 +153,12 @@ glare, spot cover, faculae, rotation, the chromosphere and prominences);
 
 The star's prominences (`StarLook.prominences`, a
 `world_builder.sky.prominences.ProminenceLook`; world file
-`star.prominences`, null for none; `sky/shaders/prominences.glsl`) are 3D
+`prominences` beside `is_star: true`, null for none; `sky/shaders/prominences.glsl`) are 3D
 volumes of fine glowing threads, good from afar and from inside:
 
 - **Shapes** (`arch`, `arcade`, `hedgerow`: their shares): an arch is a tube
-  along a circular arc between two feet on the surface (its top `height`
-  over it, its feet `span` heights apart: from 2, a half circle), leaning up
+  along a circular arc between two feet on the surface (its top `height_radii`
+  over it, its feet `span_heights` apart: from 2, a half circle), leaning up
   to 20 degrees; an arcade, `arcade_loops` of them side by side; a hedgerow,
   a sheet of near-vertical threads under a wider arc. `thickness`: a tube's
   radius against its height.
@@ -168,8 +173,8 @@ volumes of fine glowing threads, good from afar and from inside:
   elsewhere: no pop. Their feet in the sunspot latitudes (5 to 35 degrees),
   their line up to 30 degrees off east-west, in the star's own frame (they
   turn with it). `erupt`: the share of arches that, from half their life,
-  lift (`eruption_speed`), swell, twist and fade. Gas streams down the
-  threads toward the feet (`flow_speed`: coronal rain).
+  lift (`eruption_speed_radii_per_s`), swell, twist and fade. Gas streams down the
+  threads toward the feet (`flow_speed_radii_per_s`: coronal rain).
 - **The march** (`prominencesAlong`): each live prominence only inside its
   bounding sphere (most rays meet none), front to back, from the camera if
   it is inside one; samples on a grid of distances from the camera (the
@@ -179,9 +184,9 @@ volumes of fine glowing threads, good from afar and from inside:
   under 8 times the steps. A tube narrower than its pixels is widened to
   them and thinned as much (its column kept), its threads faded to their
   mean: no shimmer far away. Stopped at the surface where the ray meets it.
-- **Shown** as the disc's relief is: their light (`gain` times `color`,
+- **Shown** as the disc's relief is: their light (`gain_display` times `colour`,
   per channel through the tonemap: dense and bright, yellow to white; thin,
-  deep red) over what is behind, dimmed through them (`opacity`): over the
+  deep red) over what is behind, dimmed through them (`opacity_per_radius`): over the
   disc too (`sun.frag`), and the sky (`sky.frag`) the same way, so no seam
   at the cap's edge. Over the stars: they are drawn after.
 - **Cost** at 2560 x 1440: from 3 radii the sky pass 1.61 ms (1.57 before);
@@ -197,8 +202,8 @@ volumes of fine glowing threads, good from afar and from inside:
 
 The corona is not the surface's: it is the star's envelope
 (`StarLook.corona`, `world_builder.sky.corona.CoronaLook`; world file
-`star.corona`, null for none), an emissive, optically thin shell out to
-`reach` radii. Its light along a ray is summed in the frame of
+`corona` beside `is_star: true`, null for none), an emissive, optically thin shell out to
+`reach_radii`. Its light along a ray is summed in the frame of
 `shaders/envelope.glsl`, which knows nothing of stars: the ray in the body's
 frame and radii, from the camera (inside the shell or not) to where it
 leaves it (`envelopeArc`), walked in the angle theta of s = h tan(theta)
@@ -213,8 +218,8 @@ its own (scattering, where the corona only emits). The corona's model,
   nearest the star, brighter toward the equator (`streamers`: its
   contrast).
 - **`dipole`** (shipped): the shape of a dipole magnetic field, its axis
-  `tilt` degrees off the star's pole. A point's field line tops out at
-  r / sin^2(colatitude): where that is under the `cusp` (2.5 radii, the
+  `tilt_deg` off the star's pole. A point's field line tops out at
+  r / sin^2(colatitude): where that is under the `cusp_radii` (2.5, the
   Sun's), the loops are closed and bright (1 + `helmet`): the helmets, their
   edges soft (fading over tops from 0.6 to 1.4 cusps). Past the cusp the
   field is open: only the streamer sheet round the magnetic equator stays
@@ -225,9 +230,10 @@ its own (scattering, where the corona only emits). The corona's model,
   the dipole costs what the rays do at 3 radii (1.73 against 1.69 ms for the
   sky pass) and +0.3 ms at 10 (1.11 against 0.79).
 
-`color` tints it (white: the star's light, as the real corona scatters
+`gain_light` is its light just past the limb, a share of the disc's;
+`colour` tints it (white: the star's light, as the real corona scatters
 it). `demo_world.py`'s C cycles the file's field, the other one and none,
-live (`SunImpostor.set_corona`), to compare them.
+live (`StarImpostor.set_corona`), to compare them.
 
 ## The magma
 
@@ -240,7 +246,7 @@ rewrite of the idea of al-ro's "Magma elemental"
 
 - **One noise, several scales.** A 128^3 tiling volume of 1/f^3 noise (its
   main band 8 texels: 32 features of 4 texels a period) and its gradient, RGBA8,
-  made once (0.2 s). Each scale of the look (`MagmaScale`: `size`, a
+  made once (0.2 s). Each scale of the look (`MagmaScale`: `size_radii`, a
   feature's width in the surface's units, the sun's radii; `weight`;
   `period_s`) reads it at its own size and rotation; a scale's `weight` is its
   share of the heat, its contrast against the others (the shipped sun's
@@ -248,7 +254,7 @@ rewrite of the idea of al-ro's "Magma elemental"
   (no mipmaps): each scale fades to its mean before it would alias.
 - **The flow** (al-ro's texture distortion, in 3D): a read 10 times
   coarser (`flow_scale`) gives a slope, laid flat on the surface; two reads
-  slide along it (`flow` texels a cycle), each restarting in turn,
+  slide along it (`flow_texels` a cycle), each restarting in turn,
   crossfaded so no jump shows. A cycle takes the scale's `period_s`: the
   shipped sun's granules 20 s (they change by ~15 % a second; at the
   physical 600 s, 0.5 %: no motion to see), its supergranules 600 s. Each
@@ -263,8 +269,8 @@ rewrite of the idea of al-ro's "Magma elemental"
   slow value noise, which also warps it, whatever the detail drawn. Points a
   period apart on its lattice (of the volume and of the coarse read) have
   heats correlated by 0.18; without the blend and the warp, 1.0.
-- **Colour.** The heat (low height is hot) maps to a temperature between
-  `t_min` and `t_max` (kelvin, required: the shipped sun's 800 and 5500, red
+- **Colour.** The heat (low height is hot) maps to a temperature in
+  `temperature_k: [coolest, hottest]` (required: the shipped sun's 800 and 5500, red
   to white; a physical granulation would be 5550 to 6300, a lava field ~800
   to 1500), then to colour through a blackbody table (Planck's law against
   the CIE 1931 observer, linear Rec. 709), its brightness against the
@@ -286,7 +292,7 @@ rewrite of the idea of al-ro's "Magma elemental"
   red, not brown. The disc's light (the glare, what it casts) takes the
   surface's brightness only; a small disc stays the overexposed white.
 - **Under its pixels**, a scale is its mean height (the fade-in rule of the
-  other layers). `SunSettings.detail` draws the look's first 1, 2 or 3
+  other layers). `StarSettings.detail` draws the look's first 1, 2 or 3
   scales.
 - A planet will pass per-scale read origins (`MagmaInputs.bind(node)`
   returns the node's `MagmaBinding`; its `set_origins`: camera-relative,

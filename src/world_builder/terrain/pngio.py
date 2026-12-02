@@ -30,7 +30,7 @@ def write_png(path: Path | str, image: np.ndarray) -> None:
     if image.ndim == 2:
         image = image[:, :, None]
     height, width, channels = image.shape
-    color_type = {1: 0, 3: 2, 4: 6}[channels]
+    colour_type = {1: 0, 3: 2, 4: 6}[channels]
     if image.dtype == np.uint16:
         depth, data = 16, image.astype(">u2")
     elif image.dtype == np.uint8:
@@ -39,7 +39,7 @@ def write_png(path: Path | str, image: np.ndarray) -> None:
         raise TypeError(f"unsupported dtype {image.dtype}")
     rows = np.ascontiguousarray(data).reshape(height, -1).view(np.uint8)
     raw = np.hstack([np.zeros((height, 1), dtype=np.uint8), rows]).tobytes()
-    header = struct.pack(">IIBBBBB", width, height, depth, color_type, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, depth, colour_type, 0, 0, 0)
     Path(path).write_bytes(
         b"\x89PNG\r\n\x1a\n"
         + _chunk(b"IHDR", header)

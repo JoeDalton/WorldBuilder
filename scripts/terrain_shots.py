@@ -195,10 +195,10 @@ def _poses(demo: WorldDemo) -> dict:
     start = demo.start
     home = demo.home
     spec = home.look.spec
-    lat0 = start.get("lat", spec.reference_lat)
-    lon0 = start.get("lon", spec.reference_lon)
+    lat0 = start.get("lat", spec.reference_lat_deg)
+    lon0 = start.get("lon", spec.reference_lon_deg)
     ground_alt = start.get("alt", 800.0)
-    ref_lat, ref_lon = spec.reference_lat, spec.reference_lon
+    ref_lat, ref_lon = spec.reference_lat_deg, spec.reference_lon_deg
     corner_lat, corner_lon = (float(v[0]) for v in latlon(CORNER[None, :]))
     radius = home.radius
     poses = {
@@ -339,7 +339,7 @@ def _aim_sun(demo: WorldDemo, sun: AimedSun) -> None:
 def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
     """:returns: a :class:`SunView`'s pose (as :func:`_poses`'), the sun
     placed; None without a star"""
-    geometry = demo.world.world.sun_geometry
+    geometry = demo.world.world.star_geometry
     if demo.world.world.star is None:
         return None
     centre = geometry.position
@@ -348,8 +348,8 @@ def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
         demo.world.world.set_sun(  # the moon between the home planet and it
             moon.position - demo.home.position, about=demo.home.name
         )
-        geometry = demo.world.world.sun_geometry
-        centre = demo.world.world.sun_geometry.position
+        geometry = demo.world.world.star_geometry
+        centre = demo.world.world.star_geometry.position
         away = (moon.position - centre) / np.linalg.norm(moon.position - centre)
         lat, lon = (float(v[0]) for v in latlon(away[None, :]))
         # Where the moon looks 5 % wider than the sun: a total eclipse, its
@@ -376,7 +376,7 @@ def _beach_pose(home) -> tuple | None:
     """
     spec = home.look.spec
     chart = AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, home.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, home.radius
     )
     angles = np.radians(np.arange(0.0, 360.0, 10.0))
     reach = np.arange(0.0, 10000.0, 20.0)

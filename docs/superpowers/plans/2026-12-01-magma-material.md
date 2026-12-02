@@ -312,7 +312,7 @@ def test_a_one_kelvin_range_is_a_factor_near_one():
 - `SunSurfaceLook`: fields `granule_size`, `granulation`,
   `granule_lifetime_s`, `supergranule_size`, `supergranulation` removed;
   `magma: MagmaLook` added, first field, no default (the rest keep theirs).
-- `StarLook(color, reference_distance, gain_points, surface)`: `surface:
+- `StarLook(colour, reference_distance, gain_points, surface)`: `surface:
   SunSurfaceLook | None` with no default (move it first or make it kw_only;
   every field stays required in files anyway).
 - `vec3 sunSurface(vec3 p, float mu, float footprint, int detail, float time, vec4 spots, uint seed)`:

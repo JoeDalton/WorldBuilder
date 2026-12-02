@@ -41,8 +41,8 @@ def planet():
     spec = replace(
         load_planet("earthlike"),
         seed=19,
-        reference_lat=REFERENCE[0],
-        reference_lon=REFERENCE[1],
+        reference_lat_deg=REFERENCE[0],
+        reference_lon_deg=REFERENCE[1],
     )
     return Planet(spec)
 
@@ -51,7 +51,7 @@ def planet():
 def chart(planet):
     spec = planet.spec
     return AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, spec.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
     )
 
 
@@ -131,7 +131,7 @@ def test_query_follows_the_drawn_level(planet, chart):
     assert np.abs(coarse.height_at(mid) - fine.height_at(mid)).max() > 0.05
     up = mid[0] / np.linalg.norm(mid[0])
     hit = coarse.segment_intersect(mid[0] + 5000.0 * up, mid[0] - 5000.0 * up)
-    height = float(np.linalg.norm(hit[1])) - planet.spec.radius
+    height = float(np.linalg.norm(hit[1])) - planet.spec.radius_m
     assert height == pytest.approx(float(coarse.height_at(mid[0])), abs=0.01)
 
 
@@ -276,7 +276,7 @@ def test_one_point_on_a_seam_or_a_corner(planet, where):
     """Directions on a cube seam or corner pick the same face in both paths."""
     query = TerrainQuery(planet, include_ocean=False)
     d = np.asarray(where, float) / np.linalg.norm(where)
-    point = d * (planet.spec.radius + 5000.0)
+    point = d * (planet.spec.radius_m + 5000.0)
     (h1, n1), (h2, n2) = _one_and_many(query, point)
     assert h1 == pytest.approx(h2, abs=1e-6)
     np.testing.assert_allclose(n1, n2, atol=1e-9)
@@ -284,7 +284,7 @@ def test_one_point_on_a_seam_or_a_corner(planet, where):
 
 def test_queries_without_chunks_fall_back_to_the_planet(planet):
     query = TerrainQuery(planet, include_ocean=False)
-    point = TangentFrame.at(10.0, 10.0).up * (planet.spec.radius + 9000.0)
+    point = TangentFrame.at(10.0, 10.0).up * (planet.spec.radius_m + 9000.0)
     h = float(query.height_at(point, generate=False))
     expected = planet.sample_dirs(
         point[None, :] / np.linalg.norm(point), apply_stamps=True
@@ -327,49 +327,49 @@ def bump(tmp_path):
 
 
 def _stamped(planet, stamp, x, y):
-    chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius)
+    chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
     dirs = chart.to_dirs(np.atleast_1d(x), np.atleast_1d(y))
     base = np.full(len(dirs), 100.0)
-    return stamp.apply(dirs, base, 2.0, planet.spec.radius, base=40.0)
+    return stamp.apply(dirs, base, 2.0, planet.spec.radius_m, base=40.0)
 
 
 def test_stamps_ignore_the_rest_of_the_planet(planet, bump):
     """Far directions never reach the stamp's chart maths (singular at its
     antipode), and come back untouched."""
     placement = Placement(
-        lat=REFERENCE[0], lon=REFERENCE[1], width=1000.0, height=1000.0
+        lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
-    stamp = Stamp(bump, placement, height_scale=50.0, blend="add")
+    stamp = Stamp(bump, placement, height_scale_m=50.0, blend="add")
     antipode = -TangentFrame.at(*REFERENCE).up
     dirs = np.array([antipode, TangentFrame.at(0.0, 0.0).up])
     with np.errstate(all="raise"):
-        out = stamp.apply(dirs, np.array([7.0, 8.0]), 2.0, planet.spec.radius)
+        out = stamp.apply(dirs, np.array([7.0, 8.0]), 2.0, planet.spec.radius_m)
     np.testing.assert_array_equal(out, [7.0, 8.0])
 
 
 def test_stamp_blends(planet, bump):
     placement = Placement(
-        lat=REFERENCE[0], lon=REFERENCE[1], width=1000.0, height=1000.0
+        lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
     centre, outside = (0.0, 0.0), (0.0, 900.0)
-    add = Stamp(bump, placement, height_scale=50.0, blend="add")
+    add = Stamp(bump, placement, height_scale_m=50.0, blend="add")
     assert _stamped(planet, add, *centre)[0] == pytest.approx(150.0, abs=0.5)
     assert _stamped(planet, add, *outside)[0] == 100.0
     replace_ = Stamp(
-        bump, placement, height_scale=50.0, height_offset=10.0, blend="replace"
+        bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend="replace"
     )
     assert _stamped(planet, replace_, *centre)[0] == pytest.approx(60.0, abs=0.5)
     flatten = Stamp(
-        bump, placement, height_scale=0.0, height_offset=2.0, blend="flatten"
+        bump, placement, height_scale_m=0.0, height_offset_m=2.0, blend="flatten"
     )
     assert _stamped(planet, flatten, 200.0, 0.0)[0] == pytest.approx(42.0)
     soft = Stamp(
         bump,
         placement,
-        height_scale=0.0,
-        height_offset=0.0,
+        height_scale_m=0.0,
+        height_offset_m=0.0,
         blend="replace",
-        falloff=200.0,
+        falloff_m=200.0,
     )
     edge = _stamped(planet, soft, np.array([0.0, 450.0, 499.0]), np.zeros(3))
     assert (
@@ -383,12 +383,14 @@ def test_stamp_max_and_min_blends(planet, bump):
     """max raises the ground to the stamp, never lowers it; min the
     reverse (the ground here is 100 m, the stamp 10-60 m)."""
     placement = Placement(
-        lat=REFERENCE[0], lon=REFERENCE[1], width=1000.0, height=1000.0
+        lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
-    high = Stamp(bump, placement, height_scale=50.0, height_offset=90.0, blend="max")
+    high = Stamp(
+        bump, placement, height_scale_m=50.0, height_offset_m=90.0, blend="max"
+    )
     assert _stamped(planet, high, 0.0, 0.0)[0] == pytest.approx(140.0, abs=0.5)
     assert _stamped(planet, high, 0.0, 450.0)[0] == pytest.approx(100.0, abs=0.5)
-    low = Stamp(bump, placement, height_scale=50.0, height_offset=10.0, blend="min")
+    low = Stamp(bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend="min")
     assert _stamped(planet, low, 0.0, 0.0)[0] == pytest.approx(60.0, abs=0.5)
     with pytest.raises(ValueError, match="unknown blend"):
         Stamp(bump, placement, blend="multiply")
@@ -400,13 +402,13 @@ def test_rotated_stamp(planet, tmp_path):
     path = tmp_path / "bar.png"
     write_png(path, image)
     placement = Placement(
-        planet.spec.reference_lat,
-        planet.spec.reference_lon,
+        planet.spec.reference_lat_deg,
+        planet.spec.reference_lon_deg,
         1000.0,
         250.0,
-        rotation=90.0,
+        rotation_deg=90.0,
     )
-    stamp = Stamp(str(path), placement, height_scale=10.0, blend="add")
+    stamp = Stamp(str(path), placement, height_scale_m=10.0, blend="add")
     # Rotated a quarter turn, the bar runs north-south.
     assert _stamped(planet, stamp, 0.0, 400.0)[0] == pytest.approx(110.0)
     assert _stamped(planet, stamp, 400.0, 0.0)[0] == 100.0
@@ -418,14 +420,14 @@ def test_paint_forces_biomes(planet, tmp_path):
     path = tmp_path / "paint.png"
     write_png(path, image)
     placement = Placement(
-        planet.spec.reference_lat, planet.spec.reference_lon, 1000.0, 1000.0
+        planet.spec.reference_lat_deg, planet.spec.reference_lon_deg, 1000.0, 1000.0
     )
-    paint = Paint(str(path), placement, colors=(("#808080", "rock"),))
-    chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius)
+    paint = Paint(str(path), placement, colours=(("#808080", "rock"),))
+    chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
     dirs = chart.to_dirs(np.array([-300.0, 300.0]), np.array([0.0, 0.0]))
     w = np.zeros((2, len(BIOMES)), dtype=np.float32)
     w[:, 2] = 1.0  # grass
-    out = paint.apply(dirs, w, planet.spec.radius)
+    out = paint.apply(dirs, w, planet.spec.radius_m)
     assert out[0].argmax() == ROCK
     np.testing.assert_allclose(out[1], w[1])
     np.testing.assert_allclose(out.sum(axis=1), 1.0, atol=1e-6)
@@ -434,12 +436,14 @@ def test_paint_forces_biomes(planet, tmp_path):
 def test_the_home_planet_loads_and_its_stamps_show():
     spec = home_spec()
     assert len(spec.stamps) == 4 and len(spec.paints) == 3
-    assert spec.radius == 600e3
+    assert spec.radius_m == 600e3
     planet = Planet(spec)
     pad = spec.stamps[2]
     assert pad.blend == "flatten"
     # Around the pad's centre the ground is level, at its base height.
-    chart = AzimuthalEquidistantChart(pad.placement.lat, pad.placement.lon, spec.radius)
+    chart = AzimuthalEquidistantChart(
+        pad.placement.lat_deg, pad.placement.lon_deg, spec.radius_m
+    )
     coords = 4.0 * np.arange(-10, 11)
     gx, gy = np.meshgrid(coords, coords)
     elevation, _, _ = planet.sample_dirs(chart.to_dirs(gx, gy), 16.0, apply_stamps=True)
@@ -453,7 +457,7 @@ def test_cliff_lake():
     spec = home_spec()
     query = TerrainQuery(Planet(spec), include_ocean=False)
     chart = AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, spec.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
     )
     y = np.arange(2000.0, 3600.0, 2.0)
     line = at(chart, np.full_like(y, -4500.0), y, 1000.0)
@@ -476,7 +480,7 @@ def test_texture_name_matching(tmp_path):
     folder = tmp_path / "rock"
     folder.mkdir()
     names = [
-        "Rock051_2K-PNG_Color.png",
+        "Rock051_2K-PNG_Colour.png",
         "Rock051_2K-PNG_NormalGL.png",
         "Rock051_2K-PNG_Displacement.png",
         "Rock051_2K-PNG_Roughness.png",
@@ -488,7 +492,7 @@ def test_texture_name_matching(tmp_path):
     for name in names:
         (folder / name).write_bytes(b"")
     maps = materials._find_maps(folder)
-    assert maps["albedo"].name == "Rock051_2K-PNG_Color.png"
+    assert maps["albedo"].name == "Rock051_2K-PNG_Colour.png"
     assert maps["normal"].name == "Rock051_2K-PNG_NormalGL.png"
     assert maps["height"].name == "Rock051_2K-PNG_Displacement.png"
     assert maps["roughness"].name == "Rock051_2K-PNG_Roughness.png"

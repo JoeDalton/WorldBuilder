@@ -4,23 +4,26 @@ from __future__ import annotations
 
 import numpy as np
 
+from world_builder.config import load_yaml
 from world_builder.terrain import biomes
 from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.terrain.planet import Planet
-from world_builder.world_file import load_planet
+from world_builder.world_file import WORLDS_PATH, load_planet
 
 #: The tiny planet over its test forest, grass and desert.
 TINY = load_planet("tiny")
 
 
 def test_tiny_is_a_cloudless_20_km_planet():
-    """The test planet is small and drawn without clouds; the others keep theirs."""
+    """The test planet is small and drawn without clouds (its body's are
+    null); the others keep theirs."""
     spec = TINY
-    assert spec.name == "tiny" and spec.radius == 20e3 and not spec.has_clouds
-    for name in ("earthlike", "earth", "desert", "forest", "moon"):
-        assert load_planet(name).has_clouds or name == "moon"
-    assert grid_for(spec.radius).max_level == 8
+    assert spec.name == "tiny" and spec.radius_m == 20e3
+    assert load_yaml(WORLDS_PATH / "tiny.yaml")["clouds"] is None
+    for name in ("planet", "earth", "desert", "forest"):
+        assert load_yaml(WORLDS_PATH / f"{name}.yaml")["clouds"] is not None
+    assert grid_for(spec.radius_m).max_level == 8
 
 
 def test_forest_grass_and_desert_meet_near_the_start():
@@ -29,8 +32,8 @@ def test_forest_grass_and_desert_meet_near_the_start():
     spec = TINY
     planet = Planet(spec)
     lat, lon = np.meshgrid(
-        spec.reference_lat + np.linspace(-4, 4, 41),
-        spec.reference_lon + np.linspace(-4, 4, 41),
+        spec.reference_lat_deg + np.linspace(-4, 4, 41),
+        spec.reference_lon_deg + np.linspace(-4, 4, 41),
     )
     dirs = dirs_from_latlon(lat.ravel(), lon.ravel())
     e, t, h = planet.sample_dirs(dirs, None, apply_stamps=False)

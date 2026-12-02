@@ -2,9 +2,9 @@
 
 #define CAMERA_DIST 2.9
 
-void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
+void mainImage( out vec4 fragColour, in vec2 fragCoord ) {
     
-    fragColor = vec4(0);
+    fragColour = vec4(0);
 
     // Work with just the first four pixels.
     if((fragCoord.x == 0.5) && (fragCoord.y < 4.0)){
@@ -33,7 +33,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
             if(iFrame < 5){
                 newMouse = vec4(1.15, 0.2, 0.0, 0.0);
             }
-            fragColor = vec4(newMouse);
+            fragColour = vec4(newMouse);
         }
 
         // Store camera position in the second pixel of Buffer A.
@@ -42,7 +42,7 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
             vec3 cameraPos = CAMERA_DIST * 
                                 vec3(sin(newMouse.x), -sin(newMouse.y), -cos(newMouse.x));
                                 
-            fragColor = vec4(cameraPos, 1.0);
+            fragColour = vec4(cameraPos, 1.0);
         }
         
         // Store resolution change data in the third pixel of Buffer A.
@@ -55,15 +55,15 @@ void mainImage( out vec4 fragColor, in vec2 fragCoord ) {
             	resolutionChangeFlag = 1.0;
             }
             
-        	fragColor = vec4(resolutionChangeFlag, iResolution.xy, 1.0);
+        	fragColour = vec4(resolutionChangeFlag, iResolution.xy, 1.0);
         }
            
         // Store whether the mouse button is down in the fourth pixel of Buffer A
         if(fragCoord == vec2(0.5, 3.5)){
             if(iMouse.z > 0.0){
-            	fragColor = vec4(vec3(1.0), 1.0);
+            	fragColour = vec4(vec3(1.0), 1.0);
             }else{
-            	fragColor = vec4(vec3(0.0), 1.0);
+            	fragColour = vec4(vec3(0.0), 1.0);
             }
         }
         

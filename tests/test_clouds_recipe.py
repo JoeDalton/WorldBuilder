@@ -395,7 +395,7 @@ def recipe_genera(monkeypatch):
             field=dict(edge_softness=3.0),
         ),
     )  # fmt: skip
-    spec = PlanetSpec(name="clouds", radius=R)
+    spec = PlanetSpec(name="clouds", radius_m=R)
     deck = next(f for f in DEFAULT_FEATURES if f.genus == "stratus")
     features = DEFAULT_FEATURES + tuple(
         replace(deck, genus=name) for name in (CELLS_A, VEIL_B)
@@ -445,7 +445,7 @@ def test_a_preset_recipe_reaches_its_genus_field(recipe_genera, showbase):
         )
         assert veil.stretch == 3.0 and veil.field.edge_softness == 3.0
         np.testing.assert_allclose(
-            veil.east, TangentFrame.at(*recipe_genera.focus).east
+            veil.east, TangentFrame.at(*recipe_genera.focus_deg).east
         )
         rows = np.array(
             [tuple(march._layer_params[i]) for i in range(11 * GENUS_VEC4S)]
@@ -508,7 +508,7 @@ def test_recipe_genera_render(window, recipe_genera):
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(
-        window.render, R, executor, altitude=2200.0,
+        window.render, R, executor, altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2), genera=recipe_genera,
     )  # fmt: skip
     depth = ReversedDepthCamera(window, near=1.0)
@@ -608,7 +608,7 @@ def _preset(name):
     from world_builder.clouds.weather import WeatherSpec
     from world_builder.terrain.planet import PlanetSpec
 
-    spec = GeneraSpec(WeatherSpec(PlanetSpec(name="clouds", radius=R)))
+    spec = GeneraSpec(WeatherSpec(PlanetSpec(name="clouds", radius_m=R)))
     (base, thickness) = next(s[2:4] for s in genus_specs(spec) if s[0] == name)
     return genus_field(name, base, thickness, 7, R)
 

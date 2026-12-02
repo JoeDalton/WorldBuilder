@@ -120,18 +120,18 @@ def test_the_textures_hold_the_volume_and_the_table():
 
 # ── the looks ────────────────────────────────────────────────────────────────
 
-SCALE = MagmaScale(size=0.01, weight=1.0, period_s=600.0)
+SCALE = MagmaScale(size_radii=0.01, weight=1.0, period_s=600.0)
 
 
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"t_min": 6000.0, "t_max": 6000.0}, "t_min.*t_max"),
-        ({"t_min": 0.0}, "t_min"),
+        ({"temperature_k": (6000.0, 6000.0)}, "temperature_k.*not under"),
+        ({"temperature_k": (0.0, 6000.0)}, "temperature_k.*not positive"),
         ({"scales": ()}, "scales"),
         ({"scales": (SCALE,) * (MAGMA_MAX_SCALES + 1)}, "at most 4"),
         ({"scales": (replace(SCALE, weight=0.0),)}, "weight"),
-        ({"flow": -0.1}, "flow"),
+        ({"flow_texels": -0.1}, "flow_texels"),
         ({"flow_scale": 0.5}, "flow_scale"),
         ({"contrast": 0.0}, "contrast"),
         ({"contrast": 1.5}, "contrast"),
@@ -149,7 +149,7 @@ def test_a_bad_magma_look_is_refused(kwargs, message):
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"size": 0.0}, "size"),
+        ({"size_radii": 0.0}, "size_radii"),
         ({"weight": -1.0}, "weight"),
         ({"period_s": 0.0}, "period_s"),
     ],
@@ -169,8 +169,8 @@ def test_a_magma_look_has_no_defaults():
 def test_a_magma_look_is_read_whole_from_a_file():
     data = to_config(SOLAR_MAGMA)
     assert from_config(MagmaLook, data) == SOLAR_MAGMA
-    data.pop("t_min")
-    with pytest.raises(ConfigError, match="t_min"):
+    data.pop("temperature_k")
+    with pytest.raises(ConfigError, match="temperature_k"):
         from_config(MagmaLook, data)
 
 
@@ -356,7 +356,7 @@ def test_the_flow_is_smooth_at_large_times(window, tmp_path, inputs):
 def test_a_one_kelvin_range_is_its_colour_everywhere():
     from world_builder.magma import MagmaInputs, blackbody_rgb, heat, light
 
-    one = MagmaInputs(replace(SOLAR_MAGMA, t_min=5800.0, t_max=5801.0))
+    one = MagmaInputs(replace(SOLAR_MAGMA, temperature_k=(5800.0, 5801.0)))
     p = _sphere(5000, 5)
     rgb = light(*heat(p, p, 1e-6, 3, 0.0, one), 3, one)
     assert np.isfinite(rgb).all()
@@ -373,7 +373,7 @@ def test_a_scale_s_mean_is_its_flowed_height_s(monkeypatch):
 
     # the second scale: the first, the heaviest, has the repeat breakers
     scales = (SOLAR_MAGMA.scales[0], replace(SOLAR_MAGMA.scales[0], weight=0.5))
-    look = replace(SOLAR_MAGMA, scales=scales, flow=3.0, flow_scale=1.0)
+    look = replace(SOLAR_MAGMA, scales=scales, flow_texels=3.0, flow_scale=1.0)
     inputs = MagmaInputs(look)
     p = _sphere(200000, 12) * 3.0
     times = np.random.default_rng(13).uniform(0.0, 1e4, len(p))
@@ -387,12 +387,11 @@ def test_a_scale_s_mean_is_its_flowed_height_s(monkeypatch):
 #: a planet's are: a sphere's mean at one instant is then the table's)
 LAVA = replace(
     SOLAR_MAGMA,
-    t_min=700.0,
-    t_max=1600.0,
+    temperature_k=(700.0, 1600.0),
     contrast=1.0,
     scales=(
-        MagmaScale(size=0.001, weight=1.0, period_s=600.0),
-        MagmaScale(size=0.008, weight=0.5, period_s=3000.0),
+        MagmaScale(size_radii=0.001, weight=1.0, period_s=600.0),
+        MagmaScale(size_radii=0.008, weight=0.5, period_s=3000.0),
     ),
 )
 
@@ -423,7 +422,7 @@ def test_the_light_s_mean_is_one_however_far(look, rtol):
 
     inputs = magma_inputs(look)
     p = _sphere(20000, 9)
-    sizes = [s.size for s in look.scales]
+    sizes = [s.size_radii for s in look.scales]
     for scales in range(1, len(sizes) + 1):
         for footprint in (min(sizes) / 8, min(sizes) / 2, max(sizes) / 3, 1.0):
             rgb = light(*heat(p, p, footprint, scales, 77.0, inputs), scales, inputs)

@@ -29,7 +29,7 @@ uniform vec2 inputSize;   // pixels of valid content in inputTex (== output)
 uniform vec2 outputOrigin;  // the output region's lower-left pixel in its window
 uniform float sharpness;  // stops: 0 = maximum, each +1 halves the sharpening
 
-out vec4 p3d_FragColor;
+out vec4 p3d_FragColour;
 
 const float FSR_RCAS_LIMIT = 0.25 - (1.0 / 16.0);
 
@@ -59,5 +59,5 @@ void main() {
                  * exp2(-sharpness);
 
     vec3 pix = (lobe * (b + d + h + f) + e) / (4.0 * lobe + 1.0);
-    p3d_FragColor = vec4(pix, 1.0);
+    p3d_FragColour = vec4(pix, 1.0);
 }

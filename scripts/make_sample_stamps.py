@@ -1,6 +1,6 @@
 """
 Regenerate the sample stamp and paint images the shipped home planet
-(src/world_builder/worlds/kerbin.yaml) places: a crater, a mesa, a landing pad
+(src/world_builder/worlds/planet.yaml) places: a crater, a mesa, a landing pad
 and a cliff lake, with their paint masks.
 
     python scripts/make_sample_stamps.py [FOLDER]

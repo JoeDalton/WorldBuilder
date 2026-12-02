@@ -33,7 +33,7 @@ MARKS = {
 }
 #: The genera's colours, linear: low, mid, high, the cumulus, deep
 #: convection.
-GENUS_COLOURS = (
+GENUS_COLORS = (
     (("stratus", "stratocumulus"), np.array([0.95, 0.9, 0.55])),
     (("altostratus", "nimbostratus", "altocumulus"), np.array([0.6, 0.8, 1.0])),
     (("cirrus", "cirrostratus", "cirrocumulus"), np.array([0.85, 0.6, 0.95])),
@@ -47,7 +47,7 @@ def genus_colours(ground: np.ndarray, channels: dict) -> np.ndarray:
     :param channels: :data:`weather.SYNOPTIC_CHANNELS` name -> array
     """
     img = ground.copy()
-    for names, colour in GENUS_COLOURS[::-1]:
+    for names, colour in GENUS_COLORS[::-1]:
         cover = np.maximum.reduce([channels[n] for n in names])[..., None]
         img = img * (1.0 - 0.85 * cover) + 0.85 * cover * colour
     cover = channels["convective"][..., None]

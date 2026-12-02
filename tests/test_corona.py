@@ -17,7 +17,7 @@ from world_builder.sky.corona import CoronaField, CoronaLook
 from world_builder.sky.sun import SHADER_PATH
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/corona.glsl"\n'
-PLAIN = CoronaLook(field=CoronaField.RAYS, streamers=0.0, reach=1e9)
+PLAIN = CoronaLook(field=CoronaField.RAYS, streamers=0.0, reach_radii=1e9)
 
 
 @pytest.fixture(scope="module")
@@ -47,12 +47,12 @@ def _sphere(n, seed=0):
     "kwargs,message",
     [
         ({"falloff": 2.0}, "falloff"),
-        ({"reach": 1.0}, "reach"),
-        ({"cusp": 0.9}, "cusp"),
+        ({"reach_radii": 1.0}, "reach_radii"),
+        ({"cusp_radii": 0.9}, "cusp_radii"),
         ({"sheet_width": 0.0}, "sheet_width"),
-        ({"gain": -1.0}, "gain"),
+        ({"gain_light": -1.0}, "gain_light"),
         ({"helmet": -1.0}, "helmet"),
-        ({"color": (1.0, -0.1, 1.0)}, "color"),
+        ({"colour": (1.0, -0.1, 1.0)}, "colour"),
         ({"field": "dipole"}, "field"),
     ],
 )
@@ -62,7 +62,7 @@ def test_a_bad_corona_is_refused(kwargs, message):
 
 
 def test_a_corona_is_read_from_a_file_with_its_field():
-    look = CoronaLook(field=CoronaField.RAYS, color=(1.0, 0.9, 0.8), tilt=20.0)
+    look = CoronaLook(field=CoronaField.RAYS, colour=(1.0, 0.9, 0.8), tilt_deg=20.0)
     data = to_config(look)
     assert data["field"] == "rays"
     assert from_config(CoronaLook, data) == look
@@ -93,7 +93,7 @@ def test_the_corona_is_its_line_of_sight_integral():
 def test_the_integral_stops_where_the_envelope_ends():
     """Inside a reach of 3 radii, the ray's light is the integral up to the
     sphere of radius 3 (the envelope's edge), not to infinity."""
-    look = replace(PLAIN, reach=3.0)
+    look = replace(PLAIN, reach_radii=3.0)
     o = np.array([0.0, -2.0, 0.0])
     d = np.array([1.2 / 2.0, math.sqrt(1.0 - 0.36), 0.0])
     tc = float(-(o @ d))
@@ -113,7 +113,7 @@ def test_looking_away_from_the_sun_shows_no_edge_at_its_radius():
     the same, so nothing changes at h = 1 (it drew a circle round the
     direction away from the sun)."""
     o = np.array([0.0, -3.5, 0.0])  # 3.5 radii out, looking away
-    for look in (replace(PLAIN, reach=6.0), CoronaLook()):
+    for look in (replace(PLAIN, reach_radii=6.0), CoronaLook()):
         values = []
         for h in (0.98, 0.999, 1.001, 1.02):
             d = np.array([h / 3.5, -math.sqrt(1 - (h / 3.5) ** 2), 0.0])
@@ -127,7 +127,7 @@ def test_looking_away_from_the_sun_shows_no_edge_at_its_radius():
 # ── the dipole ───────────────────────────────────────────────────────────────
 
 #: The dipole straight along the pole, unwarped, no plumes: its shape alone
-STRAIGHT = CoronaLook(tilt=0.0, warp=0.0, plumes=0.0)
+STRAIGHT = CoronaLook(tilt_deg=0.0, warp=0.0, plumes=0.0)
 
 
 def test_the_dipole_s_helmets_sheet_and_holes():
@@ -153,13 +153,13 @@ def test_the_dipole_s_helmets_sheet_and_holes():
 
 
 def test_the_dipole_tilts_warps_and_has_plumes():
-    look = CoronaLook(tilt=30.0, warp=0.0, plumes=0.0)
+    look = CoronaLook(tilt_deg=30.0, warp=0.0, plumes=0.0)
     tilted_pole = np.array(
         [math.sin(math.radians(30.0)), 0.0, math.cos(math.radians(30))]
     )
     assert twin.dipole_field(1.5 * tilted_pole, look) == pytest.approx(look.holes)
     # warped: the sheet's latitude moves round the star
-    warped = CoronaLook(tilt=0.0, plumes=0.0, warp=0.2)
+    warped = CoronaLook(tilt_deg=0.0, plumes=0.0, warp=0.2)
     ring = 4.0 * np.stack(
         [
             np.cos(np.linspace(0, 2 * math.pi, 64)),
@@ -172,7 +172,7 @@ def test_the_dipole_tilts_warps_and_has_plumes():
     # plumes: the holes' light varies over the polar cap
     cap = _sphere(4000, 3)
     cap = 1.5 * cap[cap[:, 2] > 0.9]
-    plumed = twin.dipole_field(cap, CoronaLook(tilt=0.0, warp=0.0, plumes=0.6))
+    plumed = twin.dipole_field(cap, CoronaLook(tilt_deg=0.0, warp=0.0, plumes=0.6))
     assert plumed.std() > 0.05 and plumed.min() >= 0.0
 
 

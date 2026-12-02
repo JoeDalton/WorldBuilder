@@ -29,12 +29,12 @@ LOOK = ProminenceLook()
     [
         ({"count": PROMINENCE_MAX + 1}, "count"),
         ({"count": -1}, "count"),
-        ({"gain": -1.0}, "gain"),
-        ({"color": (1.0, -0.1, 0.0)}, "color"),
+        ({"gain_display": -1.0}, "gain_display"),
+        ({"colour": (1.0, -0.1, 0.0)}, "colour"),
         ({"arch": 0.0, "arcade": 0.0, "hedgerow": 0.0}, "kinds"),
         ({"erupt": 1.5}, "erupt"),
-        ({"height": (0.1, 0.05)}, "height"),
-        ({"span": (0.0, 0.1)}, "span"),
+        ({"height_radii": (0.1, 0.05)}, "height_radii"),
+        ({"span_heights": (0.0, 0.1)}, "span_heights"),
         ({"lifetime_s": (0.0, 10.0)}, "lifetime_s"),
         ({"arcade_loops": (0, 3)}, "arcade_loops"),
         ({"thickness": 0.0}, "thickness"),
@@ -47,7 +47,7 @@ def test_a_bad_look_is_refused(kwargs, message):
 
 
 def test_a_look_is_read_from_a_file():
-    look = replace(LOOK, count=4, height=(0.02, 0.05), color=(1.0, 0.3, 0.1))
+    look = replace(LOOK, count=4, height_radii=(0.02, 0.05), colour=(1.0, 0.3, 0.1))
     assert from_config(ProminenceLook, to_config(look)) == look
 
 
@@ -97,7 +97,7 @@ def test_the_apex_is_at_its_height_once_grown():
             apex = inst.centre + inst.radius * inst.up
             top = np.linalg.norm(apex) - 1.0
             assert top == pytest.approx(inst.height * math.cos(inst.lean), rel=0.05)
-            assert look.height[0] * 0.9 <= inst.height <= look.height[1]
+            assert look.height_radii[0] * 0.9 <= inst.height <= look.height_radii[1]
             seen += 1
     assert seen > 20
 

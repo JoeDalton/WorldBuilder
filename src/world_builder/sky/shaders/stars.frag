@@ -9,7 +9,7 @@
 
 in vec3 vBase;
 in vec3 vStar;
-out vec4 fragColor;
+out vec4 fragColour;
 
 void main() {
     vec2 offset = abs(gl_PointCoord - 0.5) * 3.0;  // pixels from the star
@@ -18,5 +18,5 @@ void main() {
         discard;
     }
     vec3 added = aces_tonemap(vBase + vStar * weight) - aces_tonemap(vBase);
-    fragColor = vec4(max(added, vec3(0.0)), 0.0);
+    fragColour = vec4(max(added, vec3(0.0)), 0.0);
 }

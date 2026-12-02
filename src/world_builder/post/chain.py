@@ -110,9 +110,9 @@ class _Pass:
         if self.buffer is None:
             raise RuntimeError(f"no buffer could be made for the {name} pass")
         self.buffer.add_render_texture(
-            self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
+            self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_colour
         )
-        self.buffer.set_clear_color_active(False)
+        self.buffer.set_clear_colour_active(False)
         self.quad = quad
         region = self.buffer.make_display_region()
         region.disable_clears()

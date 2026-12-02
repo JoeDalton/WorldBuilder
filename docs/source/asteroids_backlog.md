@@ -117,7 +117,7 @@ Ways to make them better:
   - the far plane: in open space `World`'s far plane is 1,000 km, but at
     2 pixels the biggest rocks are drawn out to about 2,600 km, so the far
     plane cuts them hard (fix: `World.far_distance` reaching the fields'
-    reach, or the fields' `far` capped at it to fade them into the haze);
+    reach, or the fields' `far_m` capped at it to fade them into the haze);
   - the held budget's class limits: their fade band (the last fifth of a
     limit) moves 3 % a frame while the budget adjusts, and the rocks there
     are a few pixels wide, brighter than the haze that takes them;
@@ -159,7 +159,7 @@ Ways to make them better:
   luminous haze due to very fine particles?"): since #74 the air in front
   hides that dark side from a planet's ground, but from space it stays
   dark. To investigate: the dust's share of the haze's optical depth
-  (`Density.dust`) given a strongly forward phase (Henyey-Greenstein,
+  (`Density.dust_per_km`) given a strongly forward phase (Henyey-Greenstein,
   g 0.6-0.9, as the clouds' `lobePhase`) instead of the rocks' Lambert
   sphere, in `hazeRadianceLit`; what Cassini's images of Saturn's rings
   against the sun show for its strength.

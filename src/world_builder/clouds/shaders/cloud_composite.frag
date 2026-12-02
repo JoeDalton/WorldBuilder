@@ -19,7 +19,7 @@ uniform mat4 p3d_ProjectionMatrix;
 uniform mat4 p3d_ProjectionMatrixInverse;
 
 in vec2 vNdc;
-out vec4 fragColor;
+out vec4 fragColour;
 
 void main() {
     // Upsampled bilinearly (exactly the texel at full resolution); the
@@ -50,5 +50,5 @@ void main() {
         depth = depthNoFartherThan(depth, scene);
     }
     gl_FragDepth = depth;
-    fragColor = cloud;
+    fragColour = cloud;
 }

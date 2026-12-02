@@ -662,7 +662,7 @@ What remains:
   broken down.
 - **Between 12 and 18 km the near look fades out** instead of switching at
   15 km, so the reflection pass and the near look run up to 18 km (2.5 ms at
-  17 km, where the old ocean was hidden). `OceanLook.near_band` sets the
+  17 km, where the old ocean was hidden). `OceanLook.near_band_m` sets the
   band; a lower one moves that cost down.
 
 Flights: the low flight 15.3 → 14.5 ms median (`flight_bench.py`), and the
@@ -3096,7 +3096,7 @@ prominences are in the `sky` column, the sky draws them), median frames:
 Today's sun costs nothing measurable. Near it, the impostor is under 0.4 ms
 and the corona and prominences add ~0.8-0.9 ms to the sky with all the view
 inside the corona's reach (6 radii): over the plan's 0.5 ms; the step counts
-(`SunSettings.prominence_steps`, `corona_steps`) are the knobs. On the way
+(`StarSettings.prominence_steps`, `corona_steps`) are the knobs. On the way
 there: the corona's streamers sampled once a ray instead of every step, the
 cells searched over 8 instead of 27, the granules' second pattern only while
 crossfading, and the corona drawn by the sky rather than over a cap as wide
@@ -3111,7 +3111,7 @@ as it (the sky drawn twice there): 2.8 ms to the figures above.
 ## 46. The sun's magma (#61, 2026-12-01)
 
 The sun's surface as the magma material (granules and supergranules
-flowing, two scales at the HIGH preset's `SunSettings.detail` 2; design:
+flowing, two scales at the HIGH preset's `StarSettings.detail` 2; design:
 `docs/superpowers/specs/2026-12-01-magma-material-design.md`), against the
 cellular granulation before it. `frame_profile.py near_sun.yaml --offscreen
 --size "2560 1440" --pose sun_1_2r sun_3r` (its new sun poses), median

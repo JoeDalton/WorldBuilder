@@ -43,7 +43,9 @@ APART_M = 50e3
 
 def _ring(planet: Planet, centre: np.ndarray, radius: float) -> np.ndarray:
     lat, lon = latlon(centre[None, :])
-    chart = AzimuthalEquidistantChart(float(lat[0]), float(lon[0]), planet.spec.radius)
+    chart = AzimuthalEquidistantChart(
+        float(lat[0]), float(lon[0]), planet.spec.radius_m
+    )
     angles = np.linspace(0.0, 2.0 * np.pi, 12, endpoint=False)
     return chart.to_dirs(radius * np.cos(angles), radius * np.sin(angles))
 
@@ -95,7 +97,7 @@ def find(
         for i in np.argsort(-score):
             centre = dirs[shortlist[i]]
             if score[i] <= 0.0 or any(
-                np.arccos(np.clip(centre @ other, -1.0, 1.0)) * planet.spec.radius
+                np.arccos(np.clip(centre @ other, -1.0, 1.0)) * planet.spec.radius_m
                 < APART_M
                 for other, _ in places
             ):
@@ -127,7 +129,7 @@ def main() -> None:
     args = parser.parse_args()
     spec = replace(load_planet(args.planet), seed=args.seed)
     if args.radius is not None:
-        spec = replace(spec, radius=args.radius)
+        spec = replace(spec, radius_m=args.radius)
     planet = Planet(spec)
     found = find(planet, args.samples, args.count)
     for name in ("dunes", "mesas", "canyons"):

@@ -147,7 +147,7 @@ def test_a_shadow_map_bakes_in_the_pool_and_again_for_a_new_sun():
     spec = load_planet("moon")
     terrain = SimpleNamespace(
         spec=spec,
-        radius=spec.radius,
+        radius=spec.radius_m,
         rotation=np.eye(3),
         to_planet=lambda points: np.asarray(points, float),
     )
@@ -169,7 +169,7 @@ def test_a_shadow_map_bakes_in_the_pool_and_again_for_a_new_sun():
         for _ in range(3):
             shadow.update()
         assert shadow.current and shadow.cube is not first
-        points = np.array([[0.0, 0.0, spec.radius + 5e4], [spec.radius, 0.0, 0.0]])
+        points = np.array([[0.0, 0.0, spec.radius_m + 5e4], [spec.radius_m, 0.0, 0.0]])
         assert shadow.visibility(points, SUN_ANGULAR_RADIUS).shape == (2,)
         assert shadow.visibility(points[:1], SUN_ANGULAR_RADIUS)[0] == 1.0
         shadow.set_size(0)
@@ -262,12 +262,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     root = NodePath("terrain_shadow_check")
@@ -381,7 +381,7 @@ def test_the_maps_split_the_occluders_between_them():
 def _stand_in(spec):
     return SimpleNamespace(
         spec=spec,
-        radius=spec.radius,
+        radius=spec.radius_m,
         rotation=np.eye(3),
         to_planet=lambda points: np.asarray(points, float),
     )
@@ -401,7 +401,7 @@ def test_the_local_map_follows_the_camera_with_hysteresis():
         node = NodePath("ground")
         local.bind(node)
         up = np.array([0.0, 0.0, 1.0])
-        camera = up * (spec.radius + 500.0)
+        camera = up * (spec.radius_m + 500.0)
         sun = np.array([1.0, 0.0, 0.2]) / np.linalg.norm([1.0, 0.0, 0.2])
         for _ in range(3):
             local.update(camera, sun, 2000.0)
@@ -409,18 +409,22 @@ def test_the_local_map_follows_the_camera_with_hysteresis():
         first = local._heights_chart
         extent = 64 * 50.0
         side = np.array([1.0, 0.0, 0.0])
-        nudge = up * spec.radius + side * 0.2 * extent
-        local.update(nudge / np.linalg.norm(nudge) * (spec.radius + 500.0), sun, 2e3)
+        nudge = up * spec.radius_m + side * 0.2 * extent
+        local.update(nudge / np.linalg.norm(nudge) * (spec.radius_m + 500.0), sun, 2e3)
         assert local._heights_chart is first  # within a quarter: kept
-        moved = up * spec.radius + side * 0.3 * extent
-        moved = moved / np.linalg.norm(moved) * (spec.radius + 500.0)
+        moved = up * spec.radius_m + side * 0.3 * extent
+        moved = moved / np.linalg.norm(moved) * (spec.radius_m + 500.0)
         local.update(moved, sun, 2000.0)
         assert local._heights_chart is not first
         for _ in range(3):
             local.update(moved, sun, 2000.0)
-        high = moved / np.linalg.norm(moved) * (spec.radius + LOCAL_MAX_ALTITUDE + 1.0)
+        high = (
+            moved / np.linalg.norm(moved) * (spec.radius_m + LOCAL_MAX_ALTITUDE + 1.0)
+        )
         kept = local._heights_chart
-        far_away = np.array([0.0, 1.0, 0.0]) * (spec.radius + LOCAL_MAX_ALTITUDE + 1.0)
+        far_away = np.array([0.0, 1.0, 0.0]) * (
+            spec.radius_m + LOCAL_MAX_ALTITUDE + 1.0
+        )
         local.update(far_away, sun, 2000.0)
         assert local._heights_chart is kept  # too high to sample again
         assert local.visibility(high[None], SUN_ANGULAR_RADIUS).shape == (1,)
@@ -504,12 +508,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     root = NodePath("local_shadow_check")
@@ -681,7 +685,7 @@ def test_a_shadow_map_bakes_on_the_gpu_for_each_sun(window):
         node = NodePath("ground")
         shadow.bind(node)
         assert shadow._gpu.buffer is not None and shadow.local._gpu is not None
-        camera = np.array([0.0, 0.0, spec.radius + 500.0])
+        camera = np.array([0.0, 0.0, spec.radius_m + 500.0])
         assert shadow.loading and not shadow.current
         for _ in range(4):
             shadow.update(camera)
@@ -703,7 +707,7 @@ def test_a_shadow_map_bakes_on_the_gpu_for_each_sun(window):
             if shadow.current:
                 break
         assert shadow.current and frames <= 2
-        points = np.array([[0.0, 0.0, spec.radius + 5e4], [spec.radius, 0.0, 0.0]])
+        points = np.array([[0.0, 0.0, spec.radius_m + 5e4], [spec.radius_m, 0.0, 0.0]])
         seen = shadow.visibility(points, SUN_ANGULAR_RADIUS)
         assert seen.shape == (2,) and seen[0] == 1.0
     finally:

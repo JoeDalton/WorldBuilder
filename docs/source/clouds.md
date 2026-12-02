@@ -290,7 +290,7 @@ tropical cyclones, and two genera's coverage (`genera.WEATHER_GENERA`,
   loop.
 
   *How it is drawn.* The stratus's slab is the family's
-  (`genera.STRATUS_FAMILY`: 300 m under `GeneraSpec.stratus_altitude`,
+  (`genera.STRATUS_FAMILY`: 300 m under `GeneraSpec.stratus_altitude_m`,
   1550 m thick). Cube A's channel 0 holds its coverage, channel 2 (the
   plain nimbostratus's, `noise.FAMILY_SHARE_CHANNEL`) the nimbostratus's
   share of the three (`genera.genus_share`), which the shader reads as the
@@ -332,7 +332,7 @@ coverage source, `far_shadow` and slab). There are six, in
 | Genus | Slab | Coverage | Density |
 |---|---|---|---|
 | convective (`CloudType.CONVECTIVE`; humilis, mediocris, congestus, cumulonimbus) | 2.2-10.5 km | the weather cube (coverage, shift, depth, spread) | its own field: depth, cell octave, anvil, shelf |
-| stratus | 0.9-1.4 km (`GeneraSpec.stratus_altitude`, the type's 500 m) | cube A, channel 0 | recipe: value fbm, stretched 3x, wispy base |
+| stratus | 0.9-1.4 km (`GeneraSpec.stratus_altitude_m`, the type's 500 m) | cube A, channel 0 | recipe: value fbm, stretched 3x, wispy base |
 | stratocumulus | 0.8-1.8 km | cube A, channel 1 | recipe: closed cells 1.5 km, billowy |
 | nimbostratus | 0.6-5 km | cube A, channel 2 | recipe: value fbm 20 km, dense, ragged base |
 | altostratus | 4.7-6 km | cube A, channel 3 | recipe: value fbm stretched 5x, thin |
@@ -827,7 +827,7 @@ takes the generic genus loop, not the band's own (performance §37).
 The high genera (cirrus, cirrostratus, cirrocumulus: `genera.HIGH_CHANNELS`,
 `GeneraSpec.high`) are thin layers: a cirrostratus's optical depth is
 0.03-0.3. They are not genera of the union march. They have **a sky band of
-their own**, `GeneraSpec.high_slab` (`genera.HIGH_SLAB`, 11-12.5 km), which
+their own**, `GeneraSpec.high_slab_m` (`genera.HIGH_SLAB`, 11-12.5 km), which
 the march crosses in **one sample**, not in steps (a "thin-layer
 path", as cloud_genera_research.md §4 recommends for Ci, Cs and Cc).
 

@@ -53,9 +53,9 @@ horizon in steps.
 
 **Redder sunsets on a small planet.** Sunlight grazing a 600 km planet
 crosses ~11 air masses (Earth's ~38), so it reached the terminator bright and
-barely red. `sunset_radius` (default Earth's, 6,371 km) takes the slant path
+barely red. `sunset_radius_m` (default Earth's, 6,371 km) takes the slant path
 as over a planet of that radius: the Chapman function's curvature argument
-is scaled by `sunset_radius / radius` (never below 1; the `curve` argument of
+is scaled by `sunset_radius_m / radius` (never below 1; the `curve` argument of
 `atmoDepthToward`, uniform `uAtmoExtra.y`), which lengthens grazing paths
 and leaves the sun overhead as it was (within a few tenths of a percent).
 `None` is the physical path. It applies everywhere the sun's depth is
@@ -102,13 +102,13 @@ nodes and rewrites them in place once a frame, in float64 where it matters
 
 ### Lighting anything else
 
-`Atmospheres.light_at(index, point_world, sun_direction, sun_color,
+`Atmospheres.light_at(index, point_world, sun_direction, sun_colour,
 sky_light)` gives the light at a point (or at an array of points, at once)
 as the terrain's shader lights its ground: the sunlight through the air (none in the planet's shadow), and the
 sky light fading through twilight (`twilight`, the terrain's
 `smoothstep(-0.2, 0.2, cos)`). `transmittance_to_sun` is the shader's
 `atmoSunlight` on the CPU (the Chapman function, `depth_toward`, with the
-same `sunset_radius` scale); `in_shadow` covers airless bodies. Other
+same `sunset_radius_m` scale); `in_shadow` covers airless bodies. Other
 bodies' eclipses are `Shadows.eclipse`'s ([Shadows](shadows.md)), which
 `World.light_at` multiplies in.
 
@@ -137,7 +137,7 @@ per table, bound by `Atmospheres.bind` (`uAtmoTransmittance`,
 
 | Table | Texels | Over | Values |
 |---|---|---|---|
-| Transmittance | 256 x 64 | (mu, r), Bruneton's mapping (texels crowd toward the horizon) | the sunlight through the air, `transmittance_to_sun`'s formula with the `sunset_radius` curvature; 0 into the ground |
+| Transmittance | 256 x 64 | (mu, r), Bruneton's mapping (texels crowd toward the horizon) | the sunlight through the air, `transmittance_to_sun`'s formula with the `sunset_radius_m` curvature; 0 into the ground |
 | Multiple scattering | 32 x 32 | (mu_s, altitude), linear | Psi_ms: the second order gathered from 64 directions (40 steps each, the ground's Lambertian bounce with them), the higher orders as `1 / (1 - f_ms)`, f_ms the share the air scatters back |
 
 They depend on the atmosphere's parameters only, fixed once added, so they
@@ -265,17 +265,17 @@ than once stays, as the sky's fill does under a cloud.
 **The ozone layer.** Without it the twilight sky went olive-green near the
 zenith and the horizon (green and blue scattered about equally once the sun's
 light has crossed the whole air). Ozone absorbs orange and green (the
-Chappuis band; Hillaire's Earth values, `AtmosphereParams.ozone`), in a tent
-peaking at 25 km, 15 km half-width (`ozone_altitude`, `ozone_width`): with
+Chappuis band; Hillaire's Earth values, `AtmosphereParams.ozone_per_m`), in a tent
+peaking at 25 km, 15 km half-width (`ozone_altitude_m`, `ozone_width_m`): with
 the sun 4° down, the zenith's green over blue goes from ~1 to ~0.6. It only
 absorbs: it is in the view ray's extinction (per sample, `atmoOzone`), in the
 multiple-scattering table's, and on the sunlight's path. The Chapman function
 has no form for a tent, so the ozone's depth toward the sun is marched per
 texel of the transmittance table (512 steps, over the same curved planet
-`sunset_radius` takes) and kept in its alpha (km): `atmoSunlight` multiplies
+`sunset_radius_m` takes) and kept in its alpha (km): `atmoSunlight` multiplies
 it in with the analytic Rayleigh and Mie, the CPU twin reads it back
 (`tables.ozone_toward`). Overhead it takes ~3 % of the sun's green, more at a
-low sun (a slightly pinker sunset light on the ground). `ozone=(0, 0, 0)`
+low sun (a slightly pinker sunset light on the ground). `ozone_per_m=(0, 0, 0)`
 turns it off.
 
 ## Sky
@@ -309,7 +309,7 @@ Its shader shows:
     (`nebula_scale`, `nebula_coverage`).
 - or **a painted cube map**: `load_cube_map(pattern, loader)` (SpaceFlight's
   `models/skyboxes/purple_#.png`), its full white at `star_intensity`
-  (linear). Rotate either with `star_hpr` (`Sky.set_star_rotation`);
+  (linear). Rotate either with `star_hpr_deg` (`Sky.set_star_rotation`);
 - **the sun's disc**, twice its real size so it reads at any resolution,
   reddened by the air at sunset;
 - through every atmosphere, then the terrain's tonemap. The disc and the glow
@@ -347,7 +347,7 @@ air (`planet.check_layers`).
 
 The clouds' density field (`clouds.noise`) is moved onto the planet:
 
-- the slab is a **height above the sea-level sphere** (`altitude` sets its
+- the slab is a **height above the sea-level sphere** (`altitude_m` sets its
   base);
 - the tileable noise is sampled at **planet-frame positions in 3D**, so it has
   no seam anywhere on the sphere;
@@ -372,7 +372,7 @@ equation are in
 
 | Part | What it does |
 |---|---|
-| Scales (`synoptic.Scales`) | Follow the planet's radius, its rotation (`PlanetSpec.day_length_h`) and its stratification (`PlanetSpec.stratification`, N·H): the deformation radius sets the cyclones' size (Eady wavelength, ~1000 km on Earth); the thermal Rossby number the Hadley cell's edge (Ω^-1/2, 30° on Earth); the Rhines/Williams spacing the number of jets, each with its storm band. The 600 km demo planet with a 6 h day behaves like a slowly turning Earth: a Hadley cell to ~49°, two or three large lows a hemisphere. |
+| Scales (`synoptic.Scales`) | Follow the planet's radius, its rotation (`PlanetSpec.day_length_h`) and its stratification (`PlanetSpec.stratification_mps`, N·H): the deformation radius sets the cyclones' size (Eady wavelength, ~1000 km on Earth); the thermal Rossby number the Hadley cell's edge (Ω^-1/2, 30° on Earth); the Rhines/Williams spacing the number of jets, each with its storm band. The 600 km demo planet with a 6 h day behaves like a slowly turning Earth: a Hadley cell to ~49°, two or three large lows a hemisphere. |
 | Jets (`synoptic.jets`) | Each jet's axis meanders as three Rossby waves, `c = U − β/K²`: long waves near still, short ones travelling east. Troughs and ridges come from it. |
 | Systems (`synoptic.systems`) | A train of lows per storm band, born just downstream of their jet's troughs and riding its wave (Norwegian or Shapiro–Keyser life cycles); migratory, blocking and permanent subtropical highs (on the eastern flanks of the ocean basins); cut-off lows; tropical cyclones born over warm sea, recurving, dying at landfall. Each has a closed-form track and life; the population at a time comes from seeded slots, with no state. |
 | Pressure and wind (`synoptic.fields`) | A zonal climatology plus a kernel per system (Holland's profile for tropical cyclones); geostrophic wind, the gradient wind in a tropical cyclone, friction at the surface, the trades near the equator. |
@@ -440,7 +440,7 @@ cloud). So the pattern from orbit is the one you fly into, without the
 speckle. That coverage is then drawn as opaque masses with sharp edges and
 clear gaps rather than a translucent slab ([clouds.md](clouds.md), "Masses,
 not a wash"), and the weather's mesoscale texture keeps its physical size
-(`WeatherSpec.meso_wavelength`, 160 km, on every planet: scaled by the
+(`WeatherSpec.meso_wavelength_m`, 160 km, on every planet: scaled by the
 planet's size it was 1700 km on Earth).
 
 Lighting goes the same way: from afar, the self-shadowing and the powder
@@ -530,7 +530,7 @@ gamma, and paled sunsets to gold through it.
 Measured on the demo at 1.3 km with the sun 80° up, the brightest horizon
 tops went from (0.86, 0.84, 0.75) to (0.89, 0.87, 0.83) displayed; near
 clouds kept their contrast. Ruled out on the way: the sunlight's own tint
-(`sunset_radius`, `grazingLight`, `cloudTwilight`), since with only the air
+(`sunset_radius_m`, `grazingLight`, `cloudTwilight`), since with only the air
 in front turned off the clouds came out white; and too
 few samples of that air per vertex (as orange with 8 as with 4).
 

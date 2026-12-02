@@ -7,7 +7,7 @@ Drop one folder per biome into ``world_builder/terrain/textures/`` (names as in
     textures/
         textures.yaml            # optional per-biome tuning, see below
         snow/   rock/   grass/   forest/   desert/   beach/
-            <anything>albedo|basecolor|diffuse|diff|color|col<anything>.png|jpg
+            <anything>albedo|basecolour|diffuse|diff|colour|col<anything>.png|jpg
             <anything>normal|nor|nrm<anything>          (OpenGL convention;
                                                          "dx" in the name flips it)
             <anything>height|disp|displacement|bump<anything>

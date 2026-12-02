@@ -113,13 +113,13 @@ OZONE_STEPS = 512
 
 def ozone_density(altitude: ArrayLike, params) -> np.ndarray:
     """The ozone layer's density over its peak's at *altitude*: a tent
-    (Hillaire 2020's, Bruneton's), 1 at ``ozone_altitude``, 0 beyond
-    ``ozone_width`` either side."""
+    (Hillaire 2020's, Bruneton's), 1 at ``ozone_altitude_m``, 0 beyond
+    ``ozone_width_m`` either side."""
     return np.maximum(
         0.0,
         1.0
-        - np.abs(np.asarray(altitude, float) - params.ozone_altitude)
-        / params.ozone_width,
+        - np.abs(np.asarray(altitude, float) - params.ozone_altitude_m)
+        / params.ozone_width_m,
     )
 
 
@@ -133,7 +133,7 @@ def ozone_depth_table(radius: float, params) -> np.ndarray:
     from world_builder.atmosphere import _curve
 
     curve = _curve(radius, params)
-    top = radius + params.height
+    top = radius + params.height_m
     width, height = TRANSMITTANCE_SIZE
     u = (np.arange(width) + 0.5) / width
     v = (np.arange(height) + 0.5) / height
@@ -143,7 +143,7 @@ def ozone_depth_table(radius: float, params) -> np.ndarray:
     )
     big = radius * curve  # the curved planet: same altitudes, wider
     start = big + (r - radius)
-    outer = big + params.height
+    outer = big + params.height_m
     out = np.empty(r.shape)
     for row in range(height):
         r0, m = start[row], mu[row]
@@ -164,7 +164,7 @@ def ozone_depth_table(radius: float, params) -> np.ndarray:
 def ozone_toward(r: ArrayLike, mu: ArrayLike, radius: float, params) -> np.ndarray:
     """The ozone's optical depth toward the sun from radii *r* at cosines
     *mu* (:func:`ozone_depth_table`, filtered as GL does), metres at peak."""
-    top = radius + params.height
+    top = radius + params.height_m
     u, v = transmittance_uv(r, mu, radius, top)
     return bilinear(ozone_depth_table(float(radius), params)[..., None], u, v)[..., 0]
 
@@ -180,7 +180,7 @@ def transmittance_table(radius: float, params) -> np.ndarray:
     """
     from world_builder.atmosphere import _curve, depth_toward
 
-    top = radius + params.height
+    top = radius + params.height_m
     width, height = TRANSMITTANCE_SIZE
     u = (np.arange(width) + 0.5) / width
     v = (np.arange(height) + 0.5) / height
@@ -188,16 +188,16 @@ def transmittance_table(radius: float, params) -> np.ndarray:
     # ground" test (tangent < ground) can round either way: just above it.
     u[-1] = _unit_to_texel(1.0 - 1e-6, width)
     r, mu = transmittance_r_mu(u[None, :], v[:, None], radius, top)
-    heights = np.array([params.rayleigh_height, params.mie_height])
+    heights = np.array([params.rayleigh_height_m, params.mie_height_m])
     depth = depth_toward(
         r[..., None], mu[..., None], radius, heights, _curve(radius, params)
     )
     ozone = ozone_depth_table(float(radius), params)
     through = np.exp(
         -(
-            np.asarray(params.rayleigh) * depth[..., :1]
-            + params.mie_extinction * depth[..., 1:]
-            + np.asarray(params.ozone) * ozone[..., None]
+            np.asarray(params.rayleigh_per_m) * depth[..., :1]
+            + params.mie_extinction_per_m * depth[..., 1:]
+            + np.asarray(params.ozone_per_m) * ozone[..., None]
         )
     )
     rgb = np.where(depth[..., :1] >= 1e9, 0.0, through)
@@ -212,16 +212,16 @@ def _sun_through(r, cos_sun, radius: float, params) -> np.ndarray:
 
     r = np.asarray(r, float)
     cos_sun = np.asarray(cos_sun, float)
-    heights = np.array([params.rayleigh_height, params.mie_height])
+    heights = np.array([params.rayleigh_height_m, params.mie_height_m])
     depth = depth_toward(
         r[..., None], cos_sun[..., None], radius, heights, _curve(radius, params)
     )
     ozone = ozone_toward(r, cos_sun, radius, params)
     through = np.exp(
         -(
-            np.asarray(params.rayleigh) * depth[..., :1]
-            + params.mie_extinction * depth[..., 1:]
-            + np.asarray(params.ozone) * ozone[..., None]
+            np.asarray(params.rayleigh_per_m) * depth[..., :1]
+            + params.mie_extinction_per_m * depth[..., 1:]
+            + np.asarray(params.ozone_per_m) * ozone[..., None]
         )
     )
     return np.where(depth[..., :1] >= 1e9, 0.0, through)
@@ -257,14 +257,14 @@ def multiple_table(radius: float, params) -> np.ndarray:
     :param radius: the planet's ground radius, metres
     :param params: its :class:`~world_builder.atmosphere.AtmosphereParams`
     """
-    top = radius + params.height
+    top = radius + params.height_m
     width, height = MULTIPLE_SIZE
     mu_s = np.linspace(-1.0, 1.0, width)
     # The bottom row a metre up (the ground's own rays all leave upward).
-    altitudes = np.maximum(np.linspace(0.0, params.height, height), 1.0)
+    altitudes = np.maximum(np.linspace(0.0, params.height_m, height), 1.0)
     dirs = sphere_directions(MULTIPLE_DIRECTIONS)
     steps = MULTIPLE_STEPS
-    beta_r = np.asarray(params.rayleigh)
+    beta_r = np.asarray(params.rayleigh_per_m)
     isotropic = 1.0 / (4.0 * np.pi)
     out = np.empty((height, width, 3))
     for row, altitude in enumerate(altitudes):
@@ -279,13 +279,14 @@ def multiple_table(radius: float, params) -> np.ndarray:
         t = (np.arange(steps) + 0.5)[None, :] * dt[:, None]  # (D, S)
         p = origin + dirs[:, None, :] * t[..., None]  # (D, S, 3)
         rp = np.linalg.norm(p, axis=-1)
-        rayleigh = np.exp(-(rp - radius) / params.rayleigh_height)[..., None]
-        mie = np.exp(-(rp - radius) / params.mie_height)[..., None]
-        scattering = beta_r * rayleigh + params.mie * mie  # (D, S, 3)
+        rayleigh = np.exp(-(rp - radius) / params.rayleigh_height_m)[..., None]
+        mie = np.exp(-(rp - radius) / params.mie_height_m)[..., None]
+        scattering = beta_r * rayleigh + params.mie_per_m * mie  # (D, S, 3)
         extinction = (
             beta_r * rayleigh
-            + params.mie_extinction * mie
-            + np.asarray(params.ozone) * ozone_density(rp - radius, params)[..., None]
+            + params.mie_extinction_per_m * mie
+            + np.asarray(params.ozone_per_m)
+            * ozone_density(rp - radius, params)[..., None]
         )
         segment = np.exp(-extinction * dt[:, None, None])
         # Each step's light integrated over it (Hillaire's analytic form),
@@ -334,7 +335,7 @@ def inscatter_reference(
     :param sun: toward the sun
     :returns: (transmittance, inscatter), rgb each
     """
-    top = radius + params.height
+    top = radius + params.height_m
     o = np.asarray(origin, float)
     d = np.asarray(direction, float)
     d = d / np.linalg.norm(d)
@@ -355,13 +356,13 @@ def inscatter_reference(
     ds = (t1 - t0) / steps
     p = o + d * (t0 + (np.arange(steps) + 0.5) * ds)[:, None]
     r = np.linalg.norm(p, axis=-1)
-    rayleigh = np.exp(-(r - radius) / params.rayleigh_height)[:, None]
-    mie = np.exp(-(r - radius) / params.mie_height)[:, None]
-    beta_r = np.asarray(params.rayleigh)
+    rayleigh = np.exp(-(r - radius) / params.rayleigh_height_m)[:, None]
+    mie = np.exp(-(r - radius) / params.mie_height_m)[:, None]
+    beta_r = np.asarray(params.rayleigh_per_m)
     extinction = (
         beta_r * rayleigh
-        + params.mie_extinction * mie
-        + np.asarray(params.ozone) * ozone_density(r - radius, params)[:, None]
+        + params.mie_extinction_per_m * mie
+        + np.asarray(params.ozone_per_m) * ozone_density(r - radius, params)[:, None]
     )
     view = np.exp(-(np.cumsum(extinction, axis=0) - 0.5 * extinction) * ds)
     cos_sun = (p @ s) / r
@@ -376,11 +377,11 @@ def inscatter_reference(
         / ((2.0 + g * g) * (1.0 + g * g - 2.0 * g * mu) ** 1.5)
     )
     single = _sun_through(r, cos_sun, radius, params) * (
-        beta_r * rayleigh * phase_r + params.mie * mie * phase_m
+        beta_r * rayleigh * phase_r + params.mie_per_m * mie * phase_m
     )
     u, v = multiple_uv(r, cos_sun, radius, top)
     psi = bilinear(multiple_table(radius, params), u, v) * params.multiple_scattering
-    multiple = psi * (beta_r * rayleigh + params.mie * mie)
+    multiple = psi * (beta_r * rayleigh + params.mie_per_m * mie)
     inscatter = params.sun_intensity * np.sum(view * (single + multiple), axis=0) * ds
     return np.exp(-np.sum(extinction, axis=0) * ds), inscatter
 

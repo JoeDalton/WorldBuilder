@@ -22,7 +22,7 @@ airless body's day/night line, as before.
 
 The sun is the world's star, a sphere ([The sun](sun.md)): its angular
 radius is asin(R / d) at each point (`sun.glsl`'s `sunAngularRadiusAt`,
-`Shadows.sun_angular_radius_at`), `Shadows.set_sun_geometry` gives it to the
+`Shadows.sun_angular_radius_at`), `Shadows.set_star_geometry` gives it to the
 shaders (a part used without a world takes a direction and
 `shadows.SUN_ANGULAR_RADIUS`, 0.55°, instead), and `Shadows._cull` takes the true penumbra cone of a sphere lit by a
 sphere. Two large discs (both past 0.05 rad) eclipse as caps of the sphere

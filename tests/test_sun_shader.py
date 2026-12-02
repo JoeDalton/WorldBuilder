@@ -11,7 +11,7 @@ from test_atmosphere_tables import _evaluate
 
 from world_builder.atmosphere import Atmospheres
 from world_builder.shadows import Shadows
-from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
+from world_builder.sun import SOLAR_RADIUS_M, StarGeometry
 from world_builder.world import StarLook
 
 R = SOLAR_RADIUS_M
@@ -66,15 +66,16 @@ def test_the_shader_sees_the_sun_at_infinity_as_one_direction(window, tmp_path):
 def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
     centre = (D_REF, 3e9, -2e9)
     star = StarLook(
-        reference_distance=D_REF,
+        reference_distance_m=D_REF,
         gain_points=gain_points,
         surface=None,
         corona=None,
         prominences=None,
+        chromosphere=None,
     )
-    sun = SunGeometry(centre, R, star)
+    sun = StarGeometry(centre, R, star)
     shadows = Shadows()
-    shadows.set_sun_geometry(sun)
+    shadows.set_star_geometry(sun)
     camera = np.array([2e8, -1e7, 5e6])
     shadows.update(camera)
     # From far (the reference distance) to 1.1 sun radii, on all sides

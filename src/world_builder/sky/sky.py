@@ -11,7 +11,7 @@ from typing import Any, ClassVar
 import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
-    ColorBlendAttrib,
+    ColourBlendAttrib,
     CullBinManager,
     DepthTestAttrib,
     Geom,
@@ -132,7 +132,7 @@ class Sky:
         nebula: NebulaStyle = NebulaStyle(),
         sun_radiance: ArrayLike = (4000.0, 3800.0, 3500.0),
         exposure: float = 0.9,
-        star_hpr: ArrayLike = (0.0, 0.0, 0.0),
+        star_hpr_deg: ArrayLike = (0.0, 0.0, 0.0),
         star_adaptation: float = 60.0,
         settings: SkySettings | None = None,
     ) -> None:
@@ -148,7 +148,7 @@ class Sky:
         :param nebula: procedural glow: its colours (live: :meth:`set_nebula`)
         :param sun_radiance: the disc's linear radiance before the air
         :param exposure: as the terrain's (they share the tonemap)
-        :param star_hpr: rotation of the star map in the world, degrees
+        :param star_hpr_deg: rotation of the star map in the world, degrees
         :param star_adaptation: stars dim as exp(-sky luminance * this):
             the eye adapting to a bright sky (a twilight sky of luminance
             ~0.05 hides all but the brightest)
@@ -233,7 +233,7 @@ class Sky:
             uPromVolume=_empty_volume(),
         )
         self.set_nebula(nebula)
-        self.set_star_rotation(star_hpr)
+        self.set_star_rotation(star_hpr_deg)
         self.stars = None
         if procedural:
             self.stars = self.node.attach_new_node(_star_points(stars.catalogue))
@@ -257,10 +257,10 @@ class Sky:
             # added to them: hidden behind the disc, which writes its depth.
             self.stars.set_bin(SKY_BIN, 2)
             self.stars.set_attrib(
-                ColorBlendAttrib.make(
-                    ColorBlendAttrib.M_add,
-                    ColorBlendAttrib.O_one,
-                    ColorBlendAttrib.O_one,
+                ColourBlendAttrib.make(
+                    ColourBlendAttrib.M_add,
+                    ColourBlendAttrib.O_one,
+                    ColourBlendAttrib.O_one,
                 )
             )
             self._show_stars(self._settings.star_fraction)
@@ -341,7 +341,7 @@ class Sky:
 
     def set_exposure(self, exposure: float) -> None:
         """The sky's and its stars' pre-tonemap exposure
-        (:class:`ExposureLook`'s factor times the look's own)."""
+        (:class:`AutoExposureLook`'s factor times the look's own)."""
         self.node.set_shader_input("uExposure", float(exposure))
 
     def update(self, camera_render: ArrayLike, far: float) -> None:

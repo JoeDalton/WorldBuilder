@@ -293,12 +293,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     root = NodePath("eclipse_check")
@@ -377,9 +377,9 @@ def test_a_rings_depth_is_its_rocks_and_dust_across_it():
     shape = spec.shape
     depth = ring_depth(spec, samples=33)
     model = HazeModel(spec)
-    rho = np.linspace(shape.inner, shape.outer, 33)
+    rho = np.linspace(shape.inner_m, shape.outer_m, 33)
     expected = model.extinction(model.hi) * shape.radial(rho)
-    np.testing.assert_allclose(depth, expected * (shape.thickness - shape.edge))
+    np.testing.assert_allclose(depth, expected * (shape.thickness_m - shape.edge_m))
     assert depth.max() > 0.0
     with pytest.raises(TypeError):
         ring_depth(replace(spec, shape=Sphere(5e3)))
@@ -456,12 +456,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     root = NodePath("ring_check")

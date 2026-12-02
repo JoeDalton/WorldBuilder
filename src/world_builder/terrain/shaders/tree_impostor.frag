@@ -2,7 +2,7 @@
 
 // A tree's impostor (tree_impostor.vert): its baked view's colour and normal
 // at the sprite's point, cut out by their coverage, lit as its mesh is
-// (tree_common.glsl's treeColor). The dithered bands give the meshes the
+// (tree_common.glsl's treeColour). The dithered bands give the meshes the
 // near side and the ground's far look the far side.
 
 #pragma include "tree_common.glsl"
@@ -26,7 +26,7 @@ flat in vec2 vScreenUp;
 flat in float vFadeIn;
 flat in float vFadeOut;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 
 // The point at *offset* from the sprite's middle (in the tree's sprite, y
@@ -60,5 +60,5 @@ void main() {
     vec3 n = texture(uImpostorNormal, vec3(uv, float(vLayer))).xyz * 2.0 - 1.0;
     vec3 N = normalize(vT1 * n.x + vT2 * n.y + vUp * n.z);
     vec3 albedo = treeAlbedo(base.rgb, vTint);
-    fragColor = treeColor(albedo, N, vView, vUp, vSun, vSky, vAirT, vAirS, at.y);
+    fragColour = treeColour(albedo, N, vView, vUp, vSun, vSky, vAirT, vAirS, at.y);
 }

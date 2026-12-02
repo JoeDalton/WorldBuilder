@@ -71,12 +71,12 @@ uniform sampler2D p3d_Texture0;
 uniform int uPass;  // 0: the colour, 1: the normal
 in vec3 vNormal;
 in vec2 vUv;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     vec4 base = texture(p3d_Texture0, vUv);
     if (base.a < 0.5) discard;
     vec3 n = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-    fragColor = uPass == 0 ? vec4(base.rgb, 1.0) : vec4(0.5 + 0.5 * n, 1.0);
+    fragColour = uPass == 0 ? vec4(base.rgb, 1.0) : vec4(0.5 + 0.5 * n, 1.0);
 }
 """
 
@@ -148,8 +148,8 @@ def main() -> None:
     from direct.showbase.ShowBase import ShowBase
 
     base = ShowBase(windowType="offscreen")
-    base.set_background_color(0, 0, 0, 0)
-    base.win.set_clear_color(LVecBase4f(0, 0, 0, 0))
+    base.set_background_colour(0, 0, 0, 0)
+    base.win.set_clear_colour(LVecBase4f(0, 0, 0, 0))
     base.disable_mouse()
     shader = Shader.make(Shader.SL_GLSL, VERT, FRAG)
     lens = OrthographicLens()

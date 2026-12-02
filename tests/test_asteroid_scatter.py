@@ -46,7 +46,7 @@ def _uniform_field(count_per_km3=20.0, sizes=None, **kwargs) -> FieldSpec:
     return FieldSpec(
         shape=Box((4000.0, 4000.0, 4000.0)),
         density=Density(count_per_km3),
-        sizes=sizes or Distribution.power_law(3.0, 40.0, 160.0),
+        sizes_m=sizes or Distribution.power_law(3.0, 40.0, 160.0),
         **kwargs,
     )
 
@@ -58,7 +58,7 @@ def _dense_field() -> FieldSpec:
     return FieldSpec(
         shape=Box((1500.0, 1500.0, 1500.0)),
         density=Density(60.0),
-        sizes=Distribution.power_law(3.0, 40.0, 200.0),
+        sizes_m=Distribution.power_law(3.0, 40.0, 200.0),
         seed=5,
     )
 
@@ -153,7 +153,7 @@ def test_no_two_rocks_overlap():
 
 def test_keep_outs_stay_empty():
     ball = KeepOut((0.0, 0.0, 0.0), 1500.0)
-    capsule = KeepOut((-4000.0, 2000.0, 0.0), 300.0, end=(4000.0, 2000.0, 500.0))
+    capsule = KeepOut((-4000.0, 2000.0, 0.0), 300.0, end_m=(4000.0, 2000.0, 500.0))
     spec = _uniform_field(count_per_km3=60.0, keep_outs=(ball,))
     scatter = Scatter(spec, keep_outs=(capsule,))
     assert scatter.is_clear((0.0, 0.0, 0.0), 1500.0)
@@ -168,11 +168,11 @@ def test_keep_outs_stay_empty():
 
 
 def test_clumping_populates_its_coverage():
-    clumping = Clumping(scale=2000.0, coverage=0.3, softness=0.01)
+    clumping = Clumping(scale_m=2000.0, coverage=0.3, softness=0.01)
     spec = FieldSpec(
         shape=Box((1e6, 1e6, 1e6)),
         density=Density(1.0, clumping),
-        sizes=Distribution.constant(50.0),
+        sizes_m=Distribution.constant(50.0),
     )
     scatter = Scatter(spec)
     points = np.random.default_rng(2).uniform(-200_000.0, 200_000.0, size=(40_000, 3))
@@ -185,9 +185,9 @@ def test_clumping_populates_its_coverage():
 
 def test_the_profile_fades_over_the_edge():
     spec = FieldSpec(
-        shape=Box((1000.0, 2000.0, 3000.0), edge=200.0),
+        shape=Box((1000.0, 2000.0, 3000.0), edge_m=200.0),
         density=Density(1.0),
-        sizes=Distribution.constant(50.0),
+        sizes_m=Distribution.constant(50.0),
     )
     scatter = Scatter(spec)
     density = scatter.density(
@@ -202,9 +202,9 @@ def test_the_profile_fades_over_the_edge():
     np.testing.assert_allclose(density, [1.0, 0.5, 0.0, 0.5, 0.0])
     sphere = Scatter(
         FieldSpec(
-            shape=Sphere(1000.0, edge=100.0),
+            shape=Sphere(1000.0, edge_m=100.0),
             density=Density(1.0),
-            sizes=Distribution.constant(50.0),
+            sizes_m=Distribution.constant(50.0),
         )
     )
     np.testing.assert_allclose(
@@ -321,13 +321,13 @@ def test_the_native_scatter_gives_numpys_rocks(native, name):
         "dense": _dense_field(),
         "keep_outs": _uniform_field(
             count_per_km3=20.0,
-            keep_outs=(KeepOut((0.0, 0.0, 0.0), 900.0, end=(2000.0, 0.0, 0.0)),),
+            keep_outs=(KeepOut((0.0, 0.0, 0.0), 900.0, end_m=(2000.0, 0.0, 0.0)),),
         ),
     }.get(name) or load_field(name)
     fast = Scatter(spec, native=True)
     slow = Scatter(spec, native=False)
     # small rocks, small cells: a smaller region
-    reach = 1500.0 if spec.sizes.lo < 50.0 else 3000.0
+    reach = 1500.0 if spec.sizes_m.lo < 50.0 else 3000.0
     lo, hi = np.array([-1.0, -0.8, -0.7]) * reach, np.array([0.9, 1.0, 0.7]) * reach
     for cls in range(len(fast.classes)):
         cells = fast.cells_in_box(cls, lo, hi)
@@ -358,11 +358,10 @@ def test_numpy_noise_gives_nearly_the_same_field(native, monkeypatch):
 
 def test_an_annulus_profile():
     ring = Annulus(
-        1000.0,
-        2000.0,
+        (1000.0, 2000.0),
         100.0,
-        edge=20.0,
-        radial_edge=50.0,
+        edge_m=20.0,
+        radial_edge_m=50.0,
         radial_profile=(1.0, 0.0, 1.0),
     )
     rho = np.array([900.0, 1025.0, 1100.0, 1500.0, 1750.0, 1990.0, 2100.0])
@@ -378,21 +377,21 @@ def test_an_annulus_profile():
     points = np.stack([rho, np.zeros_like(rho), np.full_like(rho, 45.0)], axis=1)
     np.testing.assert_allclose(ring.profile(points), radial * 0.15625)
     # a plain annulus's volume
-    plain = Annulus(1000.0, 2000.0, 100.0)
+    plain = Annulus((1000.0, 2000.0), 100.0)
     assert plain.volume() == pytest.approx(
         math.pi * (2000.0**2 - 1000.0**2) * 100.0, rel=1e-6
     )
     with pytest.raises(ValueError):
-        Annulus(2000.0, 1000.0, 100.0)
+        Annulus((2000.0, 1000.0), 100.0)
 
 
 def test_a_ring_holds_its_density():
     """Rocks in a patch of a ring, where its profile is even: as many as
     its density says (the hard core removes few at this spacing)."""
     spec = FieldSpec(
-        shape=Annulus(1.0e6, 2.0e6, 2000.0, radial_profile=(1.0, 0.5)),
+        shape=Annulus((1.0e6, 2.0e6), 2000.0, radial_profile=(1.0, 0.5)),
         density=Density(30.0),
-        sizes=Distribution.uniform(40.0, 60.0),
+        sizes_m=Distribution.uniform(40.0, 60.0),
     )
     scatter = Scatter(spec)
     centre = np.array([0.0, 1.25e6, 0.0])
@@ -411,7 +410,7 @@ def test_the_native_scatter_gives_numpys_ring(native):
     slow = Scatter(spec, native=False)
     # within the ring, across its dense band's edge
     shape = spec.shape
-    centre = np.array([0.0, 0.5 * (shape.inner + shape.outer), 0.0])
+    centre = np.array([0.0, 0.5 * (shape.inner_m + shape.outer_m), 0.0])
     reach = np.array([2500.0, 2500.0, 1000.0])
     for cls in range(len(fast.classes)):
         cells = fast.cells_in_box(cls, centre - reach, centre + reach)
@@ -433,11 +432,11 @@ def test_small_rocks_are_mostly_crooked_big_ones_mostly_round():
     spec = FieldSpec(
         shape=Box((10_000.0,) * 3),
         density=Density(0.5),  # sparse: the hard core keeps the small ones
-        sizes=Distribution.uniform(40.0, 640.0),
+        sizes_m=Distribution.uniform(40.0, 640.0),
     )
     rocks = Scatter(spec).rocks_in_box([-10_000.0] * 3, [10_000.0] * 3)
     shapes = spec.shapes
-    chance = shapes.round_chance(rocks["radius"], spec.sizes.lo, spec.sizes.hi)
+    chance = shapes.round_chance(rocks["radius"], spec.sizes_m.lo, spec.sizes_m.hi)
     is_round = rocks["proto"] < shapes.round_count
     for part in (rocks["radius"] < 100.0, rocks["radius"] > 400.0):
         expected = chance[part].sum()

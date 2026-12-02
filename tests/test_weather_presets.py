@@ -91,7 +91,7 @@ def test_each_preset_overhead(preset, spots, planet):
         # Its eyewall just round the clear eye
         state = synoptic_state(spec)
         tc = next(o for o in state.systems if o.kind is Kind.TROPICAL)
-        ring = 0.1 * tc.radius / PLANET.radius
+        ring = 0.1 * tc.radius / PLANET.radius_m
         frame_lat = np.full(16, lat) + math.degrees(ring) * np.cos(
             np.linspace(0, 2 * np.pi, 16)
         )
@@ -119,7 +119,7 @@ def test_pin_consistent_neighbourhood(spots, planet):
         key=lambda j: abs(j.lat0 - abs(clat)),
     )
     west = (clon - troughs(jet, spec.time_s)) % 360.0
-    metres = np.radians(west) * PLANET.radius * math.cos(math.radians(clat))
+    metres = np.radians(west) * PLANET.radius_m * math.cos(math.radians(clat))
     assert np.min(metres) < 0.5 * SCALES.wavelength
     # The free systems keep out of its way
     state = synoptic_state(spec)
@@ -128,7 +128,7 @@ def test_pin_consistent_neighbourhood(spots, planet):
     for obj in state.systems[1:]:
         if obj.kind in (Kind.LOW, Kind.CUTOFF, Kind.TROPICAL):
             other = dirs_from_latlon(*position(obj, spec.time_s))[0]
-            gap = PLANET.radius * math.acos(np.clip(other @ centre, -1, 1))
+            gap = PLANET.radius_m * math.acos(np.clip(other @ centre, -1, 1))
             assert gap > 0.5 * (obj.radius + low.radius)
 
 
@@ -148,7 +148,7 @@ def test_infeasible_raises(planet):
         )
     far = (
         SCALES.storm_bands[0][0]
-        - math.degrees(SCALES.deformation_radius / PLANET.radius)
+        - math.degrees(SCALES.deformation_radius / PLANET.radius_m)
         - 5
     )
     with pytest.raises(ValueError, match="storm track"):
@@ -187,7 +187,7 @@ def test_wrap_and_poles(planet):
 
 
 def test_close_pins(planet):
-    shift = math.degrees(0.3 * SCALES.deformation_radius / PLANET.radius)
+    shift = math.degrees(0.3 * SCALES.deformation_radius / PLANET.radius_m)
     spec = WeatherSpec(
         PLANET,
         pins=(
@@ -202,7 +202,7 @@ def test_close_pins(planet):
     pinned, _ = solve(spec, SCALES, planet)
     assert sum(o.kind is Kind.LOW for o in pinned) == 1
     lat, lon = 15.0, 0.0
-    step = math.degrees(0.5 * SCALES.tc_radius / PLANET.radius)
+    step = math.degrees(0.5 * SCALES.tc_radius / PLANET.radius_m)
     two = WeatherSpec(
         PLANET,
         pins=(
@@ -241,7 +241,7 @@ def test_free_systems_keep_clear_of_pinned_ones(planet):
 
     for obj in state.systems[1:]:
         other = dirs_from_latlon(*position(obj, spec.time_s))[0]
-        gap = PLANET.radius * math.acos(np.clip(other @ centre, -1, 1))
+        gap = PLANET.radius_m * math.acos(np.clip(other @ centre, -1, 1))
         need = 0.75 * (
             spacing_radius(obj, spec.time_s) + spacing_radius(low, spec.time_s)
         )

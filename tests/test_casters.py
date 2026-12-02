@@ -162,9 +162,9 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vValue;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
-    fragColor = vec4(vValue, 0.0, 0.0, 1.0);
+    fragColour = vec4(vValue, 0.0, 0.0, 1.0);
 }
 """
     root = NodePath("caster_check")

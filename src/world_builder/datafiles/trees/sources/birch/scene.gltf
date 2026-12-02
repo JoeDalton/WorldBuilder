@@ -275,7 +275,7 @@
   ],
   "images": [
     {
-      "uri": "textures/Tree_Birch_baseColor.png"
+      "uri": "textures/Tree_Birch_baseColour.png"
     }
   ],
   "materials": [
@@ -287,7 +287,7 @@
       },
       "name": "Tree_Birch",
       "pbrMetallicRoughness": {
-        "baseColorTexture": {
+        "baseColourTexture": {
           "index": 0
         },
         "metallicFactor": 0.0

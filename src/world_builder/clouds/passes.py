@@ -12,7 +12,7 @@ from typing import Any
 from panda3d.core import (
     BitMask32,
     CardMaker,
-    ColorBlendAttrib,
+    ColourBlendAttrib,
     CullBinManager,
     LVecBase2f,
     NodePath,
@@ -43,9 +43,9 @@ _FRAGMENT = """
 #version 330
 uniform sampler2D uClouds;
 in vec2 vUv;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
-    fragColor = texture(uClouds, vUv);  // premultiplied
+    fragColour = texture(uClouds, vUv);  // premultiplied
 }
 """
 
@@ -72,10 +72,10 @@ def composite_card(app: Any, name: str, texture: Texture, shown_to: int) -> Node
     card.set_depth_write(False)
     card.set_transparency(TransparencyAttrib.M_none)
     card.set_attrib(
-        ColorBlendAttrib.make(
-            ColorBlendAttrib.M_add,
-            ColorBlendAttrib.O_one,
-            ColorBlendAttrib.O_one_minus_incoming_alpha,
+        ColourBlendAttrib.make(
+            ColourBlendAttrib.M_add,
+            ColourBlendAttrib.O_one,
+            ColourBlendAttrib.O_one_minus_incoming_alpha,
         )
     )
     card.set_two_sided(True)

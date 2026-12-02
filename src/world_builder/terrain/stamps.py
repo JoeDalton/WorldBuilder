@@ -17,7 +17,7 @@ Each blend fades in over ``falloff`` metres inside the stamp's rectangle.
 Images are box-filtered into a mip pyramid; a coarse chunk samples the level
 matching its spacing, so it never aliases the stamp.
 
-A paint mask is a colour image whose colours map to biomes (``colors``). It
+A paint mask is a colour image whose colours map to biomes (``colours``). It
 forces those biomes where painted, blurred by ``falloff`` metres, blended by
 ``strength``. Pixels matching no colour leave the procedural biomes alone.
 
@@ -53,23 +53,23 @@ BLENDS = ("replace", "add", "max", "min", "flatten")
 class Placement:
     """Where an image lies on the planet.
 
-    :ivar lat: centre latitude, degrees
-    :ivar lon: centre longitude, degrees
-    :ivar width: east-west extent before rotation, metres
-    :ivar height: north-south extent before rotation, metres
-    :ivar rotation: counter-clockwise, degrees
+    :ivar lat_deg: centre latitude, degrees
+    :ivar lon_deg: centre longitude, degrees
+    :ivar width_m: east-west extent before rotation, metres
+    :ivar height_m: north-south extent before rotation, metres
+    :ivar rotation_deg: counter-clockwise, degrees
     """
 
-    lat: float
-    lon: float
-    width: float
-    height: float
-    rotation: float = 0.0
+    lat_deg: float
+    lon_deg: float
+    width_m: float
+    height_m: float
+    rotation_deg: float = 0.0
 
     def local(self, dirs: np.ndarray, radius: float) -> tuple[np.ndarray, np.ndarray]:
         """:returns: (u, v) in metres in the image's rotated frame, u east, v north"""
-        x, y = _chart(self.lat, self.lon, radius).from_dirs(dirs)
-        theta = math.radians(self.rotation)
+        x, y = _chart(self.lat_deg, self.lon_deg, radius).from_dirs(dirs)
+        theta = math.radians(self.rotation_deg)
         c, s = math.cos(theta), math.sin(theta)
         return x * c + y * s, -x * s + y * c
 
@@ -82,16 +82,20 @@ class Placement:
 
         :returns: (M,) indices into dirs
         """
-        up, cos_reach = _cap(self.lat, self.lon, self.width, self.height, radius)
+        up, cos_reach = _cap(
+            self.lat_deg, self.lon_deg, self.width_m, self.height_m, radius
+        )
         return np.nonzero(dirs @ up > cos_reach)[0]
 
     def inside(self, u: np.ndarray, v: np.ndarray) -> np.ndarray:
         """:returns: whether each (u, v) of :meth:`local` lies on the image"""
-        return (np.abs(u) < self.width / 2.0) & (np.abs(v) < self.height / 2.0)
+        return (np.abs(u) < self.width_m / 2.0) & (np.abs(v) < self.height_m / 2.0)
 
     def edge_weight(self, u: np.ndarray, v: np.ndarray, falloff: float) -> np.ndarray:
         """:returns: 1 deep inside, fading to 0 at the rectangle's edge"""
-        depth = np.minimum(self.width / 2.0 - np.abs(u), self.height / 2.0 - np.abs(v))
+        depth = np.minimum(
+            self.width_m / 2.0 - np.abs(u), self.height_m / 2.0 - np.abs(v)
+        )
         if falloff <= 0.0:
             return (depth > 0.0).astype(np.float64)
         return smoothstep(0.0, falloff, depth)
@@ -101,8 +105,8 @@ class Placement:
     ) -> tuple[np.ndarray, np.ndarray]:
         """:returns: (row, column) fractional pixel coordinates, top row first"""
         rows, cols = shape
-        col = (u / self.width + 0.5) * (cols - 1)
-        row = (0.5 - v / self.height) * (rows - 1)
+        col = (u / self.width_m + 0.5) * (cols - 1)
+        row = (0.5 - v / self.height_m) * (rows - 1)
         return row, col
 
 
@@ -114,18 +118,18 @@ class Stamp:
         world files resolve theirs against the world file's folder). Any image
         Panda reads; a 16-bit grayscale PNG keeps the full precision
     :ivar placement: where it lies
-    :ivar height_scale: metres per full-white pixel
-    :ivar height_offset: metres added to every pixel
+    :ivar height_scale_m: metres per full-white pixel
+    :ivar height_offset_m: metres added to every pixel
     :ivar blend: one of :data:`BLENDS`
-    :ivar falloff: metres over which it fades in from its edges
+    :ivar falloff_m: metres over which it fades in from its edges
     """
 
     heightmap: str
     placement: Placement
-    height_scale: float = 1000.0
-    height_offset: float = 0.0
+    height_scale_m: float = 1000.0
+    height_offset_m: float = 0.0
     blend: str = "add"
-    falloff: float = 0.0
+    falloff_m: float = 0.0
 
     def __post_init__(self):
         if self.blend not in BLENDS:
@@ -158,10 +162,10 @@ class Stamp:
         inside = near[within]
         u, v = u[within], v[within]
         pyramid = _height_pyramid(self.heightmap, _mtime(self.heightmap))
-        image = _pick_level(pyramid, self.placement.width, spacing)
+        image = _pick_level(pyramid, self.placement.width_m, spacing)
         row, col = self.placement.pixel(u, v, image.shape)
         value = ndimage.map_coordinates(image, [row, col], order=1, mode="nearest")
-        stamped = self.height_offset + self.height_scale * value
+        stamped = self.height_offset_m + self.height_scale_m * value
         current = elevation[inside]
         if self.blend == "replace":
             target = stamped
@@ -173,7 +177,7 @@ class Stamp:
             target = np.minimum(current, stamped)
         else:  # flatten
             target = base + stamped
-        weight = self.placement.edge_weight(u, v, self.falloff)
+        weight = self.placement.edge_weight(u, v, self.falloff_m)
         out = elevation.copy()
         out[inside] = current + weight * (target - current)
         return out
@@ -185,8 +189,8 @@ class Paint:
 
     :ivar mask: colour image path (as :attr:`Stamp.heightmap`)
     :ivar placement: where it lies
-    :ivar colors: ((hex colour, biome name), ...)
-    :ivar falloff: blur radius, metres, softening painted edges
+    :ivar colours: ((hex colour, biome name), ...)
+    :ivar falloff_m: blur radius, metres, softening painted edges
     :ivar strength: 1 forces the painted biomes, less blends them in
     :ivar tolerance: colour distance (0-1 per channel, Euclidean) that counts
         as a match, for JPEG-ish or anti-aliased masks
@@ -194,13 +198,13 @@ class Paint:
 
     mask: str
     placement: Placement
-    colors: tuple[tuple[str, str], ...]
-    falloff: float = 0.0
+    colours: tuple[tuple[str, str], ...]
+    falloff_m: float = 0.0
     strength: float = 1.0
     tolerance: float = 0.12
 
     def __post_init__(self):
-        for _color, biome in self.colors:
+        for _colour, biome in self.colours:
             if biome not in BIOMES:
                 raise ValueError(f"unknown biome {biome!r}, expected one of {BIOMES}")
 
@@ -224,10 +228,10 @@ class Paint:
         channels = _paint_channels(
             self.mask,
             _mtime(self.mask),
-            self.colors,
+            self.colours,
             self.tolerance,
-            self.falloff,
-            self.placement.width,
+            self.falloff_m,
+            self.placement.width_m,
         )
         row, col = self.placement.pixel(u, v, channels.shape[1:])
         paint = np.stack(
@@ -251,13 +255,13 @@ class DensityPaint:
     :ivar mask: grayscale image path (as :attr:`Stamp.heightmap`); an alpha
         channel, if any, says where it paints
     :ivar placement: where it lies
-    :ivar falloff: blur radius, metres, softening painted edges
+    :ivar falloff_m: blur radius, metres, softening painted edges
     :ivar strength: 1 replaces the procedural density, less blends it in
     """
 
     mask: str
     placement: Placement
-    falloff: float = 0.0
+    falloff_m: float = 0.0
     strength: float = 1.0
 
     def apply(self, dirs: np.ndarray, density: np.ndarray, radius: float) -> np.ndarray:
@@ -277,7 +281,7 @@ class DensityPaint:
             return density
         inside = near[within]
         value, alpha = _density_channels(
-            self.mask, _mtime(self.mask), self.falloff, self.placement.width
+            self.mask, _mtime(self.mask), self.falloff_m, self.placement.width_m
         )
         row, col = self.placement.pixel(u[within], v[within], value.shape)
         painted = ndimage.map_coordinates(value, [row, col], order=1, mode="nearest")
@@ -333,14 +337,14 @@ def _pick_level(pyramid: list[np.ndarray], width: float, spacing: float) -> np.n
 
 
 @functools.lru_cache(maxsize=16)
-def _paint_channels(path, _mtime_key, colors, tolerance, falloff, width) -> np.ndarray:
+def _paint_channels(path, _mtime_key, colours, tolerance, falloff, width) -> np.ndarray:
     """:returns: (6, rows, cols) per-biome coverage in [0, 1], blurred by falloff"""
     image = read_image(path)
     rgb = image[:, :, :3] if image.shape[2] >= 3 else np.repeat(image, 3, axis=2)
     channels = np.zeros((len(BIOMES), *rgb.shape[:2]))
-    for color, biome in colors:
+    for colour, biome in colours:
         target = np.array(
-            [int(color.lstrip("#")[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            [int(colour.lstrip("#")[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
         )
         match = np.linalg.norm(rgb - target, axis=2) < tolerance
         channels[BIOMES.index(biome)] = np.maximum(channels[BIOMES.index(biome)], match)

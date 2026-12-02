@@ -313,7 +313,7 @@ def planet_weather(
     of *radius* if None) with *weather_seed*"""
     if weather is not None:
         return weather
-    planet = planet or PlanetSpec(name="clouds", radius=radius)
+    planet = planet or PlanetSpec(name="clouds", radius_m=radius)
     return WeatherSpec(planet, seed=weather_seed)
 
 

@@ -16,7 +16,7 @@ What the code does today (after the shadows work, #47 and later):
   `World.set_sun` (`world.py:1140`) fans the direction out to the shadows, the sky
   (one `uSunDir` PTA shared with `sky_view.py` and `aerial.py`), each `Terrain`,
   `PlanetClouds`/`CloudMarch`, `ShadowMap`, `ModelLighting`, `AsteroidField`.
-- Four unrelated brightness knobs: terrain/model `SunLook.color` 2.6, air
+- Four unrelated brightness knobs: terrain/model `SunLook.colour` 2.6, air
   `AtmosphereParams.sun_intensity` 22, clouds `CloudLook.sun_brightness` 2.8, disc
   `SkyLook.sun_radiance` 4000.
 - No HDR. Every shader tonemaps itself (`atmosphere/shaders/display.glsl`
@@ -87,14 +87,14 @@ Key physics points the design relies on:
 
 ### Sun geometry (CPU, `src/world_builder/sun.py`, new)
 
-`SunGeometry` built from `SunLook`:
+`StarGeometry` built from `SunLook`:
 - `position` (world frame, float64) or `direction` only (infinite sun).
 - `radius_m`; `reference_distance_m` (default: distance from the sun to the first
   body; required with a position and no bodies); `gain_points`: list of
   (distance in R☉, factor), interpolated in log-log, clamped at both ends,
   empty → 1.
 - Vectorised: `direction_at(points)`, `angular_radius_at(points)`, `gain_at(points)`,
-  `colour_at(points)` = `SunLook.color · gain`. Infinite sun: constant direction,
+  `colour_at(points)` = `SunLook.colour · gain`. Infinite sun: constant direction,
   `angular_radius` from `SunLook.angular_radius`, gain 1.
 - `gain_lut()` → a 1D float texture (64 texels over log distance) for shaders that
   evaluate per pixel.
@@ -163,9 +163,9 @@ keeping its distance. New `World.set_sun_position(position)`.
   7. Analytic glare/bloom, ∝ the disc's solid angle, also in space (no air). It
      cannot bleed over foreground edges (a real bloom needs HDR: backlog).
 - Included in the sea reflection camera's mask, so the reflected sun stays.
-- `SunSurfaceLook` (world file `sun.surface:`): limb coefficients, granule scale,
+- `StarSurfaceLook` (world file `sun.surface:`): limb coefficients, granule scale,
   spot cover, rotation period, corona/prominence/glare gains.
-- `SunSettings` quality section (`quality.py` pattern, added to `settings.py`
+- `StarSettings` quality section (`quality.py` pattern, added to `settings.py`
   `SECTIONS`): detail level (layers on/off, noise octaves), prominence and corona
   steps. All LIVE.
 
@@ -204,11 +204,11 @@ work. Each part can be run from another terminal with "do part X of SUN_PLAN.md"
 Status:
 - **A done** (2026-11-30). `SunLook` gives `direction` + `angular_radius` (at
   infinity) or `position` + `radius` (the other pair null; checked in
-  `__post_init__`). `SunGeometry(look, anchor)`; `gain_lut()` holds the
+  `__post_init__`). `StarGeometry(look, anchor)`; `gain_lut()` holds the
   *artist curve only* (`GainLut.values`, `log_lo`, `log_hi` in log sun radii,
   texel i at u = i/(size-1)): the shader multiplies by (d_ref/d)² itself, so
   the clamped ends stay exact. Bridge for part B to replace: `World.__init__`
-  builds `self.sun_geometry` and takes direction, colour and angular radius at
+  builds `self.star_geometry` and takes direction, colour and angular radius at
   its anchor (first body, else the origin); `World.set_sun` still only turns
   the direction (the geometry is not moved yet). *(Replaced in part B.)*
 - **B done** (2026-11-30). The GLSL uniform is `uSunCentre` (not `uSun`: test
@@ -216,7 +216,7 @@ Status:
   by `shadows.glsl`; test harnesses that paste `shadows.glsl` as text paste
   `sun.glsl` in place of its include (`SUN_INCLUDE`/`SUN_GLSL` in the
   tests). Per body: `Body.sun_direction`, `Body.sun_gain` (terrain, air via
-  `Atmospheres.set_sun_gain`, clouds' `sunColor`, shadow maps, model
+  `Atmospheres.set_sun_gain`, clouds' `sunColour`, shadow maps, model
   lighting's direction). Per pixel: models and asteroid rocks take `sunAt`'s
   direction and gain only for a positioned sun (`uSunCentre.w != 0`); at
   infinity they keep their own `uSunDir` (bit-exact). The asteroid haze and
@@ -232,12 +232,12 @@ Status:
   exposure as a bias). A factor within 0.1 % of 1 is 1, and the parts are
   only given a new one when it moved by 0.1 % (`EXPOSURE_STEP`): no render
   state churn flying round the home planet.
-- **D done.** `world_builder.sky.sun`: `SunImpostor` (a cap mesh of the disc
+- **D done.** `world_builder.sky.sun`: `StarImpostor` (a cap mesh of the disc
   and 8 pixels, child of the sky node: it inherits the sky's inputs; bin
   order sky 0, sun 1, stars 2; the glare is drawn by `sky.frag` on its own
   pixels with the same `sunLightAlong`, the impostor sets `uSunDisc`,
-  `uSunGlare`, `uSunPixelAngle` on the sky node), `SunSettings` (`glare`, a
-  kept choice, `LEVELLED = False` until E adds detail levels), `SunSurfaceLook` (`limb_u`, `limb_v`, `glare`; `SunLook.surface`),
+  `uSunGlare`, `uSunPixelAngle` on the sky node), `StarSettings` (`glare`, a
+  kept choice, `LEVELLED = False` until E adds detail levels), `StarSurfaceLook` (`limb_u`, `limb_v`, `glare`; `SunLook.surface`),
   twins `disc_along`, `limb_darkening`. The sky's colour is shared as
   `sky_along.glsl` (`skyAlong`) and `skyDisplay` in `sky_common.glsl`.
   The cap draws the sky again with the sun and writes the far plane's depth
@@ -299,16 +299,16 @@ Status:
   "Part K" below. `World._landed` (the bodies with terrain) is what the
   per-terrain paths iterate; `Body.shadow` is a body's index in `Shadows`
   (None without terrain). A world without a star gets a black stand-in
-  `SunGeometry` 1 AU above the home body (`DARK_STAR_DISTANCE`), so every
+  `StarGeometry` 1 AU above the home body (`DARK_STAR_DISTANCE`), so every
   part still has a sun; `set_sun` moves it too. `Shadows` keeps its
-  direction-only mode (`set_sun_geometry(None)`) for parts used alone.
+  direction-only mode (`set_star_geometry(None)`) for parts used alone.
 
 | Part | Content | Invariant to check |
 |---|---|---|
 | A | `sun.py` geometry + `SunLook` (position, radius, reference distance, gain points) + world file parse/write (`world_file.py`, `docs/source/world_file.md`) + numpy tests | infinite sun unchanged; `test_world_file.py` round trip |
 | B | `sun.glsl` + per-body / per-camera / per-node wiring in `World` (`set_sun`, `update`, `_light_stages`, `lights_at`), live setters for `sun_intensity` (`atmosphere/__init__.py:318`), `sun_brightness`, terrain/model/asteroid/sea colours, Shadows per-pixel radius | shipped worlds pixel-identical (`compare_shots.py`) |
 | C | Shared exposure: `set_exposure` on every part, `ExposureLook`, auto-exposure in `World.update` | identical images at d_ref |
-| D | Sun impostor + limb darkening + glare; disc removed from `sky.frag`; reflection mask; `SunSettings` | sunset, noon, space poses close to before (limb only) |
+| D | Sun impostor + limb darkening + glare; disc removed from `sky.frag`; reflection mask; `StarSettings` | sunset, noon, space poses close to before (limb only) |
 | E | Surface: (super)granulation, spots, faculae, rotation, pixel-footprint fades | no shimmer in motion (`motion_shots.py`-style run) |
 | F | Chromosphere, prominences, corona (LOS integral) | corona visible in the eclipse pose |
 | G | `sun_light.glsl` sphere-light terms in models, terrain, asteroids; `atmoSunlight` disc share; spherical-cap eclipse; true-cone `_cull` | identical at 0.55° to 1e-4 (twins) |
@@ -468,12 +468,12 @@ alone, as before; the home body is named by a world-file key `home:` (default:
 the first body with terrain), replacing "the first body" (the star's default
 reference distance, the shots' and benches' home poses, the demo's start).
 
-- **K1 Looks.** `StarLook` (from `SunLook`: `color`, `reference_distance`,
+- **K1 Looks.** `StarLook` (from `SunLook`: `colour`, `reference_distance`,
   `gain_points`, `surface`); `BodyLook.spec` optional (None: no terrain),
   `BodyLook.radius` (needed without a spec), `BodyLook.star`. Checks: a star
   has no terrain, air, clouds or sea; air needs terrain (as clouds need air,
   the sea a spec with one). `SunLook` and its direction / angular radius go;
-  `SunGeometry` is built from the star body (position, radius, StarLook).
+  `StarGeometry` is built from the star body (position, radius, StarLook).
 - **K2 World.** `World.bodies` holds the star; `Body.terrain` and the other
   parts optional; the eclipse bodies (`Shadows`) are the bodies other than the
   star, mapped by index; light groups (`lights_at`) the bodies with terrain;

@@ -61,7 +61,7 @@ def test_the_reversed_camera_follows_the_scene_into_a_post_process_buffer(window
     from direct.filter.FilterManager import FilterManager
 
     manager = FilterManager(window.win, window.cam)
-    assert manager.renderSceneInto(colortex=Texture("scene")) is not None
+    assert manager.renderSceneInto(colourtex=Texture("scene")) is not None
     try:
         buffer = window.cam.node().get_display_region(0).get_window()
         assert buffer != window.win
@@ -157,7 +157,7 @@ def test_sea_updates_and_mirrors_the_camera(window, sea):
 
 def test_the_near_look_stops_above_its_band(window, sea):
     made, terrain, camera = sea
-    high = camera / np.linalg.norm(camera) * (R + made.near_band[1] + 100.0)
+    high = camera / np.linalg.norm(camera) * (R + made.near_band_m[1] + 100.0)
     made.update(high)
     assert made.near == 0.0 and not made.refl_buffer.is_active()
     assert made._frame_inputs["uSeaNear"][0] == 0.0
@@ -185,15 +185,15 @@ def test_sea_light(sea):
     np.testing.assert_allclose(tuple(light), (0.5, 0.25, 0.0))
     # The shader decodes the reflection as display colours, so where it
     # renders nothing it must find the lit water's colour tonemapped.
-    clear = made.refl_buffer.get_clear_color()
-    lit = np.multiply(tuple(made._water_color), (0.5, 0.25, 0.0))
+    clear = made.refl_buffer.get_clear_colour()
+    lit = np.multiply(tuple(made._water_colour), (0.5, 0.25, 0.0))
     np.testing.assert_allclose(tuple(clear)[:3], aces_tonemap(lit), atol=1e-6)
     # The sun's share apart (the shadows dim it per pixel): the clear colour
     # is the whole light's.
     made.set_light((0.2, 0.1, 0.0), sun=(0.3, 0.15, 0.0))
     sun = made._frame_inputs["iWaterSun"][0]
     np.testing.assert_allclose(tuple(sun), (0.3, 0.15, 0.0))
-    clear = made.refl_buffer.get_clear_color()
+    clear = made.refl_buffer.get_clear_colour()
     np.testing.assert_allclose(tuple(clear)[:3], aces_tonemap(lit), atol=1e-6)
 
 
@@ -330,12 +330,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vField;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vField, 0.0, 1.0) * 16777215.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     root = NodePath("swell_check")
@@ -385,7 +385,7 @@ def test_sky_with_a_painted_cube_map(showbase):
     painted.set_ram_image(bytes(6 * 4 * 4 * 3))
     atmospheres = Atmospheres()
     atmospheres.add(R, AtmosphereParams())
-    sky = Sky(showbase.render, painted, atmospheres, star_hpr=(30.0, 0.0, 0.0))
+    sky = Sky(showbase.render, painted, atmospheres, star_hpr_deg=(30.0, 0.0, 0.0))
     try:
         assert sky.stars is None  # no point stars over a painted map
         assert _input(sky.node, "uGlowMode")[0] == 0
@@ -460,7 +460,7 @@ def test_the_gpu_reads_each_chunks_values(window, terrain):
     width = max(slots) + 1
     props = FrameBufferProperties()
     props.set_rgba_bits(32, 32, 32, 32)
-    props.set_float_color(True)
+    props.set_float_colour(True)
     texture = Texture("chunk_table_check")
     buffer = window.win.make_texture_buffer(
         "chunk_table_check", width, 3, texture, True, props
@@ -542,9 +542,11 @@ def clouds(showbase):
 
 def test_cloud_settings(clouds):
     made, _ = clouds
-    made.set_sun((0.0, 0.0, 2.0), sun_color=(1.0, 0.5, 0.2), sky_color=(0.2, 0.3, 0.4))
+    made.set_sun(
+        (0.0, 0.0, 2.0), sun_colour=(1.0, 0.5, 0.2), sky_colour=(0.2, 0.3, 0.4)
+    )
     assert tuple(made._sun[0]) == (0.0, 0.0, 1.0)
-    assert _input(made.root, "sunColor")[1] == 0.5
+    assert _input(made.root, "sunColour")[1] == 0.5
     made.set_sky_light(0.7)
     assert _input(made.root, "skyStrength")[0] == (pytest.approx(0.7))
     made.set_pixel_angle(0.002)

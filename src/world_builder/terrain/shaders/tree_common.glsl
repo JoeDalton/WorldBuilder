@@ -41,7 +41,7 @@ vec3 treeAlbedo(vec3 authored, float tint) {
 // and the sky's sheen at grazing angles; the diffuse stays the translucent
 // one), then the air to the camera, the exposure and the display encoding.
 // V: toward the camera.
-vec4 treeColor(vec3 albedo, vec3 N, vec3 V, vec3 up, vec3 sun, vec3 sky, vec3 airT,
+vec4 treeColour(vec3 albedo, vec3 N, vec3 V, vec3 up, vec3 sun, vec3 sky, vec3 airT,
                vec3 airS, float heightShare) {
     vec3 L = normalize(uSunDir);
     float wrap = clamp((dot(N, L) + 0.5) / 1.5, 0.0, 1.0);

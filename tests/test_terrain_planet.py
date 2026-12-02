@@ -65,7 +65,7 @@ def camera_at(lat, lon, altitude, radius=R):
 def test_spec_is_picklable_and_hashable(spec):
     assert pickle.loads(pickle.dumps(spec)) == spec
     assert hash(spec) == hash(replace(spec))
-    assert spec.radius == R
+    assert spec.radius_m == R
 
 
 def test_sea_bias_sets_the_ocean_fraction(spec, planet):
@@ -84,7 +84,7 @@ def test_sea_bias_sets_the_ocean_fraction(spec, planet):
 def test_interpolated_low_band_matches_direct(radius, tolerance):
     """The lattice interpolation is invisible: centimetres of elevation, at a
     face centre and right at a face edge (where the lattice runs past it)."""
-    planet = Planet(replace(load_planet("earthlike"), seed=19, radius=radius))
+    planet = Planet(replace(load_planet("earthlike"), seed=19, radius_m=radius))
     n0 = planet.grid.n0
     for ka0 in (n0 // 2 + 12345, n0 - 40):
         ka = ka0 + 3 * np.arange(60)
@@ -124,7 +124,7 @@ def _random_dirs(n, seed=0):
 def test_heights_stay_within_the_bounds(preset, radius):
     """The LOD pass assumes ungenerated ground lies within these (the
     planet's: moved up with a planet without a sea's ground offset)."""
-    planet = Planet(replace(load_planet(preset), seed=3, radius=radius))
+    planet = Planet(replace(load_planet(preset), seed=3, radius_m=radius))
     elevation, _, _ = planet.sample_dirs(_random_dirs(60000), 400.0)
     lo, hi = planet.height_bounds
     assert lo < elevation.min() and elevation.max() < hi
@@ -164,7 +164,7 @@ def test_plains_are_flat_and_ranges_rough(planet):
         gx, gy = np.meshgrid(coords, coords)
         slopes = []
         for a, b in zip(lat, lon):
-            chart = AzimuthalEquidistantChart(a, b, planet.spec.radius)
+            chart = AzimuthalEquidistantChart(a, b, planet.spec.radius_m)
             z, _, _ = planet.sample_dirs(chart.to_dirs(gx, gy), 400.0)
             slope = biomes.slope_degrees(z.reshape(24, 24), 100.0)
             slopes.append(np.median(slope[1:-1, 1:-1]))
@@ -217,24 +217,24 @@ def test_planetary_features_scale_with_the_radius():
     base = load_planet("earthlike")
     e600, c600 = scaled_params(base)
     assert e600.feature_scale == 1.0
-    assert e600.continent_wavelength == base.elevation.continent_wavelength
-    earth, earth_climate = scaled_params(replace(base, radius=6371e3))
+    assert e600.continent_wavelength_m == base.elevation.continent_wavelength_m
+    earth, earth_climate = scaled_params(replace(base, radius_m=6371e3))
     factor = 6371e3 / REFERENCE_RADIUS_M
-    assert earth.continent_wavelength == pytest.approx(
-        base.elevation.continent_wavelength * factor
+    assert earth.continent_wavelength_m == pytest.approx(
+        base.elevation.continent_wavelength_m * factor
     )
-    assert earth_climate.temperature_wavelength == pytest.approx(
-        c600.temperature_wavelength * factor
+    assert earth_climate.temperature_wavelength_m == pytest.approx(
+        c600.temperature_wavelength_m * factor
     )
     # Ground-level character does not scale.
-    assert earth.hills_wavelength == base.elevation.hills_wavelength
-    assert earth.detail_wavelength == base.elevation.detail_wavelength
+    assert earth.hills_wavelength_m == base.elevation.hills_wavelength_m
+    assert earth.detail_wavelength_m == base.elevation.detail_wavelength_m
     # Mountains grow with sqrt(scale), within bounds.
-    assert e600.mountain_height < earth.mountain_height <= 7000.0
+    assert e600.mountain_height_m < earth.mountain_height_m <= 7000.0
     # An explicit feature scale wins over the radius.
     fixed = replace(base.elevation, feature_scale=1.0)
-    kept, _ = scaled_params(replace(base, radius=6371e3, elevation=fixed))
-    assert kept.continent_wavelength == base.elevation.continent_wavelength
+    kept, _ = scaled_params(replace(base, radius_m=6371e3, elevation=fixed))
+    assert kept.continent_wavelength_m == base.elevation.continent_wavelength_m
 
 
 @pytest.mark.parametrize(
@@ -246,7 +246,7 @@ def test_presets_bias_the_biomes(preset, expected):
     spacing, n = 1500.0, 101
     coords = spacing * (np.arange(n) - n // 2)
     gx, gy = np.meshgrid(coords, coords)
-    chart = AzimuthalEquidistantChart(20.0, 0.0, planet.spec.radius)
+    chart = AzimuthalEquidistantChart(20.0, 0.0, planet.spec.radius_m)
     elevation, temperature, humidity = planet.sample_dirs(
         chart.to_dirs(gx, gy), 4.0 * spacing
     )
@@ -328,7 +328,7 @@ def test_vertices_carry_five_weights_and_the_strata_mask():
 
 
 def test_chunk_layout(spec):
-    grid = grid_for(spec.radius)
+    grid = grid_for(spec.radius_m)
     key = (0, 1, grid.side(0) // 3, grid.side(0) // 2)
     chunk = generate_chunk(spec, key)
     vertices = chunk.vertices()
@@ -338,7 +338,7 @@ def test_chunk_layout(spec):
     radial = np.linalg.norm(p, axis=1)
     # Grid vertices sit at R + h along their direction.
     np.testing.assert_allclose(
-        radial[: VERTS * VERTS] - spec.radius, chunk.elevation.ravel(), atol=1e-2
+        radial[: VERTS * VERTS] - spec.radius_m, chunk.elevation.ravel(), atol=1e-2
     )
     np.testing.assert_allclose(
         vertices["height"][: VERTS * VERTS], chunk.elevation.ravel(), atol=1e-3
@@ -390,7 +390,7 @@ def test_neighbour_chunks_share_edges(spec):
 def test_chunks_meet_across_face_seams(spec, level):
     """Across a seam the two faces' edge vertices are the same points (1 cm;
     the lattices of the low band differ by millimetres)."""
-    grid = grid_for(spec.radius)
+    grid = grid_for(spec.radius_m)
     last = grid.side(level) - 1
     j = last // 3
     rows = VERTS * np.arange(VERTS)

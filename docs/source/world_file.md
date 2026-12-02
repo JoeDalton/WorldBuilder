@@ -70,122 +70,141 @@ every knob is there, and a field added to one later is a key with no change to
 the loader ([`config.py`](../../src/world_builder/config.py)). An omitted key
 takes the field's default; an unknown key, a missing required one, a wrong
 type or a value the library refuses is a `ValueError` naming where it is
-(`bodies[1].planet.elevation.plates: 4.5 is not a whole number`).
+(`bodies[1].terrain.elevation.plates: 4.5 is not a whole number`).
+
+**Units are in the names.** Every dimensional field ends in its unit, short
+and SI-style: `_m`, `_kg`, `_kg_m3`, `_s`, `_deg`, `_rad`, `_c` (Celsius),
+`_k` (kelvin), `_mps`, `_per_m`, `_per_s`, `_per_km`, `_per_km3`, `_rad_per_s`, `_c_per_m`, and
+the scaled ones `_radii` (the body's or the rock's radii), `_heights`,
+`_diameters`, `_texels`, `_radii_per_s`, `_per_radius`. A field without a suffix is
+dimensionless (a share, a factor, an exponent, a count) or a colour:
+`radius_m`, `altitude_m`, `tilt_deg`, `rate_rad_per_s`, `temperature_k`, but
+`falloff` (an exponent) and `count`.
+
+**Ranges are two-element lists** `[low, high]`, the bounds named in the
+field's comment: `factor_range: [0.01, 100]`, `temperature_k: [800, 5500]`,
+`near_band_m: [12000, 18000]`, an annulus's `radius_m: [inner, outer]`, a
+distribution's `range: [lo, hi]`.
 
 ```yaml
-home: planet                        # the body the sun's brightness is tuned at (and
+home: planet                        # the body the star's brightness is tuned at (and
                                     # the demo starts at); absent or null = the first
                                     # body with terrain
-exposure: {compensation: 0.8, adaptation_s: 0.5, minimum: 0.01, maximum: 100}
-                                    # ExposureLook: every part's
-                                    # exposure times gain(d_camera)^-compensation, clamped,
-                                    # eased; absent or null = none
+auto_exposure: {compensation: 0.8, adaptation_s: 0.5, factor_range: [0.01, 100.0]}
+                                    # AutoExposureLook: every part's
+                                    # exposure times gain(d_camera)^-compensation, clamped
+                                    # to factor_range, eased; absent or null = none
 sky: {stars: {...}, star_intensity, star_brightness, nebula: {...}, sun_radiance,
-      exposure, star_hpr, star_adaptation}        # SkyLook; absent or null = no skybox
+      exposure, star_hpr_deg, star_adaptation}    # SkyLook; absent or null = no skybox
 space_ambient: [r, g, b]                          # sky light away from every body
 bodies:
   - name: planet                    # what GameWorld.body(name) finds it by
-    position: [x, y, z]             # metres, world frame
-    mass: 5.97e24                   # or density: kg/m^3 (the mass of that sphere);
+    position_m: [x, y, z]           # world frame
+    mass_kg: 5.97e24                # or density_kg_m3 (the mass of that sphere);
                                     # exactly one. The gravity constant is the game's
-    planet: {...}                   # PlanetSpec: every field, elevation, climate, stamps, ...
+    radius_m: 6.0e5                 # the body's, its terrain's too (given once: not
+                                    # inside terrain)
+    terrain: {...}                  # PlanetSpec: every field but its radius, elevation,
+                                    # climate, stamps, ...
     atmosphere: {...}               # AtmosphereParams (composition, heights), or null: airless
     clouds: {...}                   # CloudLook, or null (clouds need air)
-    ocean: {...}                    # OceanLook, or null (needs planet.has_ocean)
+    ocean: {...}                    # OceanLook, or null (needs terrain.has_ocean)
     ambient: [r, g, b]
     exposure: 0.9
-    radius: null                    # null with a planet (its radius); needed without
-    star: null                      # StarLook: this body is the world's sun (one at most)
+                                    # is_star: false by default: a planet says nothing of it
   - name: sun                       # the star: a body without terrain
-    position: [x, y, z]             # its centre, metres, world frame
-    density: 1408.0                 # it pulls, it has an altitude, it is solid
-    planet: null                    # no terrain: no atmosphere, clouds nor ocean
-    radius: 6.957e8                 # metres; its disc is asin(radius / distance)
+    position_m: [x, y, z]           # its centre, world frame
+    density_kg_m3: 1408.0           # it pulls, it has an altitude, it is solid
+    terrain: null                   # no terrain: no atmosphere, clouds nor ocean
+    radius_m: 6.957e8               # its disc is asin(radius / distance)
     atmosphere: null
     clouds: null
     ocean: null
     ambient: [0, 0, 0]
     exposure: 0.9
-    star:
-      color: [r, g, b]              # sunlight above the air, at reference_distance
-      reference_distance: null      # where color holds, metres; null = the home body's
-      gain_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
+    is_star: true                   # the world's star (one at most): StarLook's keys
+                                    # flat beside the body's, below
+    colour: [r, g, b]                # sunlight above the air, at reference_distance_m
+    reference_distance_m: null      # where colour holds; null = the home body's distance
+    gain_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
                                     # fall-off, log-log, clamped; [] = none
-      surface:                      # SunSurfaceLook: the disc the sky draws
-        limb_u: [0.45, 0.62, 0.78]  # limb darkening, per channel:
-        limb_v: [0.15, 0.13, 0.08]  #   I = 1 - u (1 - mu) - v (1 - mu)^2
-        glare: 1e-4                 # lens glare at the disc's edge, share of its light
-        pole: [0, 0, 1]             # its rotation axis
-        rotation_period_s: 2.19e6   # 0: none
-        seed: 7                     # its spots' noise
-        magma:                      # MagmaLook, every key required (docs: sun.md)
-          t_min: 800.0              # kelvin: the coolest lanes (red)
-          t_max: 5500.0             # the hottest granules (white)
-          contrast: 0.12            # in (0, 1]: the brightness's power, 1 physical
+    surface:                        # StarSurfaceLook: the disc the sky draws
+      limb_u: [0.45, 0.62, 0.78]    # limb darkening, per channel:
+      limb_v: [0.15, 0.13, 0.08]    #   I = 1 - u (1 - mu) - v (1 - mu)^2
+      gain_glare: 1e-4              # lens glare at the disc's edge, share of its light
+      pole: [0, 0, 1]               # its rotation axis
+      rotation_period_s: 2.19e6     # 0: none
+      seed: 7                       # its spots' noise
+      magma:                        # MagmaLook, every key required (docs: sun.md)
+        temperature_k: [800.0, 5500.0]  # [coolest, hottest]: the lanes (red), the
+                                    # granules (white)
+        contrast: 0.12              # in (0, 1]: the brightness's power, 1 physical
                                     # (the cool end black), less the cool end brighter
-          scales:                   # 1 to 4, in priority order (detail draws the first n)
-            - {size: 0.0015, weight: 1.0, period_s: 20.0}   # size: a feature's width, in its radii;
-                                                             # weight: its share (contrast)
-            - {size: 0.045, weight: 0.6, period_s: 600.0}   # period_s: one cycle of its flow,
-            - {size: 0.0007, weight: 0.4, period_s: 10.0}   #   shorter: faster
-          flow: 2.0                 # how far a cycle slides it along its slope (texels;
-                                    # a feature is 4)
-          flow_scale: 10.0          # its steering noise this many times larger
-          seed: 7                   # the scales' rotations, in [0, 2^31)
-        spot_cover: 0.02            # share of the 5-35 degree bands
-        faculae: 0.3                # brightening near the limb, round the spots
-        chromosphere: 3e-4          # gains: shares of the disc's light (0: none)
-        chromosphere_height: 0.003  # its scale height (radii): no top edge
-        chromosphere_color: [1.0, 0.15, 0.04]  # its glow, linear
-      prominences:                  # ProminenceLook, magnetic loops; null: none
-        count: 6                    # alive at once (0 to 12)
-        gain: 60.0                  # brightness as shown (over ~1: yellow to white)
-        color: [1.0, 0.15, 0.04]    # their glow, linear
-        opacity: 30.0               # how much they hide what is behind
-        arch: 0.45                  # the kinds' shares: single loops,
-        arcade: 0.35                #   loops side by side,
-        hedgerow: 0.2               #   sheets of near-vertical threads
-        erupt: 0.3                  # the share of arches that erupt
-        height: [0.04, 0.15]        # their tops over the surface (radii)
-        span: [1.6, 3.0]            # feet apart, in heights (2: a half circle)
-        thickness: 0.2              # tube radius against the height
-        arcade_loops: [3, 6]
-        arcade_spacing: 1.6         # in tube diameters
-        threads: 6.0                # across a tube
-        thread_contrast: 1.0
-        foot_glow: 1.5              # brighter at the feet
-        flow_speed: 3e-4            # gas down the threads, radii a second
-        lifetime_s: [1800.0, 7200.0]
-        eruption_speed: 3e-4        # radii a second
-        seed: 7
-      corona:                       # CoronaLook, the star's envelope; null: none
-        gain: 1e-4                  # just past the limb (the Sun's ~1e-6)
-        falloff: 4.0                # light as r^-k
-        reach: 6.0                  # radii: where it has faded out
-        color: [1, 1, 1]            # its tint, linear
-        field: dipole               # dipole or rays (demo_world: C cycles them)
-        streamers: 0.5              # rays: their contrast
-        helmet: 1.5                 # dipole: the helmets' and the sheet's brightening
-        holes: 0.35                 # dipole: the open field's light over the poles
-        cusp: 2.5                   # dipole: where the loops open (radii)
-        sheet_width: 0.12           # dipole: the streamer sheet's half thickness
-        warp: 0.15                  # dipole: how far the sheet folds
-        plumes: 0.6                 # dipole: the polar plumes' contrast
-        tilt: 10.0                  # dipole: off the star's pole, degrees
-        seed: 7
+        scales:                     # 1 to 4, in priority order (detail draws the first n)
+          - {size_radii: 0.0015, weight: 1.0, period_s: 20.0}  # size_radii: a feature's width;
+                                                                # weight: its share (contrast)
+          - {size_radii: 0.045, weight: 0.6, period_s: 600.0}  # period_s: one cycle of its
+          - {size_radii: 0.0007, weight: 0.4, period_s: 10.0}  #   flow, shorter: faster
+        flow_texels: 2.0            # how far a cycle slides it along its slope (a
+                                    # feature is 4 texels)
+        flow_scale: 10.0            # its steering noise this many times larger
+        seed: 7                     # the scales' rotations, in [0, 2^31)
+      spot_cover: 0.02              # share of the 5-35 degree bands
+      gain_faculae: 0.3             # brightening near the limb, round the spots
+    chromosphere:                   # ChromosphereLook: a glowing layer over the
+                                    # surface; null: none
+      gain_light: 3e-4              # its light at the limb, share of the disc's (0: none)
+      height_radii: 0.003           # its scale height: no top edge
+      colour: [1.0, 0.15, 0.04]      # its glow, linear
+    prominences:                    # ProminenceLook, magnetic loops; null: none
+      count: 6                      # alive at once (0 to 12)
+      gain_display: 60.0            # brightness as shown (over ~1: yellow to white)
+      colour: [1.0, 0.15, 0.04]      # their glow, linear
+      opacity_per_radius: 30.0      # how much they hide what is behind
+      arch: 0.45                    # the kinds' shares: single loops,
+      arcade: 0.35                  #   loops side by side,
+      hedgerow: 0.2                 #   sheets of near-vertical threads
+      erupt: 0.3                    # the share of arches that erupt
+      height_radii: [0.04, 0.15]    # their tops over the surface
+      span_heights: [1.6, 3.0]      # feet apart (2: a half circle)
+      thickness: 0.2                # tube radius against the height
+      arcade_loops: [3, 6]
+      arcade_spacing_diameters: 1.6 # in tube diameters
+      threads: 6.0                  # across a tube
+      thread_contrast: 1.0
+      foot_glow: 1.5                # brighter at the feet
+      flow_speed_radii_per_s: 3e-4  # gas down the threads
+      lifetime_s: [1800.0, 7200.0]
+      eruption_speed_radii_per_s: 3e-4
+      seed: 7
+    corona:                         # CoronaLook, the star's envelope; null: none
+      gain_light: 1e-4              # just past the limb (the Sun's ~1e-6)
+      falloff: 4.0                  # light as r^-falloff
+      reach_radii: 6.0              # where it has faded out
+      colour: [1, 1, 1]              # its tint, linear
+      field: dipole                 # dipole or rays (demo_world: C cycles them)
+      streamers: 0.5                # rays: their contrast
+      helmet: 1.5                   # dipole: the helmets' and the sheet's brightening
+      holes: 0.35                   # dipole: the open field's light over the poles
+      cusp_radii: 2.5               # dipole: where the loops open
+      sheet_width: 0.12             # dipole: the streamer sheet's half thickness
+      warp: 0.15                    # dipole: how far the sheet folds
+      plumes: 0.6                   # dipole: the polar plumes' contrast
+      tilt_deg: 10.0                # dipole: off the star's pole
+      seed: 7
 fields:
   - name: ring
-    position: [x, y, z]
+    position_m: [x, y, z]
     axis: [x, y, z]                 # which way the field's z axis (a ring's normal)
                                     # points; or orientation: [w, x, y, z]
-    spec: {...}                     # FieldSpec: shape, density, sizes, spin, shapes, ...
-    ambient, exposure, far, haze, keep_outs
+    spec: {...}                     # FieldSpec: shape, density, sizes_m, spin, shapes, ...
+    ambient, exposure, far_m, haze, keep_outs
 ```
 
 **The sun is a body.** The star is an entry of `bodies` like any other: it
 has a position, a radius, a mass and an altitude, it pulls and it is solid. It
-has no terrain (`planet: null`), so no air, clouds or sea, and a `star` block
-that makes it the world's light (one at most). A body without terrain and
+has no terrain (`terrain: null`), so no air, clouds or sea, and `is_star:
+true` with its keys makes it the world's light (one at most). A body without terrain and
 without a star is a plain solid sphere. A world without a star has no
 sunlight. A top-level `sun:` key is refused with a pointer here.
 
@@ -193,19 +212,19 @@ Conventions of the few types that are not plain mappings of fields:
 
 - **Union**: a field's `shape` and a spin's `axis` say which with `type`
   (`box`, `sphere`, `annulus`; `isotropic`, `around_axis`).
-- **Distribution**: `{kind: power_law, q: 3.0, lo: 50, hi: 2000}`, the
-  factory of that name with its arguments (`uniform`, `normal`, `lognormal`,
+- **Distribution**: `{kind: power_law, q: 3.0, range: [50, 2000]}`, the
+  factory of that name with its arguments (its `lo` and `hi` as `range`) (`uniform`, `normal`, `lognormal`,
   `power_law`, `u_shaped`, `table`).
 - **Enums** are their values (`cloud_type: cumulus`, a pin's `preset:
   hurricane`).
 - **Global and pinned weather**: `clouds.weather` is a `WeatherSpec` (seed,
   time, systems, season, zonal cover, jets, cirrus, ...) with its `pins`:
-  `{lat, lon, preset, heading_deg}`. Its planet is the body's, never written
+  `{lat_deg, lon_deg, preset, heading_deg}`. Its planet is the body's, never written
   in the file. `clouds.genera` has the genera and their `features`; its weather
   is the cloud's own unless it gives one.
-- **Stamps and paints** (`planet.stamps`, `paints`, `density_paints`) place
-  an image by latitude, longitude and size in metres (`placement: {lat, lon,
-  width, height, rotation}`); image paths are relative to the world file's
+- **Stamps and paints** (`terrain.stamps`, `paints`, `density_paints`) place
+  an image by latitude, longitude and size in metres (`placement: {lat_deg,
+  lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's
   folder.
 - **Stars**: `sky.stars` is a `Starfield`'s arguments (`seed`, `stars`,
   `galactic_pole`, ...); null is the default one. `nebula.palette` is a list of
@@ -223,10 +242,10 @@ many places:
 
 ```yaml
 bodies:
-  - {name: planet, file: kerbin.yaml, position: [0, 0, 0]}
-  - {name: moon,   file: moon.yaml,   position: [-1.9e6, -1.1e6, 2.09e7]}
+  - {name: planet, file: planet.yaml, position_m: [0, 0, 0]}
+  - {name: moon,   file: moon.yaml,   position_m: [-1.9e6, -1.1e6, 2.09e7]}
 fields:
-  - {name: ring, file: ring.yaml, position: [6.0e7, 1.5e7, 0], axis: [0.25, 0.1, 1.0]}
+  - {name: ring, file: ring.yaml, position_m: [6.0e7, 1.5e7, 0], axis: [0.25, 0.1, 1.0]}
 ```
 
 Links nest; a circle is an error.
@@ -234,8 +253,8 @@ Links nest; a circle is an error.
 ## The shipped worlds
 
 - `sky.yaml` (the sky, linked by both worlds), `stamps/` (the images
-  `kerbin.yaml` places).
-- `three_planets.yaml`: `kerbin.yaml` (a 600 km earthlike planet: air, cumulus
+  `planet.yaml` places).
+- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, cumulus
   and cirrus, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
   and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000

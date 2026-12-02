@@ -14,7 +14,7 @@
     <![CDATA[
         MathJax.Hub.Config({"HTML-CSS": { preferredFont: "TeX", availableFonts: ["STIX","TeX"], linebreaks: { automatic:true }, EqnChunk: (MathJax.Hub.Browser.isMobile ? 10 : 50) },
             tex2jax: { inlineMath: [ ["$", "$"], ["\\(", "\\)"] ], displayMath: [ ["$$","$$"], ["\\[", "\\]"] ], processEscapes: true, ignoreClass: "tex2jax_ignore|dno" },
-            TeX: {  noUndefined: { attributes: { mathcolor: "red", mathbackground: "#FFEEEE", mathsize: "90%" } } },
+            TeX: {  noUndefined: { attributes: { mathcolour: "red", mathbackground: "#FFEEEE", mathsize: "90%" } } },
             messageStyle: "none"
     svg: {
         scale: 1,                      // global scaling factor for all expressions
@@ -47,7 +47,7 @@
     <![CDATA[
         MathJax.Hub.Config({"HTML-CSS": { preferredFont: "TeX", availableFonts: ["STIX","TeX"], linebreaks: { automatic:true }, EqnChunk: (MathJax.Hub.Browser.isMobile ? 10 : 50) },
             tex2jax: { inlineMath: [ ["$", "$"], ["\\(", "\\)"] ], displayMath: [ ["$$","$$"], ["\\[", "\\]"] ], processEscapes: true, ignoreClass: "tex2jax_ignore|dno" },
-            TeX: {  noUndefined: { attributes: { mathcolor: "red", mathbackground: "#FFEEEE", mathsize: "90%" } } },
+            TeX: {  noUndefined: { attributes: { mathcolour: "red", mathbackground: "#FFEEEE", mathsize: "90%" } } },
             messageStyle: "none"
     svg: {
         scale: 1,                      // global scaling factor for all expressions
@@ -180,7 +180,7 @@
   <p> </p>
   <p> </p>
   <h4 id="Variation"><code class="inline">&lt;Variation&gt;</code></h4>
-  <p>This element defines a variation on the species being defined. Each <code class="inline"><a href="#Species">&lt;Species&gt;</a></code> requires at least one variation but can have more. It can have the <code class="inline"><a href="Species_Definitions.htm#Size">&lt;Size /&gt;</a></code>, <code class="inline"><a href="Species_Definitions.htm#Impostor">&lt;Impostor /&gt;</a></code>, and <code class="inline"><a href="Species_Definitions.htm#MaskColor">&lt;MaskColor /&gt;</a></code> sub elements, and has the following attribute:</p>
+  <p>This element defines a variation on the species being defined. Each <code class="inline"><a href="#Species">&lt;Species&gt;</a></code> requires at least one variation but can have more. It can have the <code class="inline"><a href="Species_Definitions.htm#Size">&lt;Size /&gt;</a></code>, <code class="inline"><a href="Species_Definitions.htm#Impostor">&lt;Impostor /&gt;</a></code>, and <code class="inline"><a href="Species_Definitions.htm#MaskColour">&lt;MaskColour /&gt;</a></code> sub elements, and has the following attribute:</p>
   <p> </p>
   <table style="table-layout:auto;">
     <tbody>
@@ -266,8 +266,8 @@
   </table>
   <p> </p>
   <p> </p>
-  <h5 id="MaskColor"><code class="inline">&lt;MaskColor /&gt;</code></h5>
-  <p>By default, all vegetation will be colored to suit the aerial photogram of the terrain on which is placed. However, this colouring is done over the full texture, which may not be what is required. For example, if you have a tree texture, you wouldn&#39;t want the trunk to be colored the same as the foliage, which is when you would use this element. This element sets a mask color which is used to prevent the aerial colouring being used for a specific section of the texture. This element is a sub-element of <code class="inline"><a href="#Variation">&lt;Variation&gt;</a></code> and is self-closing with the following attributes:</p>
+  <h5 id="MaskColour"><code class="inline">&lt;MaskColour /&gt;</code></h5>
+  <p>By default, all vegetation will be coloured to suit the aerial photogram of the terrain on which is placed. However, this colouring is done over the full texture, which may not be what is required. For example, if you have a tree texture, you wouldn&#39;t want the trunk to be coloured the same as the foliage, which is when you would use this element. This element sets a mask colour which is used to prevent the aerial colouring being used for a specific section of the texture. This element is a sub-element of <code class="inline"><a href="#Variation">&lt;Variation&gt;</a></code> and is self-closing with the following attributes:</p>
   <p> </p>
   <table style="table-layout:auto;">
     <tbody>
@@ -279,26 +279,26 @@
       </tr>
       <tr>
         <td><code class="inline">r</code></td>
-        <td>The red component of the color to mask, from 0 to 1.</td>
+        <td>The red component of the colour to mask, from 0 to 1.</td>
         <td>Float</td>
         <td style="text-align: center">Yes</td>
       </tr>
       <tr>
         <td><code class="inline">g</code></td>
-        <td>The green component of the color to mask, from 0 to 1.</td>
+        <td>The green component of the colour to mask, from 0 to 1.</td>
         <td>Float</td>
         <td style="text-align: center">Yes</td>
       </tr>
       <tr>
         <td><code class="inline">b</code></td>
-        <td>The blue component of the color to mask, from 0 to 1.</td>
+        <td>The blue component of the colour to mask, from 0 to 1.</td>
         <td>Float</td>
         <td style="text-align: center">Yes</td>
       </tr>
       <tr>
         <td><code class="inline">maxDistSquared</code></td>
         <td>
-          <p>This is the <em>squared</em> maximum &quot;distance&quot; from the mask color after which aerial colouring will be applied to the material texture. This is a value between 0 - 1, and the squareroot of this value will be used to calculate the colours that fall inside/outside of the mask.</p>
+          <p>This is the <em>squared</em> maximum &quot;distance&quot; from the mask colour after which aerial colouring will be applied to the material texture. This is a value between 0 - 1, and the squareroot of this value will be used to calculate the colours that fall inside/outside of the mask.</p>
         </td>
         <td>Float</td>
         <td style="text-align: center">Yes</td>
@@ -479,30 +479,30 @@
     </div>
   </main>
   <footer role="contentinfo" class="RH-LAYOUT-FOOTER-container" id="rh-footer">
-  <div class="rh-layout-footer-outer-box" style="background-color: #111; color: #A0A0A0; padding: 5px">
-    <!--<div class="rh-layout-footer-inner-left-box" style="background-color: #212121;"><img alt="World Icon" class="rh-layout-footer-imgTag" src="Group 114.svg" title="World Icon" />
+  <div class="rh-layout-footer-outer-box" style="background-colour: #111; colour: #A0A0A0; padding: 5px">
+    <!--<div class="rh-layout-footer-inner-left-box" style="background-colour: #212121;"><img alt="World Icon" class="rh-layout-footer-imgTag" src="Group 114.svg" title="World Icon" />
       <div>
-        <p style="text-align: center;background-color: #212121;color: rgb(0,0,0,);line-height: 2;margin: 0;"><span style="color:#ffffff;"></span><span style="color:rgb(0,0,0,);">EN</span></p>
+        <p style="text-align: center;background-colour: #212121;colour: rgb(0,0,0,);line-height: 2;margin: 0;"><span style="colour:#ffffff;"></span><span style="colour:rgb(0,0,0,);">EN</span></p>
       </div>
     </div>-->
     <div class="rh-layout-footer-inner-right-box">
       <div class="rh-layout-footer-inner-right-box1">
-        <p style="text-align: center; line-height: 2;margin: 0;"><a href="https://www.microsoft.com/" style="color: #A0A0A0; text-decoration: none;">©2023 Microsoft</a></p>
+        <p style="text-align: center; line-height: 2;margin: 0;"><a href="https://www.microsoft.com/" style="colour: #A0A0A0; text-decoration: none;">©2023 Microsoft</a></p>
       </div>
       <!--<div class="rh-layout-footer-inner-right-box2">
-        <p style="text-align: center;height: 100%;line-height: 2;margin: 0;"><a href="https://flightsimulator.zendesk.com/hc/en-us" style="color: #A0A0A0; text-decoration: none;">Contact Us</a></p>
+        <p style="text-align: center;height: 100%;line-height: 2;margin: 0;"><a href="https://flightsimulator.zendesk.com/hc/en-us" style="colour: #A0A0A0; text-decoration: none;">Contact Us</a></p>
       </div>-->
       <div class="rh-layout-footer-inner-right-box2">
-        <p style="text-align: center;line-height: 2;margin: 0;"><span style="font-size: 11pt;"><a href="https://privacy.microsoft.com/en-us/privacystatement" style="color: #A0A0A0; text-decoration: none;">Privacy Policy</a></span></p>
+        <p style="text-align: center;line-height: 2;margin: 0;"><span style="font-size: 11pt;"><a href="https://privacy.microsoft.com/en-us/privacystatement" style="colour: #A0A0A0; text-decoration: none;">Privacy Policy</a></span></p>
       </div>
-      <!--<div class="rh-layout-footer-inner-right-box4" style="background-color: #212121;">
-        <p style="text-align: center;color: rgb(0,0,0,);line-height: 2;margin: 0;"><a href="http://www.example.com" style="color: black; text-decoration: none;">Terms and Conditions<a/></p>
+      <!--<div class="rh-layout-footer-inner-right-box4" style="background-colour: #212121;">
+        <p style="text-align: center;colour: rgb(0,0,0,);line-height: 2;margin: 0;"><a href="http://www.example.com" style="colour: black; text-decoration: none;">Terms and Conditions<a/></p>
       </div>-->
       <div class="rh-layout-footer-inner-right-box3">
-        <p style="text-align: center;line-height: 2;margin: 0;"><a href="https://devsupport.flightsimulator.com/" style="color: #A0A0A0; text-decoration: none;">SDK Dev Support</a></p>
+        <p style="text-align: center;line-height: 2;margin: 0;"><a href="https://devsupport.flightsimulator.com/" style="colour: #A0A0A0; text-decoration: none;">SDK Dev Support</a></p>
       </div>
       <div class="rh-layout-footer-inner-right-box4">
-        <p style="text-align: center;line-height: 2;margin: 0;"><a href="https://forums.flightsimulator.com/" style="color: #A0A0A0; text-decoration: none;">MSFS Forums</a></p>
+        <p style="text-align: center;line-height: 2;margin: 0;"><a href="https://forums.flightsimulator.com/" style="colour: #A0A0A0; text-decoration: none;">MSFS Forums</a></p>
       </div>
     </div>
   </div>

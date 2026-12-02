@@ -792,7 +792,7 @@ def chunk_forest(
         dirs,
         elevation,
         p,
-        spec.radius,
+        spec.radius_m,
         centre,
         int(spec.seed),
         spec.has_ocean,

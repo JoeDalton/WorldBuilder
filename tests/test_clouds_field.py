@@ -383,7 +383,7 @@ def test_a_desert_planet_is_clearer(earth_map):
 def test_windward_slopes_are_cloudier_than_the_lee():
     """A north-south ridge at 45 degrees north under the westerlies: the
     west side is lifted, the east side is in its lee."""
-    spec = WeatherSpec(PlanetSpec(name="ridge", radius=R))
+    spec = WeatherSpec(PlanetSpec(name="ridge", radius_m=R))
     centre = dirs_from_latlon(45.0, 0.0)[0]
     east = np.cross([0.0, 0.0, 1.0], centre)
     east /= np.linalg.norm(east)

@@ -21,7 +21,7 @@ uniform sampler2D uRaw;
 // across a gap, a tower's base took in the slice under it.
 uniform vec4 uLayout;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 // One slice's bilinear read at texel coordinates `local` of its tile
 // (clamped to the tile's texel centres: no bleed from the next tile).
@@ -56,5 +56,5 @@ void main() {
     vec2 below = tentAt(max(slice - 1.0, first), local, size);
     vec2 above = tentAt(min(slice + 1.0, first + per - 1.0), local, size);
     vec2 own = tentAt(slice, local, size);
-    fragColor = vec4(0.25 * below + 0.5 * own + 0.25 * above, 0.0, 1.0);
+    fragColour = vec4(0.25 * below + 0.5 * own + 0.25 * above, 0.0, 1.0);
 }

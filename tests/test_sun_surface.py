@@ -15,7 +15,7 @@ from test_atmosphere_tables import _evaluate
 from world_builder.atmosphere import Atmospheres
 from world_builder.magma import magma_inputs
 from world_builder.sky import sun_surface as twin
-from world_builder.sky.sun import SHADER_PATH, sun_frame
+from world_builder.sky.sun import SHADER_PATH, ChromosphereLook, sun_frame
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/sun_surface.glsl"\n'
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
@@ -82,9 +82,6 @@ def test_a_bad_surface_is_refused():
     for bad in (
         {"spot_cover": 2.0},
         {"pole": (0.0, 0.0, 0.0)},
-        {"chromosphere_height": 0.0},
-        {"chromosphere": -1.0},
-        {"chromosphere_color": (1.0, -0.5, 0.0)},
     ):
         with pytest.raises(ValueError):
             replace(SOLAR_SURFACE, **bad)
@@ -114,7 +111,7 @@ def test_the_shader_s_surface_is_the_twin(window, tmp_path, detail, footprint):
     look = replace(SOLAR_SURFACE, spot_cover=0.2)  # spots enough to be sampled
     inputs = magma_inputs(look.magma)
     threshold = twin.spot_threshold(look.spot_cover, look.seed)
-    spots = (threshold, look.faculae, look.spot_cover)
+    spots = (threshold, look.gain_faculae, look.spot_cover)
     p = _sphere(256, 4)
     mu = np.random.default_rng(5).uniform(0.1, 1.0, 256)
     prelude = f"""
@@ -172,7 +169,7 @@ def test_the_surface_is_finite_on_it_and_at_the_limb():
 def test_the_frame_reaches_the_shader_as_it_turns_points(window, tmp_path):
     frame = sun_frame((1.0, 2.0, 2.0), 0.7)
     m = np.eye(4)
-    m[:3, :3] = frame.T  # as SunImpostor gives it
+    m[:3, :3] = frame.T  # as StarImpostor gives it
     p = _sphere(16, 8)
 
     def bind(card):
@@ -247,6 +244,14 @@ def _layer(o, d, height=HEIGHT):
         return 0.0
     column = np.trapezoid(np.exp(-(r - 1.0) / height), s)
     return float(column / math.sqrt(2.0 * math.pi * height))
+
+
+@pytest.mark.parametrize(
+    "bad", [{"height_radii": 0.0}, {"gain_light": -1.0}, {"colour": (1.0, -0.5, 0.0)}]
+)
+def test_a_bad_chromosphere_is_refused(bad):
+    with pytest.raises(ValueError):
+        ChromosphereLook(**bad)
 
 
 def test_the_chromosphere_from_afar_is_its_limb_profile():

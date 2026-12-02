@@ -456,7 +456,7 @@ def _clouds(showbase, executor):
         showbase.render,
         R,
         executor,
-        altitude=2200.0,
+        altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2),
         planet=load_planet("forest"),
     )
@@ -947,7 +947,7 @@ def test_the_ground_takes_the_pass_where_its_distance_agrees():
     shadow = (SHADER.parent / "ground_shadow.frag").read_text()
     # The same shadow as the ground's per pixel, at the scene the march stops at
     assert "planetCloudShadow(planet, normalize(sunDir), uCloudShadowSteps," in shadow
-    assert "fragColor = vec4(1.0, -1.0, 0.0, 1.0);  // the sky" in shadow
+    assert "fragColour = vec4(1.0, -1.0, 0.0, 1.0);  // the sky" in shadow
 
 
 def test_a_genus_can_be_hidden_live(showbase, executor):

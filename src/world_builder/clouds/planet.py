@@ -82,7 +82,7 @@ def check_layers(
     than :data:`noise.MAX_GENERA` of them, their slabs in no more than
     :data:`march.MAX_SKY_BANDS` bands of sky (:func:`march.sky_bands`; the
     genera's slabs may overlap: the march takes them as one); the high
-    layer's slab (:attr:`genera.GeneraSpec.high_slab`, without genera
+    layer's slab (:attr:`genera.GeneraSpec.high_slab_m`, without genera
     :data:`genera.HIGH_SLAB`), where it has a genus or the weather's cirrus,
     must clear the union of the slabs, its top stay under the air's.
 
@@ -109,7 +109,7 @@ def check_layers(
     if cirrus or (genera is not None and genera.high):
         # The high layer: a band of its own above the union (its crossings
         # come before and after the bands'), inside the air
-        base, thickness = genera.high_slab if genera is not None else HIGH_SLAB
+        base, thickness = genera.high_slab_m if genera is not None else HIGH_SLAB
         if base <= top:
             raise ValueError(
                 f"the high layer's base ({base:g} m) must be above the "
@@ -155,7 +155,7 @@ class PlanetClouds:
         atmospheres: Atmospheres | None = None,
         atmosphere: int | None = None,
         cloud_type: CloudType = CloudType.CUMULUS,
-        altitude: float | None = None,
+        altitude_m: float | None = None,
         cirrus: bool = False,
         planet: PlanetSpec | None = None,
         weather: WeatherSpec | None = None,
@@ -179,7 +179,7 @@ class PlanetClouds:
             clouds' sunlight, and its top bounds the high layer); None = none
         :param cloud_type: the volume's cloud type (its preset's field and
             optics)
-        :param altitude: the volume's base above sea level, metres; None
+        :param altitude_m: the volume's base above sea level, metres; None
             keeps the type's
         :param cirrus: the march's high layer draws the weather's cirrus
             (:func:`weather.cirrus_cover_map`, streaming along the upper
@@ -208,15 +208,15 @@ class PlanetClouds:
         """
         air_top = None
         if atmospheres is not None and atmosphere is not None:
-            air_top = atmospheres.params(atmosphere).height
-        check_layers(cloud_type, altitude, cirrus, air_top, genera)
+            air_top = atmospheres.params(atmosphere).height_m
+        check_layers(cloud_type, altitude_m, cirrus, air_top, genera)
         settings = settings or CloudSettings()
         self.genera = genera
         if genera is not None:
             cloud_type = CloudType.CONVECTIVE
             weather = genera.weather
         if weather is None:
-            planet = planet or PlanetSpec(name="clouds", radius=float(radius))
+            planet = planet or PlanetSpec(name="clouds", radius_m=float(radius))
             weather = WeatherSpec(planet, seed=weather_seed)
         self.weather = weather
         self.radius = float(radius)
@@ -231,7 +231,7 @@ class PlanetClouds:
             atmospheres=atmospheres,
             atmosphere=atmosphere,
             cloud_type=cloud_type,
-            altitude=altitude,
+            altitude=altitude_m,
             weather=weather,
             seed=seed,
             sun_brightness=sun_brightness,
@@ -387,24 +387,24 @@ class PlanetClouds:
     def set_sun(
         self,
         direction: ArrayLike,
-        sun_color: ArrayLike | None = None,
-        sky_color: ArrayLike | None = None,
+        sun_colour: ArrayLike | None = None,
+        sky_colour: ArrayLike | None = None,
     ) -> None:
         """Move the sun and/or restate its colours (uniform writes only).
 
         :param direction: toward the sun, world frame (need not be unit)
-        :param sun_color: RGB of direct sunlight, or None to keep
-        :param sky_color: RGB of the ambient sky light, or None to keep
+        :param sun_colour: RGB of direct sunlight, or None to keep
+        :param sky_colour: RGB of the ambient sky light, or None to keep
         """
         self._sun = (
             direction,
-            sun_color if sun_color is not None else self._sun[1],
-            sky_color if sky_color is not None else self._sun[2],
+            sun_colour if sun_colour is not None else self._sun[1],
+            sky_colour if sky_colour is not None else self._sun[2],
         )
-        self.volume.set_sun(direction, sun_color=sun_color, sky_color=sky_color)
+        self.volume.set_sun(direction, sun_colour=sun_colour, sky_colour=sky_colour)
 
     def set_exposure(self, exposure: float) -> None:
-        """The clouds' pre-tonemap exposure (:class:`ExposureLook`'s factor
+        """The clouds' pre-tonemap exposure (:class:`AutoExposureLook`'s factor
         times the look's own), kept for a new volume."""
         self._volume_args["exposure"] = float(exposure)
         self.volume.set_exposure(exposure)

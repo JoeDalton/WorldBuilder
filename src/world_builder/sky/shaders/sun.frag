@@ -17,14 +17,14 @@
 #pragma include "../../shaders/depth_convention.glsl"
 
 in vec3 vDir;
-out vec4 fragColor;
+out vec4 fragColour;
 
 uniform mat4  p3d_ModelViewProjectionMatrix;
 uniform float uSunModelRadius;   // its radius in this node's units (0: at infinity)
 uniform vec3  uLimbU;            // limb darkening (SunSurfaceLook.limb_u, limb_v)
 uniform vec3  uLimbV;
 uniform vec3  uSunLimbScale;     // 1 / the darkened disc's mean: a uniform one's light
-// The surface (sun_surface.glsl's sunSurface; SunSurfaceLook, SunSettings)
+// The surface (sun_surface.glsl's sunSurface; StarSurfaceLook, StarSettings)
 uniform int   uSunDetail;        // the magma's scales drawn, 1 to 3
 uniform vec4  uSpots;            // threshold, faculae, cover
 
@@ -87,7 +87,7 @@ void main() {
     // The prominences shown as the relief is (per channel: bright and dense,
     // yellow to white; thin, deep red), over the disc and the sky dimmed
     // through them (sky.frag's, the same: no seam at the cap's edge).
-    fragColor = vec4(mix(shown, shown * relief, disc.x) * prominences.a
+    fragColour = vec4(mix(shown, shown * relief, disc.x) * prominences.a
                      + aces_tonemap(prominences.rgb), 1.0);
     // The disc at its own depth (a sun with a position), the rest on the far
     // plane (the camera's clear: its far-plane test passes there).

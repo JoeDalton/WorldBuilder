@@ -26,7 +26,7 @@ uniform int   uGenusMask;
 
 in  vec3  worldPos;
 flat in int vLayer;
-out vec4 fragColor;
+out vec4 fragColour;
 
 void main() {
     if (((uGenusMask >> uDeckGenus) & 1) == 0) discard;
@@ -115,7 +115,7 @@ void main() {
 
     // Lighting last, after every discard.
     if ((uCloudDebug & 8) != 0) {
-        fragColor = vec4(vec3(0.8) * alpha, alpha);
+        fragColour = vec4(vec3(0.8) * alpha, alpha);
         return;
     }
     vec3 sunlight, skylight, twilight;
@@ -149,5 +149,5 @@ void main() {
     // to white. See docs: atmosphere.md, clouds at the horizon.
     colour = displayColour(colour * exposure);
 
-    fragColor = vec4(colour * alpha, alpha);   // premultiplied "over"
+    fragColour = vec4(colour * alpha, alpha);   // premultiplied "over"
 }

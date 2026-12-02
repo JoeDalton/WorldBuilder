@@ -7,33 +7,34 @@ import numpy as np
 import pytest
 
 from world_builder.shadows import SUN_ANGULAR_RADIUS
-from world_builder.sun import SOLAR_RADIUS_M, SunGeometry
+from world_builder.sun import SOLAR_RADIUS_M, StarGeometry
 from world_builder.world import BodyLook, StarLook
 
 R = SOLAR_RADIUS_M
 D_REF = R / math.sin(SUN_ANGULAR_RADIUS)
 
 
-def geometry(position=(D_REF, 0.0, 0.0), anchor=None, radius=R, **star) -> SunGeometry:
+def geometry(position=(D_REF, 0.0, 0.0), anchor=None, radius=R, **star) -> StarGeometry:
     star.setdefault("surface", None)  # its light alone
     star.setdefault("corona", None)
     star.setdefault("prominences", None)
-    return SunGeometry(position, radius, StarLook(**star), anchor=anchor)
+    star.setdefault("chromosphere", None)
+    return StarGeometry(position, radius, StarLook(**star), anchor=anchor)
 
 
 # ── the looks ────────────────────────────────────────────────────────────────
 
 
 def test_the_default_star_holds_its_colour_at_the_home_body():
-    star = StarLook(surface=None, corona=None, prominences=None)
-    assert star.reference_distance is None and star.gain_points == ()
+    star = StarLook(surface=None, corona=None, prominences=None, chromosphere=None)
+    assert star.reference_distance_m is None and star.gain_points == ()
 
 
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"reference_distance": -1.0}, "reference_distance"),
-        ({"reference_distance": 0.0}, "reference_distance"),
+        ({"reference_distance_m": -1.0}, "reference_distance_m"),
+        ({"reference_distance_m": 0.0}, "reference_distance_m"),
         ({"gain_points": ((2.0, 1.0), (1.0, 1.0))}, "increasing"),
         ({"gain_points": ((1.0, 0.0),)}, "positive"),
         ({"gain_points": ((0.0, 1.0),)}, "positive"),
@@ -41,7 +42,9 @@ def test_the_default_star_holds_its_colour_at_the_home_body():
 )
 def test_a_star_is_checked(kwargs, message):
     with pytest.raises(ValueError, match=message):
-        StarLook(surface=None, corona=None, prominences=None, **kwargs)
+        StarLook(
+            surface=None, corona=None, prominences=None, chromosphere=None, **kwargs
+        )
 
 
 def test_a_star_states_its_surface_and_corona():
@@ -51,6 +54,8 @@ def test_a_star_states_its_surface_and_corona():
         StarLook(surface=None)  # type: ignore[call-arg]
     with pytest.raises(TypeError, match="prominences"):
         StarLook(surface=None, corona=None)  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="chromosphere"):
+        StarLook(surface=None, corona=None, prominences=None)  # type: ignore[call-arg]
 
 
 def test_a_star_is_a_body_without_terrain():
@@ -58,48 +63,50 @@ def test_a_star_is_a_body_without_terrain():
         "sun",
         None,
         (D_REF, 0.0, 0.0),
-        mass=2e30,
-        radius=R,
-        star=StarLook(surface=None, corona=None, prominences=None),
+        mass_kg=2e30,
+        radius_m=R,
+        star=StarLook(surface=None, corona=None, prominences=None, chromosphere=None),
     )
-    assert sun.radius == R and sun.star is not None
+    assert sun.radius_m == R and sun.star is not None
 
 
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"radius": None}, "radius"),
-        ({"radius": 0.0}, "radius"),
-        ({"radius": R, "atmosphere": object()}, "atmosphere needs terrain"),
-        ({"radius": R, "clouds": object()}, "clouds needs terrain"),
-        ({"radius": R, "ocean": object()}, "ocean needs terrain"),
+        ({"radius_m": None}, "radius"),
+        ({"radius_m": 0.0}, "radius"),
+        ({"radius_m": R, "atmosphere": object()}, "atmosphere needs terrain"),
+        ({"radius_m": R, "clouds": object()}, "clouds needs terrain"),
+        ({"radius_m": R, "ocean": object()}, "ocean needs terrain"),
     ],
 )
 def test_a_body_without_terrain_is_checked(kwargs, message):
     with pytest.raises(ValueError, match=message):
-        BodyLook("rock", None, mass=1.0, **kwargs)
+        BodyLook("rock", None, mass_kg=1.0, **kwargs)
 
 
 def test_a_body_with_terrain_takes_its_planet_s_radius():
     from world_builder.world_file import load_planet
 
     spec = load_planet("moon")
-    assert BodyLook("p", spec, mass=1.0).radius == spec.radius
+    assert BodyLook("p", spec, mass_kg=1.0).radius_m == spec.radius_m
     with pytest.raises(ValueError, match="radius"):
-        BodyLook("p", spec, mass=1.0, radius=spec.radius * 2)
+        BodyLook("p", spec, mass_kg=1.0, radius_m=spec.radius_m * 2)
     with pytest.raises(ValueError, match="a star has no terrain"):
         BodyLook(
             "p",
             spec,
-            mass=1.0,
-            star=StarLook(surface=None, corona=None, prominences=None),
+            mass_kg=1.0,
+            star=StarLook(
+                surface=None, corona=None, prominences=None, chromosphere=None
+            ),
         )
 
 
 def test_a_geometry_is_checked():
     with pytest.raises(ValueError, match="radius"):
         geometry(radius=0.0, anchor=(0.0, 0.0, 0.0))
-    with pytest.raises(ValueError, match="reference_distance"):
+    with pytest.raises(ValueError, match="reference_distance_m"):
         geometry()
 
 
@@ -140,7 +147,7 @@ def test_inside_the_sun_the_disc_fills_half_the_sky():
 
 
 def test_the_light_falls_as_the_inverse_square_of_distance():
-    sun = geometry(anchor=(0.0, 0.0, 0.0), color=(2.0, 1.0, 0.5))
+    sun = geometry(anchor=(0.0, 0.0, 0.0), colour=(2.0, 1.0, 0.5))
     assert sun.reference_distance_m == pytest.approx(D_REF)
     assert sun.gain_at((0.0, 0.0, 0.0)) == pytest.approx(1.0)
     half = (D_REF / 2, 0.0, 0.0)
@@ -150,18 +157,18 @@ def test_the_light_falls_as_the_inverse_square_of_distance():
 
 
 def test_the_reference_distance_is_given_or_the_anchor_s():
-    given = geometry(reference_distance=3 * R)
+    given = geometry(reference_distance_m=3 * R)
     assert given.reference_distance_m == 3 * R
     assert given.gain_at((D_REF - 3 * R, 0.0, 0.0)) == pytest.approx(1.0)
     anchored = geometry(anchor=(D_REF - 5 * R, 0.0, 0.0))
     assert anchored.reference_distance_m == pytest.approx(5 * R)
-    with pytest.raises(ValueError, match="reference_distance"):
+    with pytest.raises(ValueError, match="reference_distance_m"):
         geometry()
 
 
 def test_the_artist_curve_is_log_log_and_clamped():
     points = ((2.0, 0.5), (8.0, 2.0))  # (distance in sun radii, factor)
-    sun = geometry(gain_points=points, reference_distance=4 * R)
+    sun = geometry(gain_points=points, reference_distance_m=4 * R)
 
     def artist(d_radii: float) -> float:
         at = (D_REF - d_radii * R, 0.0, 0.0)
@@ -176,7 +183,7 @@ def test_the_artist_curve_is_log_log_and_clamped():
 
 def test_the_gain_table_holds_the_artist_curve():
     points = ((2.0, 0.5), (8.0, 2.0), (50.0, 1.5))
-    sun = geometry(gain_points=points, reference_distance=4 * R)
+    sun = geometry(gain_points=points, reference_distance_m=4 * R)
     lut = sun.gain_lut(64)
     assert lut.values.shape == (64,) and lut.values.dtype == np.float32
     assert (lut.log_lo, lut.log_hi) == pytest.approx((math.log(2.0), math.log(50.0)))
@@ -190,7 +197,7 @@ def test_the_gain_table_holds_the_artist_curve():
 
 
 def test_no_artist_curve_is_a_table_of_ones():
-    lut = geometry(reference_distance=R * 4).gain_lut()
+    lut = geometry(reference_distance_m=R * 4).gain_lut()
     np.testing.assert_array_equal(lut.values, 1.0)
     assert lut.log_hi > lut.log_lo
 
@@ -207,7 +214,7 @@ def test_the_shadows_give_the_shaders_the_sun_from_the_camera():
     # without a world: a direction
     assert tuple(shadows._sun_input[0]) == (0.0, 0.0, 1.0, 0.0)
     sun = geometry(anchor=(0.0, 0.0, 0.0))
-    shadows.set_sun_geometry(sun)
+    shadows.set_star_geometry(sun)
     camera = np.array([D_REF - 10 * R, 0.0, 0.0])
     shadows.update(camera)
     np.testing.assert_allclose(tuple(shadows._sun_input[0]), (10 * R, 0, 0, 1), 1e-6)
@@ -216,7 +223,7 @@ def test_the_shadows_give_the_shaders_the_sun_from_the_camera():
     np.testing.assert_allclose(
         shadows.sun_angular_radius_at(points), sun.angular_radius_at(points)
     )
-    shadows.set_sun_geometry(None)  # back to a direction
+    shadows.set_star_geometry(None)  # back to a direction
     assert shadows._sun_input[0][3] == 0.0
 
 
@@ -228,7 +235,7 @@ def test_a_near_sun_widens_an_eclipse_s_penumbra():
     def coverage(sun_position):
         shadows = Shadows()
         shadows.add(1e6, (0.0, 0.0, 1e8))  # a moon 100,000 km up
-        shadows.set_sun_geometry(geometry(sun_position, anchor=(0.0, 0.0, 0.0)))
+        shadows.set_star_geometry(geometry(sun_position, anchor=(0.0, 0.0, 0.0)))
         sun = np.asarray(sun_position) / np.linalg.norm(sun_position)
         return 1.0 - float(shadows.eclipse(np.zeros((1, 3)), sun)[0])
 
@@ -263,6 +270,6 @@ def test_a_near_sun_s_shadow_cone_is_the_true_one():
     caster = shadows.add(7e7, (0.0, 0.0, 0.0))
     edge = shadows.add(1e6, (4.5e8, 0.0, -1e9), reach=1e6)
     outside = shadows.add(1e6, (6e8, 0.0, -1e9), reach=1e6)
-    shadows.set_sun_geometry(geometry((0.0, 0.0, 3 * R), reference_distance=3 * R))
+    shadows.set_star_geometry(geometry((0.0, 0.0, 3 * R), reference_distance_m=3 * R))
     assert shadows.casters(edge) == [caster]
     assert shadows.casters(outside) == []

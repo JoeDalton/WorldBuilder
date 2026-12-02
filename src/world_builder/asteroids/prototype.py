@@ -56,7 +56,7 @@ class PrototypeJob:
     :ivar seed: the field's seed
     :ivar lods: quads per face side of each level of detail, coarse to fine
     :ivar normal_size: texels per face side of the normal map
-    :ivar patch_scale: the ice patches' size (``MaterialSpec.patch_scale``)
+    :ivar patch_scale: the ice patches' size (``MaterialSpec.patch_scale_radii``)
     """
 
     shape: ShapeSpec

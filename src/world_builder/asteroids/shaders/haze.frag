@@ -19,7 +19,7 @@ uniform mat4 p3d_ViewProjectionMatrix;
 uniform vec3 uCamRender;
 uniform mat3 uFieldRot;
 uniform vec3 uSunDir;          // toward the sun, render frame
-uniform vec3 uSunColor;
+uniform vec3 uSunColour;
 uniform vec3 uAmbient;
 uniform float uExposure;
 uniform int uTonemap;
@@ -34,7 +34,7 @@ uniform float uCloudTop;
 in vec3 vRay;
 in vec3 vNormal;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 const int SAMPLES = 32;
 // The bodies' shadows are taken at this many points along a ray, each for
@@ -125,5 +125,5 @@ void main() {
     // air's span ends before a, whatever the haze's depth along the ray).
     vec3 airT, airS;
     hazeAir(dirRender, a, normalize(uSunDir), airT, airS);
-    fragColor = vec4(hazeDisplay(hazeRadianceLit(dirRender, lit) * airT + airS), alpha);
+    fragColour = vec4(hazeDisplay(hazeRadianceLit(dirRender, lit) * airT + airS), alpha);
 }

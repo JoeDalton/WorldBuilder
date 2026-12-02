@@ -35,7 +35,7 @@ SHADERS = Path(__file__).parent.parent / "src/world_builder/clouds/shaders"
 def _reach(feature) -> float:
     """How far a feature's cloud spreads from its centre: a cumulonimbus's
     anvil shelf to 3 radii (its plume longer downwind: 4 to be safe)."""
-    return feature.radius * (4.0 if feature.genus == "cumulonimbus" else 1.0)
+    return feature.radius_m * (4.0 if feature.genus == "cumulonimbus" else 1.0)
 
 
 def test_the_showcase_has_every_genus_of_the_march_once():
@@ -75,15 +75,15 @@ def test_the_showcase_is_two_rows_in_view_from_the_start():
     assert not any(f.genus in CONVECTIVE_SPECIES for f in south)
     assert {"nimbostratus", "altostratus", "altocumulus"} <= {f.genus for f in south}
     for f in north + south:
-        distance = math.hypot(f.east, f.north)
+        distance = math.hypot(f.east_m, f.north_m)
         assert 30e3 <= distance <= 50e3, f
-        bearing = math.degrees(math.atan2(f.east, f.north))
+        bearing = math.degrees(math.atan2(f.east_m, f.north_m))
         off = abs(bearing) if f in north else 180.0 - abs(bearing)
         assert off <= 75.0, f
     features = north + south
     for i, a in enumerate(features):
         for b in features[i + 1 :]:
-            gap = math.hypot(a.east - b.east, a.north - b.north)
+            gap = math.hypot(a.east_m - b.east_m, a.north_m - b.north_m)
             assert gap > _reach(a) + _reach(b), (a.genus, b.genus, gap)
     # The high genera's slots (overhead: test_clouds_high's) and the rows'
     low = {f.genus for f in showcase_features()} - set(HIGH_CHANNELS)
@@ -95,15 +95,17 @@ def test_the_southern_slots_fit_sheets_15_km_wide():
     km), and sheets 15 km wide in every slot would not touch."""
     south = _slots(SHOWCASE_SOUTH)
     for f in south:
-        assert 5e3 <= f.radius <= 7.5e3, f
+        assert 5e3 <= f.radius_m <= 7.5e3, f
     for i, a in enumerate(south):
         for b in south[i + 1 :]:
-            assert math.hypot(a.east - b.east, a.north - b.north) > 15e3
+            assert math.hypot(a.east_m - b.east_m, a.north_m - b.north_m) > 15e3
 
 
 def _spec(**kwargs):
     return GeneraSpec(
-        WeatherSpec(PlanetSpec(name="clouds", radius=R)), focus=(10.0, 20.0), **kwargs
+        WeatherSpec(PlanetSpec(name="clouds", radius_m=R)),
+        focus_deg=(10.0, 20.0),
+        **kwargs,
     )
 
 

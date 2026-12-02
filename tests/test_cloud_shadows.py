@@ -360,12 +360,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
@@ -767,12 +767,12 @@ void main() {{
 """
     fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
     params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
@@ -901,7 +901,7 @@ def _genera_clouds(window, camera):
     from world_builder.terrain.workers import ChunkExecutor
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
-    spec = PlanetSpec(name="clouds", radius=R)
+    spec = PlanetSpec(name="clouds", radius_m=R)
     genera = GeneraSpec(weather=WeatherSpec(spec, seed=11))
     clouds = PlanetClouds(
         window.render,
@@ -1074,12 +1074,12 @@ void main() {{
 """
         fragment = """#version 330
 flat in float vVisible;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float v = floor(clamp(vVisible, 0.0, 1.0) * 16711680.0 + 0.5);
     float r = floor(v / 65536.0);
     float g = floor((v - r * 65536.0) / 256.0);
-    fragColor = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
+    fragColour = vec4(r, g, v - r * 65536.0 - g * 256.0, 255.0) / 255.0;
 }
 """
         root = NodePath("ground_shadow_check")

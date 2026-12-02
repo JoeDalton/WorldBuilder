@@ -133,8 +133,8 @@ def _base_colour_only(node: NodePath) -> None:
                 stage = attrib.get_on_stage(s)
                 tex = attrib.get_on_texture(stage)
                 if (
-                    "basecolor" in tex.get_name().lower()
-                    or stage.get_name() == "Base Color"
+                    "basecolour" in tex.get_name().lower()
+                    or stage.get_name() == "Base Colour"
                 ):
                     colour = (stage, tex)
             if colour is None:

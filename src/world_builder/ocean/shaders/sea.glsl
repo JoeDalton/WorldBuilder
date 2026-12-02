@@ -22,7 +22,7 @@ uniform vec2      uSeaChart;       // the origin's chart coordinates, metres
 uniform vec3      uSeaCamForward;  // the view's axis, render frame
 uniform float     uSeaPixelAngle;  // a pixel's angle at the screen's centre, radians
 uniform float     uSeaNear;        // 1: this shading; 0: the far (terrain) water
-uniform vec3      iWaterColor;
+uniform vec3      iWaterColour;
 uniform vec3      iWaterLight;     // daylight 1; dims it by night (Sea.set_light):
                                    // the sky's share, with iWaterSun the sun's,
                                    // which the world's shadows dim per pixel
@@ -76,7 +76,7 @@ uniform int       uDepthColourOn;
 // noise (uFoamNoiseOn).
 uniform int       uFoamOn;
 uniform int       uFoamNoiseOn;
-uniform vec3      uFoamColor;     // linear, in daylight (iWaterLight dims it)
+uniform vec3      uFoamColour;     // linear, in daylight (iWaterLight dims it)
 uniform float     uFoamDepth;
 uniform float     uFoamSpacing;
 uniform float     uFoamSpeed;
@@ -473,12 +473,12 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
                                  clamp(perturbedUV, vec2(0.0), uReflUVScale), reflLod).rgb;
     // The reflection holds display colours: decode them to linear light.
     vec3 reflected = displayInverse(reflSample) / uExposure;
-    vec3 waterColor = iWaterColor;
+    vec3 waterColour = iWaterColour;
     if (uDepthColourOn == 1) {
-        waterColor = mix(uShallowWater, iWaterColor,
+        waterColour = mix(uShallowWater, iWaterColour,
                          deepWaterShare(depth, abs(V.z), uShallowDepth));
     }
-    vec3 scattered = waterColor * waterLight * (1.0 - fresnel);
+    vec3 scattered = waterColour * waterLight * (1.0 - fresnel);
     vec3 C = fresnel * reflected + scattered;
 
     // --- Shoreline foam -----------------------------------------------------
@@ -506,7 +506,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
         }
         foam *= uFoamStrength * foamSure;
     }
-    C = mix(C, uFoamColor * waterLight, foam);
+    C = mix(C, uFoamColour * waterLight, foam);
 
     raw = uSeaDebug != 0;
     if (uSeaDebug == 1) {        // surface normal (xy encoded)

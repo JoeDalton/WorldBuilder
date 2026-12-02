@@ -47,7 +47,7 @@ from world_builder.post.settings import RenderSettings
 from world_builder.quality import Knob, QualityLevel, QualitySettings
 from world_builder.shadows import ShadowSettings
 from world_builder.sky.sky import SkySettings
-from world_builder.sky.sun import SunSettings
+from world_builder.sky.sun import StarSettings
 from world_builder.terrain.terrain import TerrainSettings
 from world_builder.terrain.vegetation import VegetationSettings
 
@@ -64,7 +64,7 @@ SECTIONS: dict[str, type[QualitySettings]] = {
     "vegetation": VegetationSettings,
     "atmosphere": AtmosphereSettings,
     "sky": SkySettings,
-    "sun": SunSettings,
+    "star": StarSettings,
     "clouds": CloudSettings,
     "ocean": OceanSettings,
     "asteroids": AsteroidSettings,
@@ -88,7 +88,7 @@ class WorldSettings:
     vegetation: VegetationSettings = field(default_factory=VegetationSettings)
     atmosphere: AtmosphereSettings = field(default_factory=AtmosphereSettings)
     sky: SkySettings = field(default_factory=SkySettings)
-    sun: SunSettings = field(default_factory=SunSettings)
+    star: StarSettings = field(default_factory=StarSettings)
     clouds: CloudSettings = field(default_factory=CloudSettings)
     ocean: OceanSettings = field(default_factory=OceanSettings)
     asteroids: AsteroidSettings = field(default_factory=AsteroidSettings)

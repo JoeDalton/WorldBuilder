@@ -29,19 +29,19 @@ world = World(
             "planet",
             spec,
             atmosphere=AtmosphereParams(),
-            clouds=CloudLook(altitude=2200.0),
-            ocean=OceanLook(swell_amplitude=20.0),
-            mass=5.97e24,
+            clouds=CloudLook(altitude_m=2200.0),
+            ocean=OceanLook(swell_amplitude_m=20.0),
+            mass_kg=5.97e24,
         ),
-        BodyLook("moon", moon_spec, position=moon_centre, ambient=(0.025,) * 3, mass=7.35e22),
+        BodyLook("moon", moon_spec, position_m=moon_centre, ambient=(0.025,) * 3, mass_kg=7.35e22),
         BodyLook(
             "sun",
             None,  # no terrain
-            position=sun_centre,
+            position_m=sun_centre,
             ambient=(0.0, 0.0, 0.0),
-            mass=1.99e30,
-            radius=6.957e8,
-            star=StarLook(),  # the world's light
+            mass_kg=1.99e30,
+            radius_m=6.957e8,
+            star=StarLook(surface=None, corona=None, prominences=None, chromosphere=None),  # its light alone
         ),
     ],
     home="planet",
@@ -62,7 +62,7 @@ world.destroy()
 
 **Open space.** A world may have no body with terrain: `World(app, [star],
 sky=..., space_ambient=...)` is the sky, the sun and the Panda3D lights alone,
-for a space level (the star needs `reference_distance` there: no home body
+for a space level (the star needs `reference_distance_m` there: no home body
 to hold its colour at). Its light everywhere is the bare sun and `space_ambient` (the
 sky light away from any body), `loading` is always False, and `far_distance`
 is at least `SPACE_FAR_M` (1,000 km), farther where a field's rocks are drawn
@@ -79,18 +79,20 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   body has it: a body without terrain (`spec=None`) is a solid sphere with a
   mass and an altitude, and nothing drawn.
   - `name`: what `World.body(name)` finds it by.
-  - `spec`: a planet (a preset, or built from a world file's `planet` block),
+  - `spec`: a planet (a preset, or built from a world file's `terrain` block),
     or None: no terrain (no air, clouds nor sea either).
-  - `position`: its centre, in the world frame.
-  - `radius`: needed without a spec; the spec's otherwise.
+  - `position_m`: its centre, in the world frame.
+  - `radius_m`: needed without a spec; the spec's otherwise (a world file
+    gives it once, on the body, and its terrain takes it).
   - `star`: a `StarLook`, or None: this body is the world's sun (one at
-    most; a star has no terrain).
+    most; a star has no terrain). A world file writes `is_star: true` and
+    the `StarLook`'s keys flat on the body.
   - `atmosphere`: `AtmosphereParams`, or None for an airless body.
   - `clouds`: a `CloudLook`, or None. Clouds need air.
   - `ocean`: an `OceanLook`, or None. An ocean needs `spec.has_ocean`.
     Without one, the terrain still draws its sea, as flat water only.
   - `ambient` and `exposure`: the terrain's sky light and tonemap.
-- **`CloudLook`**: `PlanetClouds`' arguments: altitude, cloud type,
+- **`CloudLook`**: `PlanetClouds`' arguments: `altitude_m`, cloud type,
   `cirrus` (True: the weather's high cirrus above the low clouds, drawn by
   the march's high layer; default False), weather, seeds, shading,
   `genera`. Its `exposure` (0.9) feeds the sky's tonemap, as the sky's and
@@ -98,32 +100,34 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   behind them. The cirrus's slab (11-12.5 km) must clear the low clouds'
   and stay inside the air, or the world refuses it.
 - **`OceanLook`**: `Sea`'s arguments: water colour, wind, swell, foam,
-  `near_band` (the altitudes over which the near look fades into the far
-  one) and `anchor_range` (how far the waves stay anchored before
-  re-anchoring). Its `tuned_elevation` is the world's own: the sun
+  `near_band_m` (the altitudes over which the near look fades into the far
+  one) and `anchor_range_m` (how far the waves stay anchored before
+  re-anchoring). Its `tuned_elevation_deg` is the world's own: the sun
   elevation the water colour was tuned in.
 - **`FieldLook`**: an asteroid field or a planet's ring
   (`AsteroidField`'s arguments, see [Asteroid fields](asteroids.md)):
-  `name` (what `World.field(name)` finds it by), `spec`, `position`,
+  `name` (what `World.field(name)` finds it by), `spec`, `position_m`,
   `orientation` (a ring lies in its field's xy plane), `keep_outs`,
-  `exposure`, `far`, `haze`. Its `ambient` defaults to the world's
+  `exposure`, `far_m`, `haze`. Its `ambient` defaults to the world's
   `space_ambient`. Given as `World(fields=[...])`; it takes the world's pool,
   `asteroids` settings, sun, clock (the rocks turn with the game's time) and
   the bodies' textures. Its rocks are massless.
 - **`StarLook`** (`BodyLook.star`): the star's light. Its colour above any
-  air at `reference_distance` (None: the home body's), its brightness by the
+  air at `reference_distance_m` (None: the home body's), its brightness by the
   inverse square of the distance (`gain_points` over it), its `surface`
-  (`SunSurfaceLook`: the disc, its surface, the corona). Its direction and
+  (`StarSurfaceLook`: the disc and its surface), `chromosphere`
+  (`ChromosphereLook`), `prominences` and `corona`. Its direction and
   disc come from its body's position and radius. See [The sun](sun.md).
   `World(home=name)` names the home body (default: the first with terrain);
   `World.star` and `World.home` are their `Body`. A world without a star
   has no sunlight.
-- **`ExposureLook`** (`World(exposure=)`): one factor over every part's
+- **`AutoExposureLook`** (`World(auto_exposure=)`; a world file's
+  `auto_exposure`: `compensation`, `adaptation_s`, `factor_range`): one factor over every part's
   exposure, following the sun's brightness at the camera
-  (`World.exposure`). Off until `World.auto_exposure` is set (or
-  `World(auto_exposure=True)`): see [The sun](sun.md), "Exposure".
+  (`World.auto_exposure_factor`). Off until `World.auto_exposure_on` is set (or
+  `World(auto_exposure_on=True)`): see [The sun](sun.md), "Exposure".
 - **`SkyLook`**: `Sky`'s arguments: stars, nebula, the sun's radiance, exposure (the
-  disc is the sun impostor's, `World.sun_disc`).
+  disc is the sun impostor's, `World.star_disc`).
 
 Quality is not part of the look. It comes in as `settings=`, a
 `WorldSettings` (see [Quality settings](quality.md)), and
@@ -164,7 +168,7 @@ In order, it updates:
 5. each body's sea (`Sea.update`):
    - its swell, drifted to the game time and handed to the terrain, its
      query and its collision solid;
-   - its near look's share by altitude (`near_band`), which also turns the
+   - its near look's share by altitude (`near_band_m`), which also turns the
      reflection pass on or off;
    - its frame, the tangent plane at the camera's nadir, with the waves
      anchored to the ground through a chart;
@@ -307,12 +311,12 @@ void main() {
 #pragma include "cloud_cover.glsl"
 in vec2 vUv;
 in float vDistance;
-out vec4 fragColor;
+out vec4 fragColour;
 void main() {
     float puff = 1.0 - smoothstep(0.2, 0.5, length(vUv - 0.5));   // a soft disc
     float alpha = 0.8 * puff;
     alpha *= 1.0 - cloudCoverBefore(gl_FragCoord.xy, vDistance);
-    fragColor = vec4(vec3(0.35), alpha);
+    fragColour = vec4(vec3(0.35), alpha);
 }
 ```
 
@@ -338,7 +342,7 @@ shader) is tracked once, as one node.
   (`AsteroidField.reach`: a shorter far plane cut the biggest while they were
   still a few pixels wide): the camera's `update` argument.
 - **`gravity_field(g_constant=1.0)`**: the bodies' gravity as point masses
-  (`BodyLook.mass`, keyword only); `acceleration(points)` is the raw vector
+  (`BodyLook.mass_kg`, keyword only); `acceleration(points)` is the raw vector
   for N points at once (numpy, or native: 4-9x faster), `-g` is "up". The
   field is capped inside a body, at its surface value.
 - **`loading`**: True while any terrain waits for ground, any clouds for

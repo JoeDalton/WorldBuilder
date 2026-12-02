@@ -44,7 +44,7 @@ def _skip_without_native(error):
 def _native_or_skip(planet, ocean):
     grid = planet.grid
     try:
-        return NativeTerrain(planet.spec.radius, grid.max_level, grid.n0, ocean)
+        return NativeTerrain(planet.spec.radius_m, grid.max_level, grid.n0, ocean)
     except NativeCollisionError as error:
         _skip_without_native(error)
 
@@ -54,8 +54,8 @@ def planet():
     spec = replace(
         load_planet("earthlike"),
         seed=19,
-        reference_lat=REFERENCE[0],
-        reference_lon=REFERENCE[1],
+        reference_lat_deg=REFERENCE[0],
+        reference_lon_deg=REFERENCE[1],
     )
     return Planet(spec)
 
@@ -64,7 +64,7 @@ def planet():
 def chart(planet):
     spec = planet.spec
     return AzimuthalEquidistantChart(
-        spec.reference_lat, spec.reference_lon, spec.radius
+        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
     )
 
 
@@ -126,7 +126,7 @@ def _angle(a, b) -> float:
 
 def test_radial_segments_hit_the_drawn_triangles(planet, land):
     chunk, query, native = land
-    radius = planet.spec.radius
+    radius = planet.spec.radius_m
     for direction in _inside(planet, chunk, np.random.default_rng(1), 20):
         hit = native.segment(
             direction * (radius + 9000.0), direction * (radius - 7000.0)
@@ -143,7 +143,7 @@ def test_radial_segments_hit_the_drawn_triangles(planet, land):
 def test_slanted_segments_match_segment_intersect(planet, land):
     chunk, query, native = land
     rng = np.random.default_rng(2)
-    radius = planet.spec.radius
+    radius = planet.spec.radius_m
     ground = query.height_at(_inside(planet, chunk, rng, 30) * radius, generate=False)
     dirs = _inside(planet, chunk, rng, 30)
     for direction, height in zip(dirs, ground):
@@ -162,7 +162,7 @@ def test_slanted_segments_match_segment_intersect(planet, land):
 def test_segment_above_the_ground_misses(planet, land):
     chunk, _, native = land
     direction = _inside(planet, chunk, np.random.default_rng(3), 1)[0]
-    top = direction * (planet.spec.radius + chunk.h_max + 50.0)
+    top = direction * (planet.spec.radius_m + chunk.h_max + 50.0)
     assert native.segment(top, top + 30.0 * direction) is None
 
 
@@ -171,7 +171,7 @@ def test_sphere_contacts_lie_on_the_nearest_triangle(planet, land):
     slides to the nearest one on steep ground: its contact is on the surface,
     with that triangle's normal, and no farther than sphere_contact's."""
     chunk, query, native = land
-    radius = planet.spec.radius
+    radius = planet.spec.radius_m
     dirs = _inside(planet, chunk, np.random.default_rng(4), 20)
     heights = query.height_at(dirs * radius, generate=False)
     for direction, height in zip(dirs, heights):
@@ -190,7 +190,7 @@ def test_sphere_contacts_lie_on_the_nearest_triangle(planet, land):
 
 def test_material_matches_the_query(planet, land):
     chunk, query, native = land
-    radius = planet.spec.radius
+    radius = planet.spec.radius_m
     dirs = _inside(planet, chunk, np.random.default_rng(5), 20)
     points = query.surface_point(dirs * radius, generate=False)
     for point in points:
@@ -201,7 +201,7 @@ def test_material_matches_the_query(planet, land):
 
 def test_nothing_registered_there(planet, land):
     _, _, native = land
-    far = -planet.spec.radius * np.array([0.0, 0.0, 1.0])
+    far = -planet.spec.radius_m * np.array([0.0, 0.0, 1.0])
     assert native.segment(far * 1.01, far * 0.99) is None
     assert native.sphere(far, 10.0) is None
     assert native.material(far) == -2
@@ -209,7 +209,7 @@ def test_nothing_registered_there(planet, land):
 
 def test_the_sea_surface_is_solid(planet, sea):
     chunk, query, native = sea
-    radius = planet.spec.radius
+    radius = planet.spec.radius_m
     # The drawn water: flat triangles of sea-level corners, a little under
     # the sphere between them and tilted by up to a vertex spacing.
     spacing = planet.grid.spacing(chunk.key[0])
@@ -235,8 +235,10 @@ def test_the_swell_is_solid_where_it_is_drawn(planet, sea):
     from world_builder.ocean.swell import Swell
 
     chunk, query, native = sea
-    radius = planet.spec.radius
-    frame = TangentFrame.at(planet.spec.reference_lat, planet.spec.reference_lon)
+    radius = planet.spec.radius_m
+    frame = TangentFrame.at(
+        planet.spec.reference_lat_deg, planet.spec.reference_lon_deg
+    )
     grid = chunk.vertices()["vertex"][: VERTS * VERTS].astype(np.float64)
     picked = grid[[20 * VERTS + 20, 31 * VERTS + 40, 50 * VERTS + 10]] + chunk.centre
     ups = picked / np.linalg.norm(picked, axis=1, keepdims=True)

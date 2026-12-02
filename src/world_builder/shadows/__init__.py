@@ -65,7 +65,7 @@ from panda3d.core import (
 
 from world_builder.atmosphere import MAX_ATMOSPHERES
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
-from world_builder.sun import SunGeometry
+from world_builder.sun import StarGeometry
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Bodies one shader can take (must match MAX_SHADOW_BODIES in the GLSL).
@@ -302,8 +302,8 @@ class Shadows:
         self._sun_angular_radius = float(sun_angular_radius)
         self._sun_radius = PTA_float.empty_array(1)
         self._sun_radius[0] = self._sun_angular_radius
-        # sun.glsl's inputs: a direction until set_sun_geometry (a part alone)
-        self._geometry: SunGeometry | None = None
+        # sun.glsl's inputs: a direction until set_star_geometry (a part alone)
+        self._geometry: StarGeometry | None = None
         self._sun_input = PTA_LVecBase4f.empty_array(1)
         self._sun_input[0] = LVecBase4f(0.0, 0.0, 1.0, 0.0)
         self._sun_metres = PTA_float.empty_array(1)
@@ -341,8 +341,8 @@ class Shadows:
         return self._sun_angular_radius
 
     @property
-    def geometry(self) -> SunGeometry | None:
-        """The sun as a sphere (:meth:`set_sun_geometry`), None: a direction."""
+    def geometry(self) -> StarGeometry | None:
+        """The sun as a sphere (:meth:`set_star_geometry`), None: a direction."""
         return self._geometry
 
     def sun_angular_radius_at(self, points_world: ArrayLike) -> np.ndarray:
@@ -353,9 +353,9 @@ class Shadows:
             return np.full(points.shape[:-1], self._sun_angular_radius)
         return self._geometry.angular_radius_at(points)
 
-    def set_sun_geometry(self, geometry: SunGeometry | None) -> None:
+    def set_star_geometry(self, geometry: StarGeometry | None) -> None:
         """The sun as a sphere (the world's star:
-        :class:`~world_builder.sun.SunGeometry`), or None: a direction
+        :class:`~world_builder.sun.StarGeometry`), or None: a direction
         (:meth:`set_sun`) and the angular radius given, as a part takes it
         without a world. Every shader's ``sunAt`` follows at the next
         :meth:`update`."""
@@ -758,7 +758,9 @@ def _fill_ring_texture(tex: Texture, rows: np.ndarray) -> None:
 
 
 def _gain_texture(
-    geometry: SunGeometry | None, gain_range: PTA_LVecBase4f, tex: Texture | None = None
+    geometry: StarGeometry | None,
+    gain_range: PTA_LVecBase4f,
+    tex: Texture | None = None,
 ) -> Texture:
     """sun.glsl's ``uSunGain`` (into *tex*, or a new one) and its
     ``uSunGainRange`` (into *gain_range*): the artist's curve of a sun with a

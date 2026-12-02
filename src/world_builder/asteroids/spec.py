@@ -35,26 +35,26 @@ def _smoothstep01(t: np.ndarray) -> np.ndarray:
 class Box:
     """A box centred on the field's origin.
 
-    :ivar half_size: half its extent along x, y and z
-    :ivar edge: depth over which the density fades to nothing inside the
+    :ivar half_size_m: half its extent along x, y and z
+    :ivar edge_m: depth over which the density fades to nothing inside the
         faces (0 = a sharp edge)
     """
 
-    half_size: tuple[float, float, float]
-    edge: float = 0.0
+    half_size_m: tuple[float, float, float]
+    edge_m: float = 0.0
 
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
         """:returns: the (min, max) corners of where rock centres can be"""
-        half = np.asarray(self.half_size, dtype=np.float64)
+        half = np.asarray(self.half_size_m, dtype=np.float64)
         return -half, half
 
     def profile(self, p: np.ndarray) -> np.ndarray:
         """:returns: the density profile at field-frame points (n, 3), 0-1
         (scatter.c's arithmetic)"""
-        hx, hy, hz = self.half_size
+        hx, hy, hz = self.half_size_m
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
-        if self.edge > 0.0:
-            e = self.edge
+        if self.edge_m > 0.0:
+            e = self.edge_m
             sx = _smoothstep01((hx - np.abs(x)) / e)
             sy = _smoothstep01((hy - np.abs(y)) / e)
             sz = _smoothstep01((hz - np.abs(z)) / e)
@@ -64,34 +64,34 @@ class Box:
 
     def volume(self) -> float:
         """:returns: the integral of the profile, cubic metres"""
-        return float(np.prod([2.0 * h - self.edge for h in self.half_size]))
+        return float(np.prod([2.0 * h - self.edge_m for h in self.half_size_m]))
 
 
 @dataclass(frozen=True)
 class Sphere:
     """A ball centred on the field's origin.
 
-    :ivar radius: its radius
-    :ivar edge: depth over which the density fades inside the surface
+    :ivar radius_m: its radius
+    :ivar edge_m: depth over which the density fades inside the surface
     """
 
-    radius: float
-    edge: float = 0.0
+    radius_m: float
+    edge_m: float = 0.0
 
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        return np.full(3, -self.radius), np.full(3, self.radius)
+        return np.full(3, -self.radius_m), np.full(3, self.radius_m)
 
     def profile(self, p: np.ndarray) -> np.ndarray:
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         d = np.sqrt(x * x + y * y + z * z)
-        if self.edge > 0.0:
-            return _smoothstep01((self.radius - d) / self.edge)
-        return (d <= self.radius).astype(np.float64)
+        if self.edge_m > 0.0:
+            return _smoothstep01((self.radius_m - d) / self.edge_m)
+        return (d <= self.radius_m).astype(np.float64)
 
     def volume(self) -> float:
-        r = np.linspace(0.0, self.radius, 4097)
-        t = np.clip((self.radius - r) / max(self.edge, 1e-300), 0.0, 1.0)
-        profile = t * t * (3.0 - 2.0 * t) if self.edge > 0.0 else np.ones_like(r)
+        r = np.linspace(0.0, self.radius_m, 4097)
+        t = np.clip((self.radius_m - r) / max(self.edge_m, 1e-300), 0.0, 1.0)
+        profile = t * t * (3.0 - 2.0 * t) if self.edge_m > 0.0 else np.ones_like(r)
         return float(np.trapezoid(4.0 * math.pi * r * r * profile, r))
 
 
@@ -99,34 +99,42 @@ class Sphere:
 class Annulus:
     """A ring around the field's z axis: planet rings.
 
-    :ivar inner: its inner radius, from the axis
-    :ivar outer: its outer radius
-    :ivar thickness: its full thickness, along z, centred on z = 0
-    :ivar edge: depth over which the density fades inside its faces (z)
-    :ivar radial_edge: depth over which it fades inside its rims
+    :ivar radius_m: its inner and outer radii, from the axis, [inner, outer]
+    :ivar thickness_m: its full thickness, along z, centred on z = 0
+    :ivar edge_m: depth over which the density fades inside its faces (z)
+    :ivar radial_edge_m: depth over which it fades inside its rims
     :ivar radial_profile: the density across the ring (ringlets and gaps): values
         in [0, 1] evenly spaced from the inner rim to the outer, linearly
         interpolated; empty = even
     """
 
-    inner: float
-    outer: float
-    thickness: float
-    edge: float = 0.0
-    radial_edge: float = 0.0
+    radius_m: tuple[float, float]
+    thickness_m: float
+    edge_m: float = 0.0
+    radial_edge_m: float = 0.0
     radial_profile: tuple[float, ...] = ()
 
     def __post_init__(self):
-        if not 0.0 <= self.inner < self.outer:
-            raise ValueError("an annulus needs 0 <= inner < outer")
+        if not 0.0 <= self.inner_m < self.outer_m:
+            raise ValueError("radius_m: an annulus needs 0 <= inner < outer")
         if len(self.radial_profile) == 1:
             raise ValueError("a radial profile needs at least two values")
 
+    @property
+    def inner_m(self) -> float:
+        """Its inner radius (``radius_m``'s first)."""
+        return float(self.radius_m[0])
+
+    @property
+    def outer_m(self) -> float:
+        """Its outer radius (``radius_m``'s second)."""
+        return float(self.radius_m[1])
+
     def bounds(self) -> tuple[np.ndarray, np.ndarray]:
-        h = 0.5 * self.thickness
+        h = 0.5 * self.thickness_m
         return (
-            np.array([-self.outer, -self.outer, -h]),
-            np.array([self.outer, self.outer, h]),
+            np.array([-self.outer_m, -self.outer_m, -h]),
+            np.array([self.outer_m, self.outer_m, h]),
         )
 
     def profile(self, p: np.ndarray) -> np.ndarray:
@@ -137,30 +145,30 @@ class Annulus:
         """:returns: the density across the ring at distances *rho* from the
         axis (rims and profile; scatter.c's arithmetic)"""
         rho = np.asarray(rho, dtype=np.float64)
-        if self.radial_edge > 0.0:
-            e = self.radial_edge
-            r = _smoothstep01((rho - self.inner) / e) * _smoothstep01(
-                (self.outer - rho) / e
+        if self.radial_edge_m > 0.0:
+            e = self.radial_edge_m
+            r = _smoothstep01((rho - self.inner_m) / e) * _smoothstep01(
+                (self.outer_m - rho) / e
             )
         else:
-            r = ((rho >= self.inner) & (rho <= self.outer)).astype(np.float64)
+            r = ((rho >= self.inner_m) & (rho <= self.outer_m)).astype(np.float64)
         if self.radial_profile:
-            u = np.clip((rho - self.inner) / (self.outer - self.inner), 0.0, 1.0)
+            u = np.clip((rho - self.inner_m) / (self.outer_m - self.inner_m), 0.0, 1.0)
             r = r * interpolate(np.asarray(self.radial_profile, dtype=np.float64), u)
         return r
 
     def vertical(self, z: ArrayLike) -> np.ndarray:
         """:returns: the density across the ring's thickness at heights *z*"""
         z = np.asarray(z, dtype=np.float64)
-        h = 0.5 * self.thickness
-        if self.edge > 0.0:
-            return _smoothstep01((h - np.abs(z)) / self.edge)
+        h = 0.5 * self.thickness_m
+        if self.edge_m > 0.0:
+            return _smoothstep01((h - np.abs(z)) / self.edge_m)
         return (np.abs(z) <= h).astype(np.float64)
 
     def volume(self) -> float:
-        rho = np.linspace(self.inner, self.outer, 8193)
+        rho = np.linspace(self.inner_m, self.outer_m, 8193)
         area = float(np.trapezoid(2.0 * math.pi * rho * self.radial(rho), rho))
-        return area * (self.thickness - self.edge)
+        return area * (self.thickness_m - self.edge_m)
 
 
 FieldShape = Box | Sphere | Annulus
@@ -174,7 +182,7 @@ class Clumping:
     """Rocks gather where a 3D noise is high: the field is patchy, with
     clusters and empty stretches.
 
-    :ivar scale: the noise's largest wavelength: the clusters' spacing
+    :ivar scale_m: the noise's largest wavelength: the clusters' spacing
     :ivar coverage: the share of space populated (0-1); the noise threshold
         is set from it
     :ivar softness: how gradually the density falls off a cluster's edge,
@@ -182,7 +190,7 @@ class Clumping:
     :ivar octaves: the noise's octaves (more: more ragged clusters)
     """
 
-    scale: float
+    scale_m: float
     coverage: float = 0.5
     softness: float = 0.1
     octaves: int = 4
@@ -194,14 +202,14 @@ class Density:
         densest (at full profile and full clumping), before rocks too close
         to a bigger one are removed
     :ivar clumping: patchiness; None = uniform
-    :ivar dust: optical depth per kilometre, at full profile, of the dust
+    :ivar dust_per_km: optical depth per kilometre, at full profile, of the dust
         and gravel under the smallest rock: never drawn nor solid, only part
         of the haze (:mod:`world_builder.asteroids.haze`). What makes a thin
         ring bright from afar without crowding it with rocks"""
 
     count_per_km3: float
     clumping: Clumping | None = None
-    dust: float = 0.0
+    dust_per_km: float = 0.0
 
 
 # ── spin ──────────────────────────────────────────────────────────────────
@@ -232,14 +240,14 @@ class Tumble:
     (body z) sweeping a cone around the fixed axis while they turn about it.
 
     :ivar fraction: the share of rocks that tumble
-    :ivar cone_angle: the cone's half-angle
+    :ivar cone_angle_rad: the cone's half-angle
     :ivar ratio: the body's own turn rate over the cone's, divided by
         cos(cone angle): I1 / I3 - 1 for moments of inertia I1 = I2 and I3
         (positive for an elongated body)
     """
 
     fraction: float
-    cone_angle: Distribution
+    cone_angle_rad: Distribution
     ratio: Distribution
 
 
@@ -247,14 +255,14 @@ class Tumble:
 class SpinSpec:
     """How the rocks turn: each about its own fixed axis, at a constant rate.
 
-    :ivar rate: the turn rate of the smallest rocks (radius = the sizes' lo)
+    :ivar rate_rad_per_s: the turn rate of the smallest rocks (radius = the sizes' lo)
     :ivar axis: the axes' directions
     :ivar size_exponent: rate ~ (radius / smallest)^-size_exponent: big rocks
         turn slower
     :ivar tumble: some rocks tumble instead; None = none
     """
 
-    rate: Distribution
+    rate_rad_per_s: Distribution
     axis: Isotropic | AroundAxis = Isotropic()
     size_exponent: float = 1.5
     tumble: Tumble | None = None
@@ -280,10 +288,10 @@ class ShapeSpec:
     :ivar elongation: each round or fragment prototype's shortest axis over
         its longest (body z); the third axis lies between them
     :ivar lumps: the lumpy noise's amplitude, a share of the radius
-    :ivar lump_scale: its largest wavelength
+    :ivar lump_scale_radii: its largest wavelength
     :ivar ridges: ridged noise's amplitude: crests and grooves
     :ivar craters: craters per prototype, on average
-    :ivar crater_size: their angular radius
+    :ivar crater_size_rad: their angular radius
     :ivar crater_depth: a crater's depth over its diameter (0.2 for a fresh
         bowl)
     :ivar round_prototypes: the share of the prototypes that are round
@@ -307,10 +315,10 @@ class ShapeSpec:
     prototypes: int = 32
     elongation: Distribution = Distribution.uniform(0.5, 0.9)
     lumps: float = 0.16
-    lump_scale: float = 1.2
+    lump_scale_radii: float = 1.2
     ridges: float = 0.02
     craters: float = 10.0
-    crater_size: Distribution = Distribution.power_law(2.5, 0.06, 0.5)
+    crater_size_rad: Distribution = Distribution.power_law(2.5, 0.06, 0.5)
     crater_depth: float = 0.2
     round_prototypes: float = 0.4
     crooked_shares: tuple[float, float, float] = (0.4, 0.35, 0.25)
@@ -371,30 +379,30 @@ class MaterialSpec:
         ice): that share of its surface is ice, in patches (a few of ice on
         a rocky body, a few of rock on an icy one;
         :class:`~world_builder.asteroids.shape.IcePatches`)
-    :ivar patch_scale: the patches' size: their noise's largest
+    :ivar patch_scale_radii: the patches' size: their noise's largest
         wavelength, in rock radii (smaller: more and smaller patches)"""
 
     ice_fraction: Distribution = Distribution.constant(0.0)
-    patch_scale: float = 1.5
+    patch_scale_radii: float = 1.5
 
 
 @dataclass(frozen=True)
 class KeepOut:
     """Room no rock may enter: a ball, or a capsule from *centre* to *end*.
 
-    :ivar centre: the ball's centre, or one end of the capsule's axis
-    :ivar radius: the clearance from that point (or axis)
-    :ivar end: the capsule's other end; None = a ball
+    :ivar centre_m: the ball's centre, or one end of the capsule's axis
+    :ivar radius_m: the clearance from that point (or axis)
+    :ivar end_m: the capsule's other end; None = a ball
     """
 
-    centre: tuple[float, float, float]
-    radius: float
-    end: tuple[float, float, float] | None = None
+    centre_m: tuple[float, float, float]
+    radius_m: float
+    end_m: tuple[float, float, float] | None = None
 
     def row(self) -> np.ndarray:
         """:returns: (7,) a, b, radius, as the scatter takes it"""
-        end = self.centre if self.end is None else self.end
-        return np.array([*self.centre, *end, self.radius], dtype=np.float64)
+        end = self.centre_m if self.end_m is None else self.end_m
+        return np.array([*self.centre_m, *end, self.radius_m], dtype=np.float64)
 
 
 # ── the field ─────────────────────────────────────────────────────────────
@@ -406,7 +414,7 @@ class FieldSpec:
 
     :ivar shape: where the field is (its density profile)
     :ivar density: how many rocks, and how patchy
-    :ivar sizes: the rocks' bounding radii
+    :ivar sizes_m: the rocks' bounding radii
     :ivar spin: how they turn
     :ivar shapes: what they look like
     :ivar material: what they are made of
@@ -419,7 +427,7 @@ class FieldSpec:
 
     shape: FieldShape
     density: Density
-    sizes: Distribution
+    sizes_m: Distribution
     spin: SpinSpec = field(
         default_factory=lambda: SpinSpec(Distribution.lognormal(0.05, 0.7, 0.005, 0.5))
     )
@@ -430,7 +438,7 @@ class FieldSpec:
     cell_factor: float = 8.0
 
     def __post_init__(self):
-        if self.sizes.lo <= 0.0:
+        if self.sizes_m.lo <= 0.0:
             raise ValueError("rock radii must be positive")
         if self.cell_factor < 4.0:
             raise ValueError("cell_factor must be at least 4")
@@ -448,12 +456,12 @@ class FieldSpec:
             1.0 if self.density.clumping is None else self.density.clumping.coverage
         )
         per_m3 = self.density.count_per_km3 * 1e-9
-        mean_volume = 4.0 / 3.0 * math.pi * self.sizes.moment(3.0)
+        mean_volume = 4.0 / 3.0 * math.pi * self.sizes_m.moment(3.0)
         return {
             "expected_count": per_m3 * self.shape.volume() * coverage,
             "mean_spacing_m": per_m3 ** (-1.0 / 3.0) if per_m3 > 0.0 else math.inf,
             "volume_share": per_m3 * mean_volume,
-            "median_radius_m": self.sizes.median(),
-            "mean_radius_m": self.sizes.mean(),
-            "max_radius_m": self.sizes.hi,
+            "median_radius_m": self.sizes_m.median(),
+            "mean_radius_m": self.sizes_m.mean(),
+            "max_radius_m": self.sizes_m.hi,
         }

@@ -117,12 +117,12 @@ class AtmosphereSettings(QualitySettings):
 class AtmosphereParams:
     """One planet's air. Lengths in metres, coefficients per metre at the ground.
 
-    :ivar height: top of the atmosphere above the ground radius
-    :ivar rayleigh: Rayleigh scattering (r, g, b): blue sky, red sunsets
-    :ivar rayleigh_height: its scale height
-    :ivar mie: Mie (aerosol) scattering: haze, the glow around the sun
-    :ivar mie_extinction: Mie extinction (scattering plus absorption)
-    :ivar mie_height: its scale height
+    :ivar height_m: top of the atmosphere above the ground radius
+    :ivar rayleigh_per_m: Rayleigh scattering (r, g, b): blue sky, red sunsets
+    :ivar rayleigh_height_m: its scale height
+    :ivar mie_per_m: Mie (aerosol) scattering: haze, the glow around the sun
+    :ivar mie_extinction_per_m: Mie extinction (scattering plus absorption)
+    :ivar mie_height_m: its scale height
     :ivar mie_g: Mie anisotropy (forward scattering, 0-1)
     :ivar sun_intensity: radiance scale of the scattered sunlight, in the
         renderer's linear units (the terrain's sun is ~2.6)
@@ -130,34 +130,34 @@ class AtmosphereParams:
         (:mod:`.tables`' multiple-scattering table, Hillaire's
         approximation): 1 physical; it lights air the sun does not (the
         planet's shadow at dusk is blue-grey, not black)
-    :ivar ozone: the ozone layer's absorption (r, g, b) per metre at its peak:
+    :ivar ozone_per_m: the ozone layer's absorption (r, g, b) per metre at its peak:
         absorbs orange and green, so the twilight sky stays blue (Hillaire
         2020's Earth); (0, 0, 0) none
-    :ivar ozone_altitude: its peak's altitude
-    :ivar ozone_width: its half-width: a tent, 0 beyond the peak +- this
+    :ivar ozone_altitude_m: its peak's altitude
+    :ivar ozone_width_m: its half-width: a tent, 0 beyond the peak +- this
     :ivar ground_albedo: the ground's reflectance, bouncing sunlight back
         into the air (in the multiple scattering): brightens the low sky by
         day
-    :ivar sunset_radius: sunlight's slant through the air is taken as over a
+    :ivar sunset_radius_m: sunlight's slant through the air is taken as over a
         planet of this radius, if larger than the real one: as red near the
         terminator as there (a 600 km planet's grazing sunlight crosses ~11
         air masses, Earth's ~38), the same overhead. None = physical
     """
 
-    height: float = 60e3
-    rayleigh: tuple[float, float, float] = (5.802e-6, 13.558e-6, 33.1e-6)
-    rayleigh_height: float = 8000.0
-    mie: float = 3.996e-6
-    mie_extinction: float = 4.44e-6
-    mie_height: float = 1200.0
+    height_m: float = 60e3
+    rayleigh_per_m: tuple[float, float, float] = (5.802e-6, 13.558e-6, 33.1e-6)
+    rayleigh_height_m: float = 8000.0
+    mie_per_m: float = 3.996e-6
+    mie_extinction_per_m: float = 4.44e-6
+    mie_height_m: float = 1200.0
     mie_g: float = 0.8
     sun_intensity: float = 22.0
     multiple_scattering: float = 1.0
     ground_albedo: float = 0.3
-    ozone: tuple[float, float, float] = (0.650e-6, 1.881e-6, 0.085e-6)
-    ozone_altitude: float = 25e3
-    ozone_width: float = 15e3
-    sunset_radius: float | None = 6371e3
+    ozone_per_m: tuple[float, float, float] = (0.650e-6, 1.881e-6, 0.085e-6)
+    ozone_altitude_m: float = 25e3
+    ozone_width_m: float = 15e3
+    sunset_radius_m: float | None = 6371e3
 
 
 #: The vec4 uniform arrays atmosphere.glsl reads, MAX_ATMOSPHERES each.
@@ -196,7 +196,7 @@ class Atmospheres:
         """
         self._bodies: list[list] = []  # [radius, params, position]
         #: Per atmosphere, its sun's brightness gain (World: the sun's
-        #: distance, SunGeometry.gain_at its centre): sun_intensity's factor
+        #: distance, StarGeometry.gain_at its centre): sun_intensity's factor
         self._sun_gains: list[float] = []
         self._count = PTA_int.empty_array(1)
         self._steps = PTA_int.empty_array(1)
@@ -268,13 +268,16 @@ class Atmospheres:
         index = len(self._bodies) - 1
         p = params
         self._arrays["uAtmoShape"][index] = LVecBase4f(
-            radius, radius + p.height, p.rayleigh_height, p.mie_height
+            radius, radius + p.height_m, p.rayleigh_height_m, p.mie_height_m
         )
-        self._arrays["uAtmoScatter"][index] = LVecBase4f(*p.rayleigh, p.mie)
+        self._arrays["uAtmoScatter"][index] = LVecBase4f(*p.rayleigh_per_m, p.mie_per_m)
         self._arrays["uAtmoExtra"][index] = LVecBase4f(
-            p.multiple_scattering, _curve(radius, p), p.ozone_altitude, p.ozone_width
+            p.multiple_scattering,
+            _curve(radius, p),
+            p.ozone_altitude_m,
+            p.ozone_width_m,
         )
-        self._arrays["uAtmoOzone"][index] = LVecBase4f(*p.ozone, 0.0)
+        self._arrays["uAtmoOzone"][index] = LVecBase4f(*p.ozone_per_m, 0.0)
         write_rows(self.transmittance, index, transmittance_table(radius, params))
         write_rows(self.multiple, index, multiple_table(float(radius), params))
         self._count[0] = len(self._bodies)
@@ -287,7 +290,7 @@ class Atmospheres:
     def set_sun_gain(self, index: int, gain: float) -> None:
         """Scale atmosphere *index*'s scattered sunlight (its
         ``sun_intensity``) by *gain*: the sun's brightness there against the
-        reference distance's (:class:`world_builder.sun.SunGeometry`). The
+        reference distance's (:class:`world_builder.sun.StarGeometry`). The
         shaders see it at the next :meth:`update`."""
         self._sun_gains[index] = float(gain)
 
@@ -322,10 +325,10 @@ class Atmospheres:
             gain = self._sun_gains[index]
             offset = camera - position
             rho2 = float(offset @ offset)
-            top = radius + params.height
+            top = radius + params.height_m
             self._arrays["uAtmoCam"][index] = LVecBase4f(*offset, (rho2 - top * top))
             self._arrays["uAtmoMie"][index] = LVecBase4f(
-                params.mie_extinction,
+                params.mie_extinction_per_m,
                 params.mie_g,
                 params.sun_intensity * gain,
                 rho2 - radius * radius,
@@ -333,7 +336,7 @@ class Atmospheres:
         if self.aerial is not None:
             self.aerial.update(
                 [
-                    (camera - position, radius, radius + params.height)
+                    (camera - position, radius, radius + params.height_m)
                     for radius, params, position in self._bodies
                 ],
                 self._settings.aerial,
@@ -445,21 +448,21 @@ class Atmospheres:
             )
             cos_sun = np.where(low, np.sin(0.5 * (above + sun_radius) - dip), cos_sun)
         # Rayleigh and Mie at once: their scale heights on a last axis.
-        heights = np.array([params.rayleigh_height, params.mie_height])
+        heights = np.array([params.rayleigh_height_m, params.mie_height_m])
         depth = depth_toward(
             r[..., None], cos_sun[..., None], radius, heights, _curve(radius, params)
         )
         ozone = ozone_toward(r, cos_sun, radius, params)
         through = np.exp(
             -(
-                np.asarray(params.rayleigh) * depth[..., :1]
-                + params.mie_extinction * depth[..., 1:]
-                + np.asarray(params.ozone) * ozone[..., None]
+                np.asarray(params.rayleigh_per_m) * depth[..., :1]
+                + params.mie_extinction_per_m * depth[..., 1:]
+                + np.asarray(params.ozone_per_m) * ozone[..., None]
             )
         )
         through = np.where(depth[..., :1] >= 1e9, 0.0, through)  # planet in the way
         through = through * np.maximum(share, 0.0)[..., None]
-        above = (r >= radius + params.height) & (along >= 0.0)
+        above = (r >= radius + params.height_m) & (along >= 0.0)
         return np.where(above[..., None], 1.0, through)  # above the air, sun ahead
 
     def _transmittance_one(self, index: int, p: np.ndarray, d: np.ndarray):
@@ -469,20 +472,20 @@ class Atmospheres:
         rho = math.sqrt(float(p @ p))
         r = max(rho, radius)
         along = float(p @ d)
-        if r >= radius + params.height and along >= 0.0:
+        if r >= radius + params.height_m and along >= 0.0:
             return np.ones(3)  # above the air, the sun not behind it
         cos_sun = along / max(rho, 1e-9)
         curve = _curve(radius, params)
-        depth_r = depth_toward(r, cos_sun, radius, params.rayleigh_height, curve)
-        depth_m = depth_toward(r, cos_sun, radius, params.mie_height, curve)
+        depth_r = depth_toward(r, cos_sun, radius, params.rayleigh_height_m, curve)
+        depth_m = depth_toward(r, cos_sun, radius, params.mie_height_m, curve)
         if depth_r >= 1e9:
             return np.zeros(3)  # the planet is in the way
         ozone = float(ozone_toward(r, cos_sun, radius, params))
         return np.exp(
             -(
-                np.asarray(params.rayleigh) * depth_r
-                + params.mie_extinction * depth_m
-                + np.asarray(params.ozone) * ozone
+                np.asarray(params.rayleigh_per_m) * depth_r
+                + params.mie_extinction_per_m * depth_m
+                + np.asarray(params.ozone_per_m) * ozone
             )
         )
 
@@ -491,7 +494,7 @@ class Atmospheres:
         index: int,
         point_world: ArrayLike,
         sun_direction: ArrayLike,
-        sun_color: ArrayLike,
+        sun_colour: ArrayLike,
         sky_light: ArrayLike,
         sun_radius: float = 0.0,
     ) -> tuple[np.ndarray, np.ndarray]:
@@ -501,7 +504,7 @@ class Atmospheres:
 
         :param point_world: (..., 3) points in the world frame, metres
         :param sun_direction: toward the sun, world frame
-        :param sun_color: sunlight above the air, linear RGB
+        :param sun_colour: sunlight above the air, linear RGB
         :param sky_light: the sky's light by day, linear RGB
         :param sun_radius: the sun's angular radius (:meth:`transmittance_to_sun`)
         :returns: (direct, ambient), (..., 3) each: the sunlight through the
@@ -512,7 +515,7 @@ class Atmospheres:
         p = np.asarray(point_world, float) - position
         d = np.asarray(sun_direction, float)
         d = d / np.sqrt(d @ d)
-        direct = np.asarray(sun_color, float) * self.transmittance_to_sun(
+        direct = np.asarray(sun_colour, float) * self.transmittance_to_sun(
             index, point_world, d, sun_radius
         )
         cos_sun = (p @ d) / np.maximum(np.sqrt(np.sum(p * p, axis=-1)), 1e-9)
@@ -549,9 +552,9 @@ def in_shadow(
 
 def _curve(radius: float, params: AtmosphereParams) -> float:
     """atmosphere.glsl's slant curvature scale (uAtmoExtra.y)."""
-    if params.sunset_radius is None:
+    if params.sunset_radius_m is None:
         return 1.0
-    return max(1.0, params.sunset_radius / radius)
+    return max(1.0, params.sunset_radius_m / radius)
 
 
 def _chapman(x: ArrayLike, cos_chi: ArrayLike) -> np.ndarray:

@@ -20,7 +20,7 @@ uniform ivec2 uSteps;          // the first step counted, the most steps
 uniform float uSize;           // texels per face edge
 uniform int uFace;
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 const float NO_CEILING = -1.0e5;   // shadow_map.NO_CEILING
 const float FULL_SHADOW = 1.0e5;   // shadow_map.FULL_SHADOW
@@ -46,7 +46,7 @@ void main() {
     float ceiling = NO_CEILING;
     float distance = float(uSteps.x) * step * radius;
     if (zenith >= uBake.w) {
-        fragColor = vec4(FULL_SHADOW / 1000.0, step * radius / 1000.0, 0.0, 1.0);
+        fragColour = vec4(FULL_SHADOW / 1000.0, step * radius / 1000.0, 0.0, 1.0);
         return;
     }
     vec3 toward = uSun - cosZ * d;
@@ -77,5 +77,5 @@ void main() {
             }
         }
     }
-    fragColor = vec4(ceiling / 1000.0, distance / 1000.0, 0.0, 1.0);
+    fragColour = vec4(ceiling / 1000.0, distance / 1000.0, 0.0, 1.0);
 }

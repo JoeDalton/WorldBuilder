@@ -60,7 +60,7 @@ def _native_or_skip():
 @pytest.fixture(scope="module")
 def rock_terrain(showbase):
     executor = ChunkExecutor(backend="inline", inline_budget=16)
-    spec = RockSpec(SHAPES, seed=1, index=0, radius=300.0, ice=0.2)
+    spec = RockSpec(SHAPES, seed=1, index=0, radius_m=300.0, ice=0.2)
     turn = axis_angle(np.array([0.36, 0.48, 0.8]), 1.1)
     made = Terrain(
         showbase.render,
@@ -152,7 +152,7 @@ def test_the_terrain_is_finer_within_the_show_distance():
 SPEC = FieldSpec(
     shape=Box((2500.0, 2500.0, 2500.0)),
     density=Density(3.0),
-    sizes=Distribution.uniform(250.0, 450.0),
+    sizes_m=Distribution.uniform(250.0, 450.0),
     shapes=SHAPES,
     spin=SpinSpec(Distribution.constant(0.05), size_exponent=0.0),
 )
@@ -172,7 +172,7 @@ def field(showbase):
             max_lod=16, normal_size=64, texture_size=256, max_terrain_rocks=2
         ),
         executor=executor,
-        position=(5.0e4, 1.0e4, -2.0e4),
+        position_m=(5.0e4, 1.0e4, -2.0e4),
         orientation=axis_angle(np.array([0.0, 0.6, 0.8]), 0.7),
     )
     if _native_collision():
@@ -239,7 +239,7 @@ def test_a_near_rock_becomes_terrain(field):
     # 15 ms a rock's terrain took to make, mid-flight
     assert terrain.trees is None
     # its spec is the rock's
-    assert terrain.spec.radius == pytest.approx(rock["radius"])
+    assert terrain.spec.radius_m == pytest.approx(rock["radius"])
     assert terrain.spec.index == rock["proto"]
 
 
@@ -294,7 +294,7 @@ def test_the_terrain_continues_the_instance():
     )
     mesh = prototype.meshes[-1]
     radius = 400.0
-    body = RockSpec(SHAPES, seed=1, index=0, radius=radius, detail_m=1.5).evaluator()
+    body = RockSpec(SHAPES, seed=1, index=0, radius_m=radius, detail_m=1.5).evaluator()
     dirs = mesh.vertices.astype(np.float64)
     dirs /= np.linalg.norm(dirs, axis=1)[:, None]
     grid = body.grid

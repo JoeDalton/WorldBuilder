@@ -11,7 +11,7 @@ const float ACES_TOE = 0.01;
 const float ACES_TOE_VALUE = 0.0010525346409898456;  // the fit's a / b at ACES_TOE
 const float ACES_TOE_POWER = 1.7278107219872314;     // its slope there, matched
 
-vec3 aces_tonemap(vec3 color) {
+vec3 aces_tonemap(vec3 colour) {
     mat3 m1 = mat3(
         0.59719, 0.07600, 0.02840,
         0.35458, 0.90834, 0.13383,
@@ -22,7 +22,7 @@ vec3 aces_tonemap(vec3 color) {
         -0.53108,  1.10813, -0.07276,
         -0.07367, -0.00605,  1.07602
     );
-    vec3 v = m1 * color;
+    vec3 v = m1 * colour;
     vec3 a = v * (v + 0.0245786) - 0.000090537;
     vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
     vec3 toe = ACES_TOE_VALUE * pow(max(v, vec3(0.0)) / ACES_TOE, vec3(ACES_TOE_POWER));

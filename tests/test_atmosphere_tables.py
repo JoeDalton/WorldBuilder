@@ -90,7 +90,7 @@ def test_the_transmittance_table_holds_the_twin_between_its_texels(radius):
     params = AtmosphereParams()
     atmospheres = Atmospheres()
     atmospheres.add(radius, params)
-    top = radius + params.height
+    top = radius + params.height_m
     table = transmittance_table(radius, params)
     assert table.shape == (TRANSMITTANCE_SIZE[1], TRANSMITTANCE_SIZE[0], 4)
     r, mu = _random_rays(radius, top, 2000)
@@ -120,10 +120,10 @@ def test_the_ozone_depth_straight_up_is_the_tents_area(radius):
 
     params = AtmosphereParams()
     up = float(ozone_toward(radius, 1.0, radius, params))
-    assert up == pytest.approx(params.ozone_width, rel=5e-3)
+    assert up == pytest.approx(params.ozone_width_m, rel=5e-3)
     assert float(ozone_toward(radius, 0.05, radius, params)) > 5.0 * up
     table = transmittance_table(radius, params)
-    assert table[0, 0, 3] == pytest.approx(params.ozone_width / 1e3, rel=5e-3)
+    assert table[0, 0, 3] == pytest.approx(params.ozone_width_m / 1e3, rel=5e-3)
 
 
 def test_ozone_keeps_the_twilight_zenith_blue():
@@ -133,7 +133,7 @@ def test_ozone_keeps_the_twilight_zenith_blue():
     from dataclasses import replace
 
     params = AtmosphereParams()
-    none = replace(params, ozone=(0.0, 0.0, 0.0))
+    none = replace(params, ozone_per_m=(0.0, 0.0, 0.0))
     eye = (0.0, 0.0, R + 1300.0)
     dusk = (np.cos(np.radians(-4.0)), 0.0, np.sin(np.radians(-4.0)))
     with_ozone = inscatter_reference(R, params, eye, (0, 0, 1), 1e9, dusk)[1]
@@ -166,7 +166,7 @@ def test_the_multiple_scattering_table_lights_the_planets_shadow():
     column = int(round((np.sin(np.radians(-8.0)) * 0.5 + 0.5) * (MULTIPLE_SIZE[0] - 1)))
     assert luminance[0, column] > 0.0
     # what it adds to a view ray up high (times the air's scattering): blue
-    added = table[-1, -1] * np.asarray(params.rayleigh)
+    added = table[-1, -1] * np.asarray(params.rayleigh_per_m)
     assert added[2] > 2.0 * added[0]
     dark = multiple_table(R, replace(params, ground_albedo=0.0))
     assert np.all(table[:, -1].sum(-1) > dark[:, -1].sum(-1))
@@ -255,7 +255,7 @@ void main() { gl_Position = p3d_ModelViewProjectionMatrix * p3d_Vertex; }
     target = Texture("evaluate")
     props = FrameBufferProperties()
     props.set_rgba_bits(32, 32, 32, 32)
-    props.set_float_color(True)
+    props.set_float_colour(True)
     engine = window.graphicsEngine
     buffer = engine.make_output(
         window.pipe,
@@ -286,7 +286,7 @@ def test_the_shader_reads_the_transmittance_table_as_the_twin(window, tmp_path):
     half floats); 0 into the ground."""
     atmospheres = Atmospheres()
     atmospheres.add(R, AtmosphereParams(), (0.0, 0.0, 0.0))
-    atmospheres.add(EARTH, AtmosphereParams(mie=8e-6), (1e9, 0.0, 0.0))
+    atmospheres.add(EARTH, AtmosphereParams(mie_per_m=8e-6), (1e9, 0.0, 0.0))
     rows, want = [], []
     for index, radius in enumerate((R, EARTH)):
         top = radius + 60e3
@@ -481,7 +481,7 @@ def test_the_sky_view_table_is_the_skys_march(window, tmp_path, elevation, altit
     finally:
         atmospheres.bind = original
         view.destroy()
-    if altitude > params.height:  # from space: no table, the march
+    if altitude > params.height_m:  # from space: no table, the march
         assert np.all(table == -1.0)
         return
     assert np.all(table >= 0.0)  # the table was read
@@ -526,12 +526,12 @@ def test_the_sky_view_table_leaves_another_planets_air_to_each_pixel(window, tmp
     window.graphicsEngine.render_frame()
     # Rays past the far planet's limb, through its air and out to three of
     # its air's radii (where the texels spread it), all round it.
-    top = (R + params.height) / distance  # its air's angular radius
+    top = (R + params.height_m) / distance  # its air's angular radius
     side = np.cross(toward, [0.0, 1.0, 0.0])
     side /= np.linalg.norm(side)
     up = np.cross(side, toward)
     rows = []
-    for k in np.linspace(R / (R + params.height) + 0.01, 3.0, 40):
+    for k in np.linspace(R / (R + params.height_m) + 0.01, 3.0, 40):
         for a in np.linspace(0.0, 2.0 * np.pi, 8, endpoint=False):
             d = toward + k * top * (np.cos(a) * side + np.sin(a) * up)
             rows.append([*(d / np.linalg.norm(d)), 0.0])

@@ -47,7 +47,9 @@ def _patch(planet: Planet, centre: np.ndarray, spacing: float, n: int) -> np.nda
     """:returns: (n, n) elevation on a chart around *centre*, full detail
     down to the spacing"""
     lat, lon = latlon(centre[None, :])
-    chart = AzimuthalEquidistantChart(float(lat[0]), float(lon[0]), planet.spec.radius)
+    chart = AzimuthalEquidistantChart(
+        float(lat[0]), float(lon[0]), planet.spec.radius_m
+    )
     coords = spacing * (np.arange(n) - n // 2)
     gx, gy = np.meshgrid(coords, coords)
     elevation, _, _ = planet.sample_dirs(chart.to_dirs(gx, gy), 4.0 * spacing)
@@ -153,7 +155,7 @@ def main() -> None:
         for seed in args.seed:
             spec = replace(load_planet(name), seed=seed)
             if args.radius:
-                spec = replace(spec, radius=args.radius)
+                spec = replace(spec, radius_m=args.radius)
             start = time.perf_counter()
             m = measure(Planet(spec), seed, args.patches)
             cells = " ".join(f"{m.get(c, np.nan):>9.3g}" for c in COLUMNS)

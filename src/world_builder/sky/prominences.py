@@ -12,8 +12,9 @@ degrees), in the star's own frame (they turn with it). Everything is a
 function of the time: no state.
 
 This module holds the look (:class:`ProminenceLook`, world file
-``star.prominences``), the lifecycle and geometry (:func:`instances`), what
-the shader is given (:func:`pack`) and the NumPy twins of
+``prominences``, beside ``is_star: true``), the lifecycle and geometry
+(:func:`instances`), what the shader is given (:func:`pack`) and the NumPy
+twins of
 ``sky/shaders/prominences.glsl`` (:func:`density`, :func:`along`).
 """
 
@@ -77,86 +78,86 @@ class ProminenceKind(enum.IntEnum):
 
 @dataclass(frozen=True)
 class ProminenceLook:
-    """The star's prominences (world file ``star.prominences``). Sizes in its
-    radii; light a share of the disc's.
+    """The star's prominences (world file ``prominences``, beside
+    ``is_star: true``). Sizes in its radii.
 
     :ivar count: how many are alive at once (0 to 12)
-    :ivar gain: their brightness as shown (a radius of full density and
+    :ivar gain_display: their brightness as shown (a radius of full density and
         glow 1 through, before the tonemap: over ~1 they burn yellow to white,
         under it deep red)
-    :ivar color: their glow, linear
-    :ivar opacity: their optical depth a radius of full density through (how
+    :ivar colour: their glow, linear
+    :ivar opacity_per_radius: their optical depth a radius of full density through (how
         much they hide what is behind)
     :ivar arch: the share of arches (single loops)
     :ivar arcade: the share of arcades (several loops side by side)
     :ivar hedgerow: the share of hedgerows (sheets of near-vertical threads)
     :ivar erupt: the share of arches that erupt (lift, swell, twist, fade)
-    :ivar height: their tops over the surface, (least, most)
-    :ivar span: their feet apart, in their heights, (least, most): from 2 a
+    :ivar height_radii: their tops over the surface, (least, most)
+    :ivar span_heights: their feet apart, in their heights, (least, most): from 2 a
         half circle, under it taller than wide
     :ivar thickness: a loop's tube radius against its height
     :ivar arcade_loops: an arcade's loops, (least, most)
-    :ivar arcade_spacing: its loops apart, in tube diameters
+    :ivar arcade_spacing_diameters: its loops apart, in tube diameters
     :ivar threads: threads across a tube
     :ivar thread_contrast: how much the threads stand out (0: a smooth tube)
     :ivar foot_glow: how much brighter at the feet than at the top
-    :ivar flow_speed: the gas streaming down the threads (radii a second)
+    :ivar flow_speed_radii_per_s: the gas streaming down the threads (radii a second)
     :ivar lifetime_s: one's life, seconds, (least, most)
-    :ivar eruption_speed: an eruption's lift, radii a second
+    :ivar eruption_speed_radii_per_s: an eruption's lift, radii a second
     :ivar seed: their seed
     """
 
     count: int = 6
-    gain: float = 60.0
-    color: tuple[float, float, float] = (1.0, 0.15, 0.04)
-    opacity: float = 30.0
+    gain_display: float = 60.0
+    colour: tuple[float, float, float] = (1.0, 0.15, 0.04)
+    opacity_per_radius: float = 30.0
     arch: float = 0.45
     arcade: float = 0.35
     hedgerow: float = 0.2
     erupt: float = 0.3
-    height: tuple[float, float] = (0.04, 0.15)
-    span: tuple[float, float] = (1.6, 3.0)
+    height_radii: tuple[float, float] = (0.04, 0.15)
+    span_heights: tuple[float, float] = (1.6, 3.0)
     thickness: float = 0.2
     arcade_loops: tuple[int, int] = (3, 6)
-    arcade_spacing: float = 1.6
+    arcade_spacing_diameters: float = 1.6
     threads: float = 6.0
     thread_contrast: float = 1.0
     foot_glow: float = 1.5
-    flow_speed: float = 3e-4
+    flow_speed_radii_per_s: float = 3e-4
     lifetime_s: tuple[float, float] = (1800.0, 7200.0)
-    eruption_speed: float = 3e-4
+    eruption_speed_radii_per_s: float = 3e-4
     seed: int = 7
 
     def __post_init__(self) -> None:
         if not 0 <= self.count <= PROMINENCE_MAX:
             raise ValueError(f"count: {self.count} is not in [0, {PROMINENCE_MAX}]")
         for name in (
-            "gain",
-            "opacity",
+            "gain_display",
+            "opacity_per_radius",
             "arch",
             "arcade",
             "hedgerow",
             "thread_contrast",
             "foot_glow",
-            "flow_speed",
-            "eruption_speed",
+            "flow_speed_radii_per_s",
+            "eruption_speed_radii_per_s",
         ):
             if not getattr(self, name) >= 0.0:
                 raise ValueError(f"{name}: must not be negative")
-        if any(not c >= 0.0 for c in self.color):
-            raise ValueError("color: must not be negative")
+        if any(not c >= 0.0 for c in self.colour):
+            raise ValueError("colour: must not be negative")
         if not self.arch + self.arcade + self.hedgerow > 0.0:
             raise ValueError("kinds: arch, arcade, hedgerow cannot all be 0")
         if not 0.0 <= self.erupt <= 1.0:
             raise ValueError(f"erupt: {self.erupt} is not a share in [0, 1]")
-        for name in ("height", "span", "lifetime_s"):
+        for name in ("height_radii", "span_heights", "lifetime_s"):
             lo, hi = getattr(self, name)
             if not 0.0 < lo <= hi:
                 raise ValueError(f"{name}: needs 0 < least <= most, not {lo}, {hi}")
         lo, hi = self.arcade_loops
         if not 1 <= lo <= hi:
             raise ValueError(f"arcade_loops: needs 1 <= least <= most, not {lo}, {hi}")
-        for name in ("thickness", "arcade_spacing", "threads"):
+        for name in ("thickness", "arcade_spacing_diameters", "threads"):
             if not getattr(self, name) > 0.0:
                 raise ValueError(f"{name}: must be positive")
         seed = self.seed
@@ -248,8 +249,8 @@ def _generation(look: ProminenceLook, slot: int, generation: int) -> dict:
         1 if rng.uniform() < 0.5 else -1
     )
     longitude = rng.uniform(0.0, 2.0 * math.pi)
-    height = float(rng.uniform(*look.height))
-    span = float(rng.uniform(*look.span)) * height
+    height = float(rng.uniform(*look.height_radii))
+    span = float(rng.uniform(*look.span_heights)) * height
     if kind is ProminenceKind.HEDGEROW:
         span *= 1.5
     loops = 1
@@ -283,7 +284,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     tube = look.thickness * g["height"]
     twist = 0.0
     if g["erupting"] and phase > ERUPTION_START:
-        lift = look.eruption_speed * (phase - ERUPTION_START) * life
+        lift = look.eruption_speed_radii_per_s * (phase - ERUPTION_START) * life
         height += lift
         tube *= 1.0 + lift / g["height"]
         twist = ERUPTION_TWIST * (1.0 - math.exp(-lift / (3.0 * g["height"])))
@@ -312,7 +313,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     radius = (chord_half**2 + sagitta**2) / (2.0 * sagitta)
     centre = chord_middle + (sagitta - radius) * up
     foot_angle = math.atan2(chord_half, radius - sagitta)
-    spacing = look.arcade_spacing * 2.0 * tube
+    spacing = look.arcade_spacing_diameters * 2.0 * tube
     half_width = chord_half if sagitta <= radius else radius
     bound_radius = (
         math.hypot(half_width, 0.5 * sagitta)
@@ -322,7 +323,9 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     # The threads' flow, in the noise volume's texels along them (wrapped:
     # exact in float32), down from the top toward the feet.
     across = look.threads * THREAD_TEXELS / (2.0 * tube)  # texels a radius
-    flow_rate = look.flow_speed * across / THREAD_ELONGATION  # texels a second
+    flow_rate = (
+        look.flow_speed_radii_per_s * across / THREAD_ELONGATION
+    )  # texels a second
     flow = math.fmod(flow_rate * (time - start), VOLUME_TEXELS)
     return Instance(
         slot=slot,
@@ -517,7 +520,7 @@ def along(
         dens, glow = density(o + d * t[:, None], inst, footprint, look)
         for x, g in zip(dens, glow, strict=True):
             light += transmittance * x * g * dt
-            transmittance *= math.exp(-x * look.opacity * dt)
+            transmittance *= math.exp(-x * look.opacity_per_radius * dt)
     return light, transmittance
 
 
@@ -572,5 +575,5 @@ class ProminenceInputs:
         self._node.set_shader_inputs(
             uPromCount=len(insts) if look is not None else 0,
             uPromLook=LVecBase4f(*look_inputs),
-            uPromOpacity=float(look.opacity) if look is not None else 0.0,
+            uPromOpacity=float(look.opacity_per_radius) if look is not None else 0.0,
         )

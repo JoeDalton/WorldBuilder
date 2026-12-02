@@ -193,7 +193,7 @@ def generate_chunk(spec: PlanetSpec, key: Key, version: int = 0) -> ChunkData:
     grid = planet.grid
     level, face = key[0], key[1]
     spacing = grid.spacing(level)
-    radius = spec.radius
+    radius = spec.radius_m
 
     # A border wide enough for the biome slope (measured at a fixed scale) and
     # the normals (one sample). Past a face edge it samples the extended face,
@@ -324,13 +324,13 @@ def vegetation_density(spec: PlanetSpec, dirs: np.ndarray) -> np.ndarray:
 
     :returns: (N,) in [0, 1]
     """
-    points = np.asarray(dirs, dtype=np.float64) * spec.radius
+    points = np.asarray(dirs, dtype=np.float64) * spec.radius_m
     noise = fbm(
         points, forest.DENSITY_WAVELENGTH, forest.DENSITY_OCTAVES, int(spec.seed) + 7919
     )
     density = forest.density_from_noise(noise)
     for paint in getattr(spec, "density_paints", ()):
-        density = paint.apply(dirs, density, spec.radius)
+        density = paint.apply(dirs, density, spec.radius_m)
     return density
 
 

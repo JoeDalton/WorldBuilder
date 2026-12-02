@@ -26,7 +26,7 @@ uniform int  uLightSteps;
 uniform float uLightStepScale;
 uniform vec4 uLightChart[4];
 
-out vec4 fragColor;
+out vec4 fragColour;
 
 float lightDepth(vec3 p, vec3 dir) {
     vec3 levels;
@@ -36,5 +36,5 @@ float lightDepth(vec3 p, vec3 dir) {
 void main() {
     int slice;
     vec3 p = lightVoxelAt(uLightChart, gl_FragCoord.xy, slice);
-    fragColor = vec4(lightDepth(p, sunDir), lightDepth(p, normalize(p)), 0.0, 1.0);
+    fragColour = vec4(lightDepth(p, sunDir), lightDepth(p, normalize(p)), 0.0, 1.0);
 }

@@ -77,7 +77,7 @@ uniform ivec2 uBlock;            // view pixels per march pixel, across and up
 uniform ivec2 uOffset;           // the pixel traced in each block this frame
 uniform vec2  uViewSize;         // the view, pixels
 
-layout(location = 0) out vec4 fragColor;
+layout(location = 0) out vec4 fragColour;
 layout(location = 1) out vec4 fragDistance;
 
 // What a pixel of the view resolves: a feature spanning fewer view pixels
@@ -941,7 +941,7 @@ void main() {
 #endif
     if (count == 0 && !anyHigh) {
         // No cloud on this ray, but its scene for the resolve.
-        fragColor = vec4(0.0);
+        fragColour = vec4(0.0);
         fragDistance = vec4(0.0, sceneKm, 0.0, 1.0);
         return;
     }
@@ -1185,20 +1185,20 @@ void main() {
         // Where the steps go: red the share in empty air, green in cloud, blue
         // the steps over the budget.
         float taken = max(float(steps), 1.0);
-        fragColor = vec4(float(emptySteps) / taken, float(steps - emptySteps) / taken,
+        fragColour = vec4(float(emptySteps) / taken, float(steps - emptySteps) / taken,
                          float(steps) / float(uMarchSteps), 1.0);
         fragDistance = vec4(0.001, sceneKm, 0.0, 1.0);
         return;
     }
     if ((uCloudDebug & 16) != 0) {
         // The march's work: red its steps over the budget.
-        fragColor = vec4(float(steps) / float(uMarchSteps), 0.0, 0.0, 1.0);
+        fragColour = vec4(float(steps) / float(uMarchSteps), 0.0, 0.0, 1.0);
         fragDistance = vec4(0.001, sceneKm, 0.0, 1.0);
         return;
     }
     float alpha = 1.0 - opaqueResidual(transmittance);
     if (alpha < 1.0 / 512.0) {
-        fragColor = vec4(0.0);
+        fragColour = vec4(0.0);
         fragDistance = vec4(0.0, sceneKm, 0.0, 1.0);
         return;
     }
@@ -1218,6 +1218,6 @@ void main() {
                               airT, airS);
         colour = displayColour((colour * airT + airS) * exposure);
     }
-    fragColor = vec4(colour * alpha, alpha);  // premultiplied "over"
+    fragColour = vec4(colour * alpha, alpha);  // premultiplied "over"
     fragDistance = vec4(weightedDistance / covered / KM, sceneKm, 0.0, 1.0);
 }

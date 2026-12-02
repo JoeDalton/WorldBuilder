@@ -13,7 +13,7 @@
 
 uniform vec3  uCamPos;            // the main camera, render frame
 uniform vec3  uSunDir;            // toward the sun, render frame
-uniform vec3  uSunColor;          // sunlight above any air
+uniform vec3  uSunColour;          // sunlight above any air
 uniform vec3  uAmbient;           // sky light (near none on an airless body)
 uniform float uExposure;
 uniform int   uTonemap;           // 1: aces_tonemap, 0: a plain display encoding
@@ -123,7 +123,7 @@ void surfaceLight(vec3 relPos, vec3 planetPos, float height, vec3 N, vec3 surfac
     // The game's objects' (their map: nothing to do without one), and the
     // rings'.
     shade *= casterShadow(relPos, N, L) * ringVisibility(relPos, L);
-    sunlight = uSunColor * (eclipse * shade);
+    sunlight = uSunColour * (eclipse * shade);
     sunDay = day;
     if (uOwnAtmosphere >= 0) {
         sunlight *= atmoSunlight(uOwnAtmosphere, uAtmoCam[uOwnAtmosphere].xyz + relPos, L);
@@ -145,7 +145,7 @@ void treeLight(vec3 relPos, vec3 planetPos, float height, vec3 up, vec3 L,
     if (dot(up, L) > -0.05) {
         shade *= cloudShade(L, 200.0, relPos, true);
     }
-    sunlight = uSunColor * shade;
+    sunlight = uSunColour * shade;
     if (uOwnAtmosphere >= 0) {
         sunlight *= atmoSunlight(uOwnAtmosphere, uAtmoCam[uOwnAtmosphere].xyz + relPos, L);
     } else if (uRadialLight == 1) {
@@ -184,7 +184,7 @@ void airAlong(vec3 relPos, vec3 L, out vec3 transmittance, out vec3 inscatter) {
 }
 
 // The exposure and the display encoding of a radiance seen through the air.
-vec4 displayColor(vec3 C) {
+vec4 displayColour(vec3 C) {
     C *= uExposure;
     return vec4(uTonemap == 1 ? aces_tonemap(C)
                               : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
@@ -192,7 +192,7 @@ vec4 displayColor(vec3 C) {
 
 // Aerial perspective (the air between the camera and the point, of every
 // atmosphere the sight line crosses), the exposure and the display encoding.
-vec4 surfaceColor(vec3 C, vec3 relPos, vec3 L) {
+vec4 surfaceColour(vec3 C, vec3 relPos, vec3 L) {
     float dist = length(relPos);
     C = applyAtmospheres(C, relPos / max(dist, 1e-3), dist, L);
     C *= uExposure;

@@ -53,7 +53,7 @@ def _small_field(**kwargs) -> FieldSpec:
     return FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(20.0),
-        sizes=Distribution.power_law(3.0, 50.0, 400.0),
+        sizes_m=Distribution.power_law(3.0, 50.0, 400.0),
         **kwargs,
     )
 
@@ -332,7 +332,7 @@ def _one_class_population(radius: float = 100.0) -> Population:
     spec = FieldSpec(
         shape=Box((4000.0, 4000.0, 4000.0)),
         density=Density(4.0),
-        sizes=Distribution.constant(radius),
+        sizes_m=Distribution.constant(radius),
         shapes=ShapeSpec(prototypes=1),
     )
     pop = Population(Scatter(spec))
@@ -548,7 +548,7 @@ def built_field(window):
     spec = FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
-        sizes=Distribution.uniform(80.0, 150.0),
+        sizes_m=Distribution.uniform(80.0, 150.0),
         shapes=ShapeSpec(prototypes=2),
         spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),
@@ -597,7 +597,7 @@ UPLOAD_FRAMES = 5
 
 def test_the_field_draws_its_rocks(window, built_field):
     field, _ = built_field
-    window.set_background_color(0, 0, 0, 1)
+    window.set_background_colour(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     image = _frame(window, field, camera)
@@ -630,7 +630,7 @@ def test_far_rocks_keep_their_textured_colour(window, built_field):
     mean colours mixed by weight made rocks of 10 % ice 1.5 times brighter
     and grey)."""
     field, _ = built_field
-    window.set_background_color(0, 0, 0, 1)
+    window.set_background_colour(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     try:
@@ -683,7 +683,7 @@ def test_pbr_rocks_are_as_bright_as_the_gloss_lit_ones(window, built_field):
     (live, uPbr), in the same units: a rough rock keeps its brightness and
     colour, the specular aside."""
     field, _ = built_field
-    window.set_background_color(0, 0, 0, 1)
+    window.set_background_colour(0, 0, 0, 1)
     field.set_sun((0.0, -1.0, 0.3), (2.4, 2.25, 2.0), (0.03, 0.03, 0.035))
     camera = _look_at_rock(window, field)
     kept = field.settings
@@ -752,7 +752,7 @@ def far_field(window):
     spec = FieldSpec(
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
-        sizes=Distribution.uniform(80.0, 150.0),
+        sizes_m=Distribution.uniform(80.0, 150.0),
         shapes=ShapeSpec(prototypes=2),
         spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),

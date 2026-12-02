@@ -162,7 +162,7 @@ labels and ranges below are what the schema gives.
 | `star_fraction` | Stars | live | 0.05 to 1 x | 0.4 | 0.7 | 1 | 1 |
 | `glow_size` (advanced) | Milky Way detail | rebuild | 64, 128, 256, 512 | 128 | 256 | 256 | 512 |
 
-### `sun`: Sun (`SunSettings`)
+### `star`: Star (`StarSettings`)
 
 The sun impostor (`world_builder.sky.sun`) draws the surface over the disc
 and a few pixels; the sky draws the glare, the corona's integral and the

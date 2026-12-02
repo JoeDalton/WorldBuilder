@@ -14,7 +14,7 @@ from world_builder.atmosphere import AtmosphereParams
 from world_builder.clouds.noise import _smoothstep, sky_light_fade
 
 SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"
-H = AtmosphereParams().rayleigh_height
+H = AtmosphereParams().rayleigh_height_m
 KERBIN, EARTH = 600e3, 6.371e6
 
 

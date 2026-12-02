@@ -85,7 +85,7 @@ SHADER_PATH = Path(__file__).parent / "shaders"
 class MagmaScale:
     """One scale of a magma: the volume read at its own size and rotation.
 
-    :ivar size: its features' width, in the surface's units (the sun's
+    :ivar size_radii: its features' width, in the surface's units (the sun's
         radii; a planet's metres)
     :ivar weight: its share of the heat (0: drawn as its mean)
     :ivar period_s: one cycle of its flow, seconds: each patch slides
@@ -93,13 +93,13 @@ class MagmaScale:
         it sets how fast the scale moves (and boils)
     """
 
-    size: float
+    size_radii: float
     weight: float
     period_s: float
 
     def __post_init__(self) -> None:
-        if not self.size > 0.0:
-            raise ValueError(f"size: {self.size!r} is not positive")
+        if not self.size_radii > 0.0:
+            raise ValueError(f"size_radii: {self.size_radii!r} is not positive")
         if not self.weight >= 0.0:
             raise ValueError(f"weight: {self.weight!r} is negative")
         if not self.period_s > 0.0:
@@ -113,15 +113,15 @@ class MagmaLook:
     near-white over a few hundred kelvin, a fiery one red to white, a lava
     field a dark crust over a thousand), its scales and its flow.
 
-    :ivar t_min: the coolest point's temperature, kelvin
-    :ivar t_max: the hottest point's, kelvin
+    :ivar temperature_k: the coolest and the hottest points' temperatures,
+        [coolest, hottest]
     :ivar contrast: the power of the blackbody's brightness against the
         hottest's, in (0, 1]: 1 physical (a lava field's crust dark), less
         the cool end brighter (the shipped sun's 0.1: red, not black); its
         hue is the blackbody's whatever it is
     :ivar scales: one to four, in priority order: the quality's ``detail``
         draws the first ones
-    :ivar flow: how far the flow slides the noise along its slope (al-ro's
+    :ivar flow_texels: how far the flow slides the noise along its slope (al-ro's
         0.6), in the volume's texels
     :ivar flow_scale: how many times larger than a scale the noise steering
         its flow is (al-ro's 10)
@@ -129,21 +129,19 @@ class MagmaLook:
         [0, 2^31)
     """
 
-    t_min: float
-    t_max: float
+    temperature_k: tuple[float, float]
     contrast: float
     scales: tuple[MagmaScale, ...]
-    flow: float
+    flow_texels: float
     flow_scale: float
     seed: int
 
     def __post_init__(self) -> None:
-        if not self.t_min > 0.0:
-            raise ValueError(f"t_min: {self.t_min!r} K is not positive")
-        if not self.t_max > self.t_min:
-            raise ValueError(
-                f"t_min, t_max: {self.t_min} K is not under {self.t_max} K"
-            )
+        t_min, t_max = self.temperature_k
+        if not t_min > 0.0:
+            raise ValueError(f"temperature_k: {t_min!r} K is not positive")
+        if not t_max > t_min:
+            raise ValueError(f"temperature_k: {t_min} K is not under {t_max} K")
         if not self.scales:
             raise ValueError("scales: needs at least one")
         if len(self.scales) > MAGMA_MAX_SCALES:
@@ -152,8 +150,8 @@ class MagmaLook:
             )
         if not any(scale.weight > 0.0 for scale in self.scales):
             raise ValueError("scales: one weight at least must be positive")
-        if not self.flow >= 0.0:
-            raise ValueError(f"flow: {self.flow!r} is negative")
+        if not self.flow_texels >= 0.0:
+            raise ValueError(f"flow_texels: {self.flow_texels!r} is negative")
         if not self.flow_scale >= 1.0:
             raise ValueError(f"flow_scale: {self.flow_scale!r} is under 1")
         if not 0.0 < self.contrast <= 1.0:
@@ -451,17 +449,17 @@ class MagmaInputs:
             [_random_rotation(rng) for _ in range(MAGMA_MAX_SCALES)]
         )
         self.scales = np.zeros((MAGMA_MAX_SCALES, 4))
-        mean = _flowed_mean(look.flow, look.flow_scale)
+        mean = _flowed_mean(look.flow_texels, look.flow_scale)
         for i, scale in enumerate(look.scales):
             self.scales[i] = (
-                MAGMA_FEATURE_TEXELS / scale.size,
+                MAGMA_FEATURE_TEXELS / scale.size_radii,
                 scale.weight,
                 1.0 / scale.period_s,
                 mean,
             )
         self.breaker = int(np.argmax([scale.weight for scale in look.scales]))
-        self.table = blackbody_table(look.t_min, look.t_max, look.contrast)
-        sizes = [scale.size for scale in look.scales]
+        self.table = blackbody_table(*look.temperature_k, look.contrast)
+        sizes = [scale.size_radii for scale in look.scales]
         # Fade-in: whole at a feature over 4 pixels, gone under 1.5
         self.footprint_range = (
             math.log(min(sizes) / 4.0),
@@ -520,12 +518,14 @@ class MagmaInputs:
             self._shared = {
                 "uMagmaVolume": make_volume_texture(),
                 "uBlackbody": make_blackbody_texture(
-                    look.t_min, look.t_max, look.contrast
+                    *look.temperature_k, look.contrast
                 ),
                 "uMagmaMean": _mean_texture(self.mean_table),
                 "uMagmaRotation": rotations,
                 "uMagmaScale": scales,
-                "uMagma": LVecBase4f(look.flow, look.flow_scale, *self.heat_range),
+                "uMagma": LVecBase4f(
+                    look.flow_texels, look.flow_scale, *self.heat_range
+                ),
                 "uMagmaFootprint": LVecBase2f(*self.footprint_range),
                 "uMagmaCount": self.count,
                 "uMagmaBreaker": self.breaker,
@@ -673,11 +673,11 @@ def _scale_heights(
         slow = sample_volume(inputs.volume, q / look.flow_scale)
         nr = normal @ rotation.T
         phase = np.mod(np.mod(time * inverse, 1.0) + MAGMA_STAGGER * slow[..., 3], 1.0)
-        h = _flowed(q, slow, nr, phase, look.flow)
+        h = _flowed(q, slow, nr, phase, look.flow_texels)
         if i == inputs.breaker:
             turned = local @ (MAGMA_TURN @ rotation).T
             q2 = origins[i] + turned + MAGMA_SECOND_OFFSET + warp
-            h2 = _flowed(q2, slow, nr, phase, look.flow, MAGMA_TURN)
+            h2 = _flowed(q2, slow, nr, phase, look.flow_texels, MAGMA_TURN)
             blend = _smoothstep(0.3, 0.7, value_noise(cell + 53.0, seed))
             h = h + (h2 - h) * blend
         out.append(h)

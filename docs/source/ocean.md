@@ -33,7 +33,7 @@ and no look gets the far look only.
 - **Near** (`terrain_sea.frag`, the same source with `SEA_NEAR`): `sea.glsl`'s
   waves, the planar reflection, colour by depth and shoreline foam.
 - **The blend.** `Sea.update` blends from the near look below
-  `near_band` (12 km) to the far one above 18 km (`uSeaNear`, smoothstep).
+  `near_band_m` (12 km) to the far one above 18 km (`uSeaNear`, smoothstep).
   There is no switch, so nothing pops. The reflection pass runs only while
   the near look shows.
 - **Who pays.** Chunks with water hang under `Terrain.sea_root`. A `Sea` gives
@@ -71,7 +71,7 @@ and no look gets the far look only.
 - **Anchored to the ground.**
   - The waves live on the tangent plane at the camera's nadir, in the
     coordinates of a chart anchored near it. The chart is re-anchored, with a
-    jump in the pattern, once the nadir is `anchor_range` (50 km) away.
+    jump in the pattern, once the nadir is `anchor_range_m` (50 km) away.
   - Each octave's phase at the plane's origin (frequency × direction · chart
     position, plus time) is computed in float64 on the CPU (`wave_phases`,
     `uWavePhase`). The shader adds only the local part, so the finest octaves
@@ -116,9 +116,9 @@ and no look gets the far look only.
     sliding. It has no seams and no anchor jumps.
 - **Geometry.**
   - `terrain.vert` raises every wet vertex by
-    `swell_amplitude × (field − 1/4)`, centred on sea level.
-  - It dies out over the shallows (`swell_shallow` 5 m to `swell_deep` 60 m
-    of the vertex's own depth).
+    `swell_amplitude_m × (field − 1/4)`, centred on sea level.
+  - It dies out over the shallows (`swell_depth_m: [5, 60]`, shallow to
+    deep, of the vertex's own depth).
   - Its octaves fade to their mean by the chunk's vertex spacing (the terrain
     noise's own `octave_weight` rule, cut-off `1 / (4 spacing)`, per chunk in
     `uChunkCentre.w`). So the swell flattens with distance through the LOD:
@@ -127,23 +127,23 @@ and no look gets the far look only.
   - With 20 m of amplitude the water stays within about −4 to +7 m.
 - **Shading.**
   - The near look tilts its normal by the gradient of the very field the
-    vertices are raised by (`swell_amplitude / 20`, and the depth factor),
+    vertices are raised by (`swell_amplitude_m / 20`, and the depth factor),
     computed analytically per vertex with the height and interpolated
     (`vSwell`). So the shading follows the drawn water, and its detail fades
     with the chunk's level like the geometry's. Evaluating the field again per
     pixel cost 0.8-1.6 ms a frame low over the sea on a GTX 1070 (32 lattice
     hashes a pixel, each five 32-bit integer multiplies).
-  - The field also shifts the small waves' phase (`fm_depth`), so the
+  - The field also shifts the small waves' phase (`fm_depth_rad`), so the
     dominant octave's tiling drifts.
 
 ## Colour by depth and foam
 
-- **Colour by depth.** Over shallow seabed the water goes from `shallow_color`
-  to the deep `water_color`: Beer–Lambert down and back up, with an e-folding
-  depth `shallow_depth` (`deepWaterShare`, `water.glsl`). Both looks use it.
-- **Shoreline foam.** Under `foam_depth` metres of water:
+- **Colour by depth.** Over shallow seabed the water goes from `shallow_colour`
+  to the deep `water_colour`: Beer–Lambert down and back up, with an e-folding
+  depth `shallow_depth_m` (`deepWaterShare`, `water.glsl`). Both looks use it.
+- **Shoreline foam.** Under `foam_depth_m` of water:
   - solid at the waterline;
-  - then lines along the depth contours, `foam_spacing` apart, running
+  - then lines along the depth contours, `foam_spacing_m` apart, running
     shoreward and shifted along the coast by the swell;
   - broken up by noise.
 

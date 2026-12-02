@@ -16,36 +16,41 @@ reads as a list of bodies and a body can be reused (see :mod:`config` for the
 rules, and ``docs/source/world_file.md`` for the keys)::
 
     home: planet                    # the home body (None: the first with terrain)
-    exposure: {...}                 # ExposureLook (the auto-exposure), or null
+    auto_exposure: {...}            # AutoExposureLook, or null
     sky: {...}                      # SkyLook: every field
     space_ambient: [r, g, b]
     bodies:
       - name: planet
-        position: [x, y, z]
-        density: 5514                 # or mass: kg
-        planet: {...}                 # PlanetSpec: every field, stamps, paints
+        position_m: [x, y, z]
+        density_kg_m3: 5514           # or mass_kg
+        radius_m: 6.0e5               # its terrain's too
+        terrain: {...}                # PlanetSpec: every field but its radius
         atmosphere: {...}             # AtmosphereParams, or null for airless
         clouds: {..., weather: {...}, genera: {...}}   # CloudLook, or null
         ocean: {...}                  # OceanLook, or null
         ambient: [r, g, b]
         exposure: ..
-        radius: null                  # the planet's (needed without one)
-        star: null                    # StarLook: this body is the sun
       - name: sun                     # the star: no terrain
-        position: [x, y, z]
-        density: 1408
-        planet: null
-        radius: 6.957e8
-        star: {color: [..], reference_distance: .., gain_points: [..], surface: {...},
-               corona: {...}}
+        position_m: [x, y, z]
+        density_kg_m3: 1408
+        terrain: null
+        radius_m: 6.957e8
+        is_star: true                 # default false; then StarLook's keys here:
+        colour: [..]
+        reference_distance_m: ..
+        gain_points: [..]
+        surface: {...}
+        corona: {...}
+        prominences: {...}
+        chromosphere: {...}
         atmosphere: null, clouds: null, ocean: null, ambient: .., exposure: ..
     fields:
       - name: ring
-        position: [x, y, z]
+        position_m: [x, y, z]
         axis: [x, y, z]               # its z axis (a ring's normal); or
                                       # orientation: [w, x, y, z]
-        spec: {...}                   # FieldSpec: shape, density, sizes, ...
-        ambient: .., exposure: .., far: .., haze: .., keep_outs: [..]
+        spec: {...}                   # FieldSpec: shape, density, sizes_m, ...
+        ambient: .., exposure: .., far_m: .., haze: .., keep_outs: [..]
 
 Positions are metres in the world frame; the game places its camera there.
 """
@@ -57,7 +62,7 @@ import logging
 import math
 import time
 from collections.abc import Callable, Generator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -78,10 +83,11 @@ from world_builder.terrain.chart import BodyChart
 from world_builder.terrain.planet import PlanetSpec
 from world_builder.world import (
     COLLISION_MASK,
+    AutoExposureLook,
     BodyLook,
-    ExposureLook,
     FieldLook,
     SkyLook,
+    StarLook,
     World,
 )
 
@@ -108,11 +114,11 @@ __all__ = [
 #: The shipped world files (and the bodies they link).
 WORLDS_PATH = Path(__file__).parent / "worlds"
 #: The shipped body files, for tools that draw one planet.
-SHIPPED_PLANETS = ("kerbin", "earth", "desert", "forest", "moon", "ice")
+SHIPPED_PLANETS = ("planet", "earth", "desert", "forest", "moon", "ice")
 #: The shipped field files, for tools that draw one field.
 SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
 
-_TOP = {"home", "exposure", "sky", "space_ambient", "bodies", "fields"}
+_TOP = {"home", "auto_exposure", "sky", "space_ambient", "bodies", "fields"}
 
 LOGGER = logging.getLogger(__name__)
 
@@ -136,7 +142,7 @@ class WorldSpec:
     bodies: tuple[BodyLook, ...] = ()
     fields: tuple[FieldLook, ...] = ()
     home: str | None = None
-    exposure: ExposureLook | None = None
+    auto_exposure: AutoExposureLook | None = None
     sky: SkyLook | None = None
     space_ambient: tuple[float, float, float] | None = None
 
@@ -159,9 +165,12 @@ class WorldSpec:
             if body.name == body_name:
                 spec = body.spec
                 if spec is None:  # no terrain: charted from (0, 0)
-                    return BodyChart(0.0, 0.0, body.radius, body.position)
+                    return BodyChart(0.0, 0.0, body.radius_m, body.position_m)
                 return BodyChart(
-                    spec.reference_lat, spec.reference_lon, spec.radius, body.position
+                    spec.reference_lat_deg,
+                    spec.reference_lon_deg,
+                    spec.radius_m,
+                    body.position_m,
                 )
         raise KeyError(body_name)
 
@@ -184,8 +193,8 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
         data = load_document(source)
     if "sun" in data:
         raise ConfigError(
-            "sun: the sun is a body now: an entry of bodies with planet: null, "
-            "a radius and a star block (docs/source/world_file.md)"
+            "sun: the sun is a body now: an entry of bodies with terrain: null, "
+            "a radius, is_star: true and its keys (docs/source/world_file.md)"
         )
     unknown = set(data) - _TOP
     if unknown:
@@ -196,9 +205,9 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
     kwargs: dict[str, Any] = {}
     if "home" in data:
         kwargs["home"] = build(str | None, data["home"], ctx, "home")
-    if "exposure" in data:
-        kwargs["exposure"] = build(
-            ExposureLook | None, data["exposure"], ctx, "exposure"
+    if "auto_exposure" in data:
+        kwargs["auto_exposure"] = build(
+            AutoExposureLook | None, data["auto_exposure"], ctx, "auto_exposure"
         )
     if "sky" in data:
         kwargs["sky"] = build(SkyLook | None, data["sky"], ctx, "sky")
@@ -230,7 +239,7 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
 
 
 def load_planet(source: Path | str) -> PlanetSpec:
-    """The planet of a body file (``planet:`` block) or of a world file's
+    """The planet of a body file (``terrain:`` block) or of a world file's
     first body (no window needed). Read once per file version: the specs are
     frozen, so callers share them.
 
@@ -264,11 +273,29 @@ def _locate(source: Path | str) -> tuple[str, int]:
 @functools.lru_cache(maxsize=64)
 def _planet(path: str, mtime: int) -> PlanetSpec:
     data = load_document(path)
-    if "planet" not in data and data.get("bodies"):
+    if "terrain" not in data and data.get("bodies"):
         data = data["bodies"][0]
-    if "planet" not in data:
-        raise ConfigError(f"{path}: has no planet")
-    return build(PlanetSpec, data["planet"], Context(Path(path).parent), "planet")
+    if "terrain" not in data:
+        raise ConfigError(f"{path}: has no terrain")
+    planet = _planet_data(data, "")
+    return build(PlanetSpec, planet, Context(Path(path).parent), "terrain")
+
+
+def _planet_data(data: dict, path: str) -> Any:
+    """A body's terrain block with the body's radius in it (a file gives it
+    once, at the body: the terrain's is that)."""
+    planet = data["terrain"]
+    where = f"{path}." if path else ""
+    if not isinstance(planet, dict):
+        return planet
+    if "radius_m" in planet:
+        raise ConfigError(
+            f"{where}terrain.radius_m: give it once, as the body's radius_m "
+            "(beside terrain:)"
+        )
+    if data.get("radius_m") is None:
+        raise ConfigError(f"{where}radius_m: is required (the body's)")
+    return {**planet, "radius_m": data["radius_m"]}
 
 
 @functools.lru_cache(maxsize=64)
@@ -281,26 +308,55 @@ def _field_spec(path: str, mtime: int) -> FieldSpec:
     return build(FieldSpec, data["spec"], Context(Path(path).parent), "spec")
 
 
+#: A body's keys in a file: BodyLook's (its spec as ``terrain``, its star's
+#: as ``is_star``), and its mass or density
+_BODY_KEYS = {f.name for f in fields(BodyLook)} - {"spec", "star"} | {
+    "terrain",
+    "density_kg_m3",
+}
+#: A star's keys, beside the body's when ``is_star: true``
+_STAR_KEYS = {f.name for f in fields(StarLook)}
+
+
 def _body(data: Any, base: Path, path: str) -> BodyLook:
     if not isinstance(data, dict):
         raise ConfigError(f"{path}: needs a mapping")
     data = dict(data)
     ctx = Context(base)
-    if "planet" not in data:
-        raise ConfigError(f"{path}.planet: is required (null: no terrain)")
-    planet = build(PlanetSpec | None, data.pop("planet"), ctx, f"{path}.planet")
+    if "star" in data:
+        raise ConfigError(
+            f"{path}.star: is now is_star: true, the star's keys (colour, "
+            "surface, corona, ...) beside the body's (docs/source/world_file.md)"
+        )
+    is_star = build(bool, data.pop("is_star", False), ctx, f"{path}.is_star")
+    # Unknown keys first: a body's keys wrapped in one of their own (a linked
+    # file's) would otherwise read as its first required key missing; a
+    # star's keys are a star's only
+    unknown = set(data) - _BODY_KEYS - (_STAR_KEYS if is_star else set())
+    if unknown:
+        raise ConfigError(f"{path}: unknown keys {sorted(unknown)}")
+    if "terrain" not in data:
+        raise ConfigError(f"{path}.terrain: is required (null: none)")
+    planet = build(PlanetSpec | None, _planet_data(data, path), ctx, f"{path}.terrain")
+    data.pop("terrain")
     ctx.planet = planet
-    mass = data.pop("mass", None)
-    density = data.pop("density", None)
+    star = None
+    if is_star:
+        star = {key: data.pop(key) for key in _STAR_KEYS if key in data}
+    data["star"] = None if star is None else build(StarLook, star, ctx, path)
+    mass = data.pop("mass_kg", None)
+    density = data.pop("density_kg_m3", None)
     if (mass is None) == (density is None):
-        raise ConfigError(f"{path}: give exactly one of mass (kg) and density (kg/m3)")
+        raise ConfigError(f"{path}: give exactly one of mass_kg and density_kg_m3")
     if mass is None:
         if planet is not None:
-            radius = planet.radius
+            radius = planet.radius_m
         else:
-            radius = _number(data.get("radius"), f"{path}.radius")
-        mass = _number(density, f"{path}.density") * 4.0 / 3.0 * math.pi * radius**3
-    data["mass"] = _number(mass, f"{path}.mass")
+            radius = _number(data.get("radius_m"), f"{path}.radius_m")
+        mass = (
+            _number(density, f"{path}.density_kg_m3") * 4.0 / 3.0 * math.pi * radius**3
+        )
+    data["mass_kg"] = _number(mass, f"{path}.mass_kg")
     data["spec"] = planet
     return build(BodyLook, data, ctx, path)
 
@@ -342,8 +398,8 @@ def world_to_yaml(spec: WorldSpec) -> str:
     out: dict[str, Any] = {}
     if spec.home is not None:
         out["home"] = spec.home
-    if spec.exposure is not None:
-        out["exposure"] = to_config(spec.exposure)
+    if spec.auto_exposure is not None:
+        out["auto_exposure"] = to_config(spec.auto_exposure)
     if spec.sky is not None:
         out["sky"] = to_config(spec.sky)
     if spec.space_ambient is not None:
@@ -352,7 +408,13 @@ def world_to_yaml(spec: WorldSpec) -> str:
     for body in spec.bodies:
         ctx = Context(planet=body.spec)
         dumped = to_config(body, ctx=ctx)
-        dumped["planet"] = dumped.pop("spec")
+        planet = dumped.pop("spec")
+        if isinstance(planet, dict):
+            planet.pop("radius_m")  # the body's
+        star = dumped.pop("star")
+        dumped = {"terrain": planet, **dumped}
+        if star is not None:
+            dumped |= {"is_star": True, **star}
         out["bodies"].append(dumped)
     out["fields"] = [to_config(f) for f in spec.fields]
     return dump_yaml(out)
@@ -549,7 +611,7 @@ def load_world(
         app,
         spec.bodies,
         sky=spec.sky,
-        exposure=spec.exposure,
+        auto_exposure=spec.auto_exposure,
         home=spec.home,
         settings=settings,
         clock=clock,

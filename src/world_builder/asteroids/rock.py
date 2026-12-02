@@ -59,9 +59,9 @@ class RockSpec:
     :ivar shape: the field's shapes
     :ivar seed: the field's seed
     :ivar index: the rock's prototype
-    :ivar radius: its bounding radius (before its detail), metres
+    :ivar radius_m: its bounding radius (before its detail), metres
     :ivar ice: its share of ice
-    :ivar patch_scale: its ice patches' size (``MaterialSpec.patch_scale``)
+    :ivar patch_scale: its ice patches' size (``MaterialSpec.patch_scale_radii``)
     :ivar detail_seed: its own detail's seed (its id, say)
     :ivar detail_m: that detail's amplitude, metres
     :ivar detail_wavelength_m: its largest wavelength, metres
@@ -73,7 +73,7 @@ class RockSpec:
     shape: ShapeSpec
     seed: int
     index: int
-    radius: float
+    radius_m: float
     ice: float = 0.0
     patch_scale: float = 1.5
     detail_seed: int = 0
@@ -111,12 +111,12 @@ class RockBody:
 
     def __init__(self, spec: RockSpec):
         self.spec = spec
-        self.grid = grid_for(spec.radius, ROCK_UV_PERIOD)
+        self.grid = grid_for(spec.radius_m, ROCK_UV_PERIOD)
         # The smallest radius with a margin: what can hide the far side.
         lowest = spec.lowest
         if lowest is None:
             lowest = float(self.shape.radius(face_grid_dirs(48).reshape(-1, 3)).min())
-        r = spec.radius
+        r = spec.radius_m
         self.height_bounds = (r * (0.95 * lowest - 1.0) - spec.detail_m, spec.detail_m)
         self._detail_seed = int(spec.detail_seed) & 0x7FFFFFFF
 
@@ -132,7 +132,7 @@ class RockBody:
         """:param dirs: (n, 3) unit directions, body frame
         :param min_wavelength: smaller detail fades out, metres
         :returns: (n,) metres from the rock's radius"""
-        r = self.spec.radius
+        r = self.spec.radius_m
         band = None if min_wavelength is None else min_wavelength / r
         surface = r * self.shape.radius(dirs, band)
         if self.spec.detail_m > 0.0:

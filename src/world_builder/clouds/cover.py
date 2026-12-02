@@ -48,7 +48,7 @@ def _blank() -> Texture:
     """A 1 x 1 texture with no cloud: the samplers' input without clouds."""
     texture = Texture("cloud_cover_blank")
     texture.setup_2d_texture(1, 1, Texture.T_unsigned_byte, Texture.F_rgba8)
-    texture.set_clear_color((0.0, 0.0, 0.0, 0.0))
+    texture.set_clear_colour((0.0, 0.0, 0.0, 0.0))
     texture.make_ram_image()
     return texture
 
@@ -192,14 +192,14 @@ _BUBBLE_FRAG = """
 uniform vec4 uBubbleColour;
 in vec3 vView;
 in vec3 vNormal;
-out vec4 p3d_FragColor;
+out vec4 p3d_FragColour;
 void main() {
     float facing = abs(dot(normalize(vNormal), normalize(-vView)));
     float rim = pow(1.0 - facing, 3.0);
     vec3 colour = uBubbleColour.rgb * (0.6 + 1.4 * rim);
     float alpha = clamp(uBubbleColour.a + rim, 0.0, 1.0);
     float cover = cloudCoverBefore(gl_FragCoord.xy, length(vView));
-    p3d_FragColor = vec4(colour, alpha * (1.0 - cover));
+    p3d_FragColour = vec4(colour, alpha * (1.0 - cover));
 }
 """
 

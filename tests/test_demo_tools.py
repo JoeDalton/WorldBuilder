@@ -29,8 +29,8 @@ def test_the_bench_scenes_are_the_world_simplified():
         assert bench.spec.has_vegetation is False
         assert bench.spec.has_ocean is ocean
         assert (bench.ocean is not None) is ocean
-        assert bench.spec.elevation.mountain_height == 600.0
-        assert bench.spec.radius == spec.radius and bench.spec.seed == spec.seed
+        assert bench.spec.elevation.mountain_height_m == 600.0
+        assert bench.spec.radius_m == spec.radius_m and bench.spec.seed == spec.seed
     assert set(frame_profile.BENCH_SCENES) == {"bench-sea", "bench-dry"}
     assert frame_profile.BENCH_POSES == ("ground", "bench_1500", "bench_10000")
 

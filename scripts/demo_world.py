@@ -211,7 +211,7 @@ class WorldDemo(ShowBase):
         self.disable_mouse()
         self._clock = ClockObject.get_global_clock()
         self.camLens.set_fov(70)
-        self.set_background_color(0.0, 0.0, 0.0, 1.0)
+        self.set_background_colour(0.0, 0.0, 0.0, 1.0)
         self.settings = settings or WorldSettings()
         self.speed = SPEED
         self.cam_world = np.zeros(3)
@@ -259,9 +259,11 @@ class WorldDemo(ShowBase):
             spec = self.home.look.spec
             return {
                 "body": self.home.name,
-                "lat": spec.reference_lat,
-                "lon": spec.reference_lon,
-                "alt": tools.ground_height(spec, spec.reference_lat, spec.reference_lon)
+                "lat": spec.reference_lat_deg,
+                "lon": spec.reference_lon_deg,
+                "alt": tools.ground_height(
+                    spec, spec.reference_lat_deg, spec.reference_lon_deg
+                )
                 + tools.START_CLEARANCE,
                 "heading": 0.0,
                 "pitch": -8.0,
@@ -276,9 +278,9 @@ class WorldDemo(ShowBase):
             return {"position": tuple(centre + a), **_look_along(b - a)}
         shape = look.spec.shape
         extent = {
-            Box: lambda s: max(s.half_size),
+            Box: lambda s: max(s.half_size_m),
             Sphere: lambda s: s.radius,
-            Annulus: lambda s: s.outer,
+            Annulus: lambda s: s.outer_m,
         }.get(type(shape), lambda s: 1000.0)(shape)
         return {
             "position": tuple(centre + (0.0, -START_EXTENT * extent, 0.0)),
@@ -477,8 +479,8 @@ class WorldDemo(ShowBase):
                 lines.append(others)
         lines.append(f"quality: {quality}")
         exposure = "off"
-        if self.world.world.auto_exposure:
-            exposure = f"x{self.world.world.exposure:.3g}"
+        if self.world.world.auto_exposure_on:
+            exposure = f"x{self.world.world.auto_exposure_factor:.3g}"
         lines.append(
             f"render: {depth.describe()}   auto-exposure (V) {exposure}"
             f"   corona (C) {self._corona_name()}"
@@ -653,11 +655,11 @@ class WorldDemo(ShowBase):
 
     def _toggle_exposure(self) -> None:
         world = self.world.world
-        world.auto_exposure = not world.auto_exposure
-        print(f"auto-exposure: {'on' if world.auto_exposure else 'off'}")
+        world.auto_exposure_on = not world.auto_exposure_on
+        print(f"auto-exposure: {'on' if world.auto_exposure_on else 'off'}")
 
     def _corona_name(self) -> str:
-        disc = self.world.world.sun_disc
+        disc = self.world.world.star_disc
         if disc is None or disc.corona is None:
             return "none"
         return disc.corona.field.value
@@ -666,7 +668,7 @@ class WorldDemo(ShowBase):
         """The star's corona: its file's field, the other one, none, and
         back (live, the look's other knobs kept)."""
         world = self.world.world
-        disc = world.sun_disc
+        disc = world.star_disc
         star = None if world.star is None else world.star.look.star
         if disc is None or star is None or star.corona is None:
             return
@@ -683,32 +685,31 @@ class WorldDemo(ShowBase):
         print(f"corona: {self._corona_name()}")
 
     def _chromosphere_name(self) -> str:
-        disc = self.world.world.sun_disc
-        if disc is None or disc.surface.chromosphere <= 0.0:
+        disc = self.world.world.star_disc
+        if disc is None or disc.chromosphere is None:
             return "off"
         return "on"
 
     def _toggle_chromosphere(self) -> None:
         """The star's chromosphere off, and back to its file's (live)."""
         world = self.world.world
-        disc = world.sun_disc
+        disc = world.star_disc
         if disc is None or world.star is None:
             return
-        own = world.star.look.star.surface
-        if own is None or own.chromosphere <= 0.0:
+        own = world.star.look.star.chromosphere
+        if own is None:
             return
-        gain = 0.0 if disc.surface.chromosphere > 0.0 else own.chromosphere
-        disc.set_surface(replace(disc.surface, chromosphere=gain))
+        disc.set_chromosphere(None if disc.chromosphere is not None else own)
         print(f"chromosphere: {self._chromosphere_name()}")
 
     def _prominences_name(self) -> str:
-        disc = self.world.world.sun_disc
+        disc = self.world.world.star_disc
         return "off" if disc is None or disc.prominences is None else "on"
 
     def _toggle_prominences(self) -> None:
         """The star's prominences off, and back to its file's (live)."""
         world = self.world.world
-        disc = world.sun_disc
+        disc = world.star_disc
         if disc is None or world.star is None:
             return
         own = world.star.look.star.prominences
