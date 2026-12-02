@@ -1447,6 +1447,93 @@ in pixels.
 billboards while they lived, 1.3-2 times their cost over open sky on a weak
 GPU, the same inside the slab, two-fifths in a dense cloud.
 
+## Motion
+
+[`motion.py`](../../src/world_builder/clouds/motion.py) moves the clouds
+with the game time: the world's clock (`load_world(clock=...)`, a callable
+returning seconds, frozen while the game is paused: SpaceFlight's
+`GameTimeManager.get_current_time`; `world_builder.clock.RealTimeClock` for
+an app without one). The clouds at a time are a pure function of it: no state
+builds up on the GPU, a game can jump to any time, and the CPU's mirrors
+(`density_on_sphere` and the rest) stay exact. The design and the literature:
+[the design](../superpowers/specs/2026-12-02-cloud-motion-design.md).
+
+**The weather stays where it is**: the weather, coverage and genus cubes do
+not move (rebuilding them takes seconds). Only the noise the clouds are cut
+from moves through them, so clouds form at the upwind edges of the covered
+areas and fade at the downwind ones. Measured on the CPU (10 m/s, a 40 km
+square of cumulus): 1 % of the cloud columns appear and 1 % vanish a minute
+beyond what the wind carried, 5 % in ten minutes; at the planet's steepest
+coverage edge 16 % vanish in ten minutes. Nothing pops: the life of the sky
+is the morph and the boiling below, not the edges. A hand-placed feature (a
+cumulonimbus) stays where it is while its turrets drift through it.
+
+Three motions, each an offset in noise space, so none costs a texture fetch
+(`CloudWind`, world file `clouds.wind`; null: still):
+
+- **The wind** (`speed_mps`, `toward_deg`, and the high layer's
+  `high_speed_mps`, `high_toward_deg`) turns the whole noise about the
+  planet's centre: the noise is read at `uCloudSpin * p`, the weather at `p`
+  (`noiseCoord`, `recipePosition`, `macroCover`; the cirrus's patterns at
+  `uHighSpin * q`). A rotation keeps every cloud's height anywhere on the
+  sphere (a flat offset would tilt out of the horizontal, 10 degrees at
+  100 km on a 600 km planet). The winds blow as given at `at_deg`, else the
+  planet's reference point (the genera's focus with genera).
+- **The morph** (`morph`): octave 2 drifts against octave 1, at
+  `MORPH_SHARE` (0.1) of the wind, `MORPH_TURN_DEG` (60 degrees) off it. The
+  shapes change instead of sliding rigidly, as in the two reference
+  Shadertoys the user found (the base and the detail scrolled at different
+  velocities). Octave 1 and the 8 km cell octave go with the wind alone.
+- **The boiling** (`boil`, a factor on `BOIL_MPS`, metres a second by
+  genus or cloud type: cumulus 1.5, convective 2, cumulonimbus 3,
+  stratocumulus and altocumulus 0.3, altostratus 0.1, stratus, nimbostratus
+  and cirrus 0): octaves 3 and 4 and the march's billows rise through the
+  cloud, each with a sideways churn of its own (`BOIL_PARTS`), so they slide
+  past each other. The billows' curl stays with the cloud, so the lumps
+  deform as they rise through its swirls. The boil's "up" is the vertical
+  at the winds' reference point: a fixed direction (one varying over the
+  sphere would stretch the noise without bound); far from it the boil leans,
+  adding at most its own speed of sideways drift.
+
+Each offset wraps modulo the noise's tile (64 units; the billows' 640, a
+whole number of tiles for their finer sample at 2.3 times), so the
+precision holds for hours of game time. `uGenusMotion` holds them, four
+`vec4`s a genus slot (`MOTION_ROWS`; the deck's last, genus 0's), written in
+place once a frame (`CloudMarch.set_motion`, from `PlanetClouds.update`).
+
+**The bakes follow.** The light volume and the cloud shadow maps hold the
+two coarse octaves. Each keeps the motion it was baked at, and the readers'
+chart turns with the clouds since (`turn_chart_rows`: a chart lookup is
+`dot(p, axis)`, so reading at the clouds' old place is reading with the
+axes turned; no shader change). They are baked again once the clouds turned
+past `SPIN_TOLERANCE` (the sun's own, 0.05 degrees: about 50 s at 10 m/s on
+a 600 km planet) or octave 2 drifted `DRIFT_TOLERANCE` (150 m) since
+(`motion.stale`): where the fixed weather slid under the clouds the turned
+chart is only close. The light volume's bake keeps the motion it started
+with on its card, as it keeps its sun. The CPU's shade
+(`field_setup.sun_visibility`) marches the moved field
+(`moved_deck_field`) and caches by `SHADE_SECONDS` (2 s) of game time.
+
+**The resolve** reprojects the history from where the clouds were: the
+camera's move less the clouds' over the frame, at the camera's column in
+the slab's middle (`CloudMarch.cloud_move`). Boiling and the morph are left
+to its variance clamp; the high layer's motion is not reprojected.
+
+**Scripts**: the demo runs the clock in real time (`]` / `[` twice or half
+as fast, `O` pause, `BACKSPACE` back to 0; `--cloud-time`, `--time-scale`).
+The shots and benchmarks freeze it at 0 unless asked (`--cloud-time`,
+`--time-scale`), so their pictures and times are as before.
+[`scripts/cloud_timelapse.py`](../../scripts/cloud_timelapse.py) shoots a
+time-lapse from fixed views, a picture every `--step` game seconds.
+
+**Not yet**: the hand-placed features standing still (moving them would mean
+reading the weather's feature discs moved, with their calibration); the
+boil's velocity varying in space (rising by the convective depth, spreading
+at the tops) needs two phases crossfaded with a histogram-preserving blend
+(the design's phase 2), one more fetch a sample in the cloud's skin; the
+winds from the weather's own (they are given); a lean of the towers
+downwind.
+
 ## Testing
 
 The headless tests check the CPU side: the field and its calibration

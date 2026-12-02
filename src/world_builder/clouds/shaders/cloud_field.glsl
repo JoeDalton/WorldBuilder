@@ -6,7 +6,14 @@
 // march (sun_optical_depth_on_sphere), which the far deck's lighting table is
 // averaged from (deck_light_table).
 uniform sampler3D cloudNoise;    // one tileable octave of value noise, R8
-uniform vec3  noiseOffset;       // wind advection, in METRES
+// The clouds' motion (clouds.motion; docs/superpowers/specs/
+// 2026-12-02-cloud-motion-design.md): the wind's turn of the noise about the
+// planet's centre (the noise read at uCloudSpin * p, the weather at p), and
+// each genus's moving offsets, MOTION_ROWS vec4s a genus slot (the deck's
+// last), noise units: octave 2's drift, octave 3's and octave 4's boiling,
+// the march's billows'. Identity and zeros: still.
+uniform mat3  uCloudSpin;
+uniform vec4  uGenusMotion[44];  // (MAX_GENERA + 1) * MOTION_ROWS
 uniform float noiseSize;         // volume resolution, for the coord → uvw divide
 uniform vec3  sunDir;            // FROM the scene TOWARD the sun, normalised
 
@@ -88,6 +95,7 @@ const int GENUS_VEC4S = 16;           // noise.GENUS_VEC4S
 const int MAX_GENERA = 10;            // noise.MAX_GENERA
 const int DETAIL_LEVELS = 8;          // noise.DETAIL_LEVELS
 const int DECK_LAYER = MAX_GENERA * DETAIL_LEVELS;
+const int MOTION_ROWS = 4;            // motion.MOTION_ROWS
 const int MAX_SKY_BANDS = 4;          // march.MAX_SKY_BANDS
 const int SHIFT_TABLE_SIZE = 256;     // weather.SHIFT_TABLE_SIZE: genusShift's width
 // A noise lattice cell, in noise coordinates (noise.NOISE_FEATURE).
@@ -100,7 +108,13 @@ const float CLOUD_SHADOW_STEP_SCALE = 2.0;
 // so these are cached uniform reads.
 struct Field {
     vec3  noiseScale;
-    vec3  noiseOrigin;    // decorrelating offset plus wind advection
+    vec3  noiseOrigin;    // the decorrelating offset
+    // Its genus's moving offsets (uGenusMotion), noise units: octave 2's,
+    // octave 3's, octave 4's, the billows'.
+    vec3  drift2;
+    vec3  boil3;
+    vec3  boil4;
+    vec3  billowShift;
     vec4  octaveScales;
     vec4  octaveWeights;
     int   octaves;        // octaves evaluated; the rest count as their mean
@@ -186,9 +200,12 @@ Field getField(int layer) {
     f.threshLo        = v0.w;
     f.octaveScales    = layerParams[b + 1];
     f.octaveWeights   = layerParams[b + 2];
-    // Wind arrives in metres and is scaled per layer, so every layer stays locked
-    // to its own field whatever its feature size.
-    f.noiseOrigin     = v3.xyz + noiseOffset * f.noiseScale;
+    f.noiseOrigin     = v3.xyz;
+    int m = min(genus, MAX_GENERA) * MOTION_ROWS;
+    f.drift2          = uGenusMotion[m].xyz;
+    f.boil3           = uGenusMotion[m + 1].xyz;
+    f.boil4           = uGenusMotion[m + 2].xyz;
+    f.billowShift     = uGenusMotion[m + 3].xyz;
     f.threshHi        = v3.w;
     f.slabBase        = v4.x;
     f.slabThickness   = v4.y;
@@ -257,6 +274,12 @@ float sampleNoise(vec3 coord) {
     return texture(cloudNoise, coord / noiseSize).r;
 }
 
+// The field's noise coordinates of the planet-frame point p: turned by the
+// wind (uCloudSpin), scaled, offset (noise.field_coords).
+vec3 noiseCoord(Field f, vec3 p) {
+    return (uCloudSpin * p) * f.noiseScale + f.noiseOrigin;
+}
+
 // Constant per-octave offsets (drifting ones would make the clouds boil). MUST
 // match OCTAVE_OFFSETS in noise.py, which drives placement; a test reads this file.
 const vec3 OCTAVE_2_OFFSET = vec3( 0.31,  0.73,  0.19);
@@ -275,10 +298,10 @@ const vec3 CELL_OFFSET = vec3(0.13, 0.59, 0.37);
 // it keeps the coverage (noise.fbm's octaves).
 float highOctaves(Field f, vec3 coord) {
     float third = f.octaves >= 3
-        ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET)
+        ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3)
         : f.octaveMean;
     float fourth = f.octaves >= 4
-        ? sampleNoise(OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET)
+        ? sampleNoise(OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET + f.boil4)
         : f.octaveMean;
     return third * f.octaveWeights.z + fourth * f.octaveWeights.w;
 }
@@ -375,7 +398,7 @@ const vec3 ANVIL_OFFSET = vec3(0.71, 0.29, 0.53);
 float anvilLow(Field f, vec3 coord) {
     vec3 c = coord * ANVIL_SCALE + ANVIL_OFFSET;
     return sampleNoise(c * f.octaveScales.x) * f.octaveWeights.x
-         + sampleNoise(c * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
+         + sampleNoise(c * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2) * f.octaveWeights.y;
 }
 
 // The column's fbm (noise.anvil_fbm), v its two coarse octaves (the cell's
@@ -465,7 +488,7 @@ float cloudDensityAt(Field f, vec3 p, vec3 weather) {
     if (h <= 0.0 || h >= 1.0) return 0.0;
     vec3 bias = fieldBias(f, h, weather);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return 0.0;  // no cloud here
-    vec3 coord = p * f.noiseScale + f.noiseOrigin;
+    vec3 coord = noiseCoord(f, p);
     // Exact early-outs: the octaves still to come add at most their maxima,
     // and at or below the threshold the smoothstep is 0. Clear air then costs
     // one or two noise fetches, not four (plus the weather's, on a planet).
@@ -482,7 +505,7 @@ float cloudDensityAt(Field f, vec3 p, vec3 weather) {
     if (bias.x <= -NO_CLOUD_LIFT) return shelf;
     float v = sampleNoise(coord * f.octaveScales.x) * f.octaveWeights.x + cell;
     if (aw <= 0.0 && v + f.octaveWeights.y + bias.x + rest <= f.threshLo) return shelf;
-    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
+    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2) * f.octaveWeights.y;
     if (aw <= 0.0 && v + bias.x + rest <= f.threshLo) return shelf;
     float column = smoothstep(f.threshLo, f.threshHi, anvilSoftened(
         f, anvilColumnValue(f, coord, v, low, mean, aw) + bias.x, h, weather.y));
@@ -504,7 +527,7 @@ bool cloudColumnAt(Field f, vec3 p, vec3 weather, out float raw, out float fill,
     if (h <= 0.0 || h >= 1.0) return false;
     vec3 bias = fieldBias(f, h, weather);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return false;
-    vec3 coord = p * f.noiseScale + f.noiseOrigin;
+    vec3 coord = noiseCoord(f, p);
     // The early-outs and the anvil's octaves as cloudDensityAt's.
     float rest = highOctavesMax(f);
     float mean = f.octaveMean * (f.octaveWeights.z + f.octaveWeights.w);
@@ -516,7 +539,7 @@ bool cloudColumnAt(Field f, vec3 p, vec3 weather, out float raw, out float fill,
     if (bias.x <= -NO_CLOUD_LIFT) return shelf > 0.0;
     float v = sampleNoise(coord * f.octaveScales.x) * f.octaveWeights.x + cell;
     if (aw <= 0.0 && v + f.octaveWeights.y + bias.x + rest <= f.threshLo) return shelf > 0.0;
-    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
+    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2) * f.octaveWeights.y;
     if (aw <= 0.0 && v + bias.x + rest <= f.threshLo) return shelf > 0.0;
     raw = anvilSoftened(f, anvilColumnValue(f, coord, v, low, mean, aw) + bias.x, h,
                         weather.y);
@@ -572,8 +595,9 @@ vec4 recipeFrame() {
 // The recipe's coordinates of p, metres (noise.recipe_position): squeezed
 // along the frame's east by the stretch, the height in the slab by the
 // vertical stretch (about the slab's base), moved by the field's noise
-// origin (its offset and the wind).
+// origin (its offset), the point first turned by the wind.
 vec3 recipePosition(Field f, vec3 p) {
+    p = uCloudSpin * p;  // the wind's turn (noise.spun)
     float r = length(p);
     vec3 q = p;
     if (f.stretch > 1.0) {
@@ -685,12 +709,13 @@ float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
     float value = f.octaveWeights.x * recipeOctave(
         f, 0, coord * f.octaveScales.x, unit / f.octaveScales.x, footprint);
     value += f.octaveWeights.y * recipeOctave(
-        f, 1, coord * f.octaveScales.y + OCTAVE_2_OFFSET, unit / f.octaveScales.y, footprint);
+        f, 1, coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2, unit / f.octaveScales.y,
+        footprint);
     value += f.octaveWeights.z * recipeOctave(
-        f, 2, OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET,
+        f, 2, OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3,
         unit / f.octaveScales.z, footprint);
     value += f.octaveWeights.w * recipeOctave(
-        f, 3, OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET,
+        f, 3, OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET + f.boil4,
         unit / f.octaveScales.w, footprint);
     float meanF1 = recipeFrame().w;
     // What the faded octaves would have spread the value by (the march's
@@ -766,7 +791,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) {
         return 0.0;
     }
-    vec3 coord = position * f.noiseScale + f.noiseOrigin;
+    vec3 coord = noiseCoord(f, position);
     // The anvil's and the shelf's octaves as cloudDensityAt's (mean and shift
     // carry the cell's here).
     float aw = anvilWeight(f, h, weather.y);
@@ -782,7 +807,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
             && (first + f.octaveWeights.y) * f.shadowGain + shift + bias.x <= f.threshLo) {
         return shelf;
     }
-    float pair = first + sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET)
+    float pair = first + sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2)
                        * f.octaveWeights.y;
     pair = mix(pair, low, aw);
     float column = smoothstep(f.threshLo, f.threshHi,
@@ -816,7 +841,7 @@ float slabOpticalDepthCell(Field f, vec3 start, vec3 dir, float stepLength,
 
 float slabOpticalDepthAt(Field f, vec3 start, vec3 dir, float stepLength, int steps,
                          vec3 weather) {
-    float cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+    float cell = cellShift(f, noiseCoord(f, start), weather.y);
     return slabOpticalDepthCell(f, start, dir, stepLength, steps, weather, cell);
 }
 
@@ -910,7 +935,7 @@ bool cloudShadowMarch(Field f, samplerCube weatherCube, vec3 p, vec3 dir, int ma
     if (chord <= 0.0) {
         return false;
     }
-    cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+    cell = cellShift(f, noiseCoord(f, start), weather.y);
     if (f.recipe != 0) {
         return true;  // the early-out bounds the convective field's octaves
     }
@@ -1109,7 +1134,7 @@ float skyShadowLevels(vec3 p, vec3 dir, int maxSteps, float stepScale, bool cut,
             }
 #endif
             vec3 weather = genusWeatherAt(g, start).gba;
-            float cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+            float cell = cellShift(f, noiseCoord(f, start), weather.y);
             if (atStart && f.recipe == 0) {
                 // cloudShadowMarch's exact early-out: the weather leaves no cloud.
                 float most = f.octaveWeights.x + f.octaveWeights.y;
@@ -1130,7 +1155,7 @@ float skyShadowLevels(vec3 p, vec3 dir, int maxSteps, float stepScale, bool cut,
             for (int i = 0; i < steps; i++, position += increment) {
                 if (!atStart) {
                     weather = genusWeatherAt(g, position).gba;
-                    cell = cellShift(f, position * f.noiseScale + f.noiseOrigin, weather.y);
+                    cell = cellShift(f, noiseCoord(f, position), weather.y);
                 }
 #ifdef CLOUD_RECIPE_SHADOWS
                 float density = (f.recipe != 0

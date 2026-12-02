@@ -51,6 +51,7 @@ from panda3d.core import (
     Texture,
 )
 
+from world_builder.clouds.motion import stale, turn_chart_rows
 from world_builder.terrain.chart import TangentFrame, latlon
 from world_builder.utils import sun_moved
 
@@ -64,6 +65,9 @@ RECENTRE = 0.25
 
 class _Map:
     """One cloud shadow map: its buffer, its card and its chart."""
+
+    motion: Any = None
+    chart_rows: np.ndarray | None = None
 
     def __init__(
         self,
@@ -108,6 +112,10 @@ class _Map:
         self.steps = PTA_int.empty_array(1)
         card.set_shader_inputs(uMapChart=self.chart, uMapSteps=self.steps)
         self.drawn: tuple | None = None  # (centre, sun, steps, layer) drawn
+        #: The clouds' motion it was drawn at and its chart then: the
+        #: receivers' chart turns with the clouds since (:meth:`follow`)
+        self.motion: Any = None
+        self.chart_rows: np.ndarray | None = None
 
     def rebind(self) -> None:
         """Take the field's inputs again, from the clouds' volume now (a change
@@ -116,9 +124,16 @@ class _Map:
         self.drawn = None
 
     def draw(
-        self, up: np.ndarray, sun: np.ndarray, steps: int, layer: int, base: float
+        self,
+        up: np.ndarray,
+        sun: np.ndarray,
+        steps: int,
+        layer: int,
+        base: float,
+        motion: Any = None,
     ) -> None:
-        """Draw the map this frame, centred under *up* (planet frame)."""
+        """Draw the map this frame, centred under *up* (planet frame), the
+        clouds as they are at *motion* (the live inputs: drawn at once)."""
         lat, lon = latlon(up[None])
         frame = TangentFrame.at(float(lat[0]), float(lon[0]))
         self.chart[0] = LVecBase4f(*frame.up, base)
@@ -128,12 +143,30 @@ class _Map:
         self.buffer.set_active(True)
         self.buffer.set_one_shot(True)
         self.drawn = (frame.up, sun.copy(), steps, layer)
+        self.motion = motion
+        self.chart_rows = np.array([list(self.chart[k]) for k in range(4)])
+
+    def follow(self, motion: Any) -> None:
+        """Turn the receivers' chart with the clouds from the motion it was
+        drawn at to *motion* (:func:`motion.turn_chart_rows`)."""
+        if self.chart_rows is None or self.motion is None or motion is None:
+            return
+        rows = turn_chart_rows(self.chart_rows, self.motion.spin, motion.spin)
+        for k, row in enumerate(rows):
+            self.chart[k] = LVecBase4f(*(float(v) for v in row))
 
     def wanted(
-        self, up: np.ndarray, sun: np.ndarray, steps: int, layer: int, base: float
+        self,
+        up: np.ndarray,
+        sun: np.ndarray,
+        steps: int,
+        layer: int,
+        base: float,
+        motion: Any = None,
     ) -> bool:
-        """Whether it must be drawn again for this camera, sun and layer."""
-        if self.drawn is None:
+        """Whether it must be drawn again for this camera, sun and layer,
+        or the clouds moved past the tolerances (:func:`motion.stale`)."""
+        if self.drawn is None or stale(self.motion, motion):
             return True
         centre, drawn_sun, drawn_steps, drawn_layer = self.drawn
         moved = float(np.arccos(np.clip(up @ centre, -1.0, 1.0))) * base
@@ -281,9 +314,11 @@ class CloudShadowMaps:
             return
         bands = getattr(caster, "sky_bands", None) or [caster.shadow_field.slab]
         base = clouds.radius + bands[0][0]
+        motion = getattr(clouds, "motion", None)
         for shadow_map in self.pair:
-            if shadow_map.wanted(up, sun, steps, layer, base):
-                shadow_map.draw(up, sun, steps, layer, base)
+            if shadow_map.wanted(up, sun, steps, layer, base, motion):
+                shadow_map.draw(up, sun, steps, layer, base, motion)
+            shadow_map.follow(motion)
         self._on[0] = 1
 
     def _destroy_maps(self) -> None:

@@ -325,6 +325,7 @@ def main() -> None:
         help="a bench scene (BENCH_SCENES) and its poses instead of the default",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
     args = parser.parse_args()
     tools.window_config("Frame profile", args.size, args.offscreen, vsync=False)
@@ -332,7 +333,7 @@ def main() -> None:
     path = args.world
     if args.scene:
         path = _bench_world(path, BENCH_SCENES[args.scene])
-    demo = WorldDemo(path, settings=settings)
+    demo = WorldDemo(path, settings=settings, clock=tools.clock_from_args(args))
     demo.setFrameRateMeter(False)
     print(tools.describe_window(demo))
     win = demo.win

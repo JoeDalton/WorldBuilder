@@ -22,6 +22,7 @@ from panda3d.core import (
     loadPrcFileData,
 )
 
+from world_builder.clock import RealTimeClock
 from world_builder.post import FSR1
 from world_builder.quality import QualityLevel
 from world_builder.settings import SECTIONS, WorldSettings
@@ -90,6 +91,30 @@ def describe_window(demo: ShowBase) -> str:
     samples = win.get_fb_properties().get_multisamples()
     msaa = f", MSAA x{samples}" if samples > 1 else ""
     return f"{kind} {win.get_x_size()}x{win.get_y_size()}{msaa}"
+
+
+def add_clock_arguments(parser: argparse.ArgumentParser, scale: float = 0.0) -> None:
+    """The game clock's arguments (the clouds move with it): ``--cloud-time``
+    (seconds) and ``--time-scale`` (game seconds a real second; 0 frozen:
+    shots and benchmarks are taken at one time by default)."""
+    parser.add_argument(
+        "--cloud-time",
+        type=float,
+        default=0.0,
+        help="the game time the clouds start at, seconds (default 0)",
+    )
+    parser.add_argument(
+        "--time-scale",
+        type=float,
+        default=scale,
+        help=f"game seconds a real second, 0 frozen (default {scale:g})",
+    )
+
+
+def clock_from_args(args: argparse.Namespace) -> RealTimeClock:
+    """:returns: the game clock :func:`add_clock_arguments`' arguments ask
+    for"""
+    return RealTimeClock(start=args.cloud_time, scale=args.time_scale)
 
 
 def add_quality_arguments(parser: argparse.ArgumentParser) -> None:

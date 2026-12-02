@@ -1027,9 +1027,9 @@ def test_the_shader_takes_the_cirrus_constants():
     body = body[: body.index("\n}\n")]
     for name, offset in CI_OFFSETS.items():
         assert "vec3({}, {}, {})".format(*offset) in body, name
-    # Read once at the sheet point, not at jittered samples
+    # Read once at the sheet point (turned by the upper wind), not at jittered samples
     high = march[march.index("void highCrossing(") :]
-    assert "cirrusStreaks(q, dir" in high[: high.index("\n}\n")]
+    assert "cirrusStreaks(drifted, dir" in high[: high.index("\n}\n")]
     assert "uniform sampler2DArray highWind;" in march
 
 

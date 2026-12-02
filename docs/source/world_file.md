@@ -47,7 +47,8 @@ the world, not defining it: the room a level keeps clear in some fields
 (`keep_outs={"field name": [KeepOut, ...]}`, added to the file's; an unknown
 field name is a `ConfigError`), every terrain's into mask for collisions (`collision_mask`: bodies' ground and
 fields' rocks are all solid from the start, nothing to enable), the quality
-(`WorldSettings`), where chunks are generated, the game's clock, and any other
+(`WorldSettings`), where chunks are generated, the game's clock (the clouds move with it;
+`world_builder.clock.RealTimeClock` is one for an app without its own), and any other
 `World` argument that is the game's (`lights`, `light_scale`, `light_period`).
 `parse_world(path)` reads a file without a window (to check it, or to read what
 a world is made of); `world_to_yaml(spec)` writes one back.
@@ -222,6 +223,10 @@ Conventions of the few types that are not plain mappings of fields:
   `{lat_deg, lon_deg, preset, heading_deg}`. Its planet is the body's, never written
   in the file. `clouds.genera` has the genera and their `features`; its weather
   is the cloud's own unless it gives one.
+- **Wind**: `clouds.wind` is a `CloudWind` (`speed_mps`, `toward_deg` clockwise
+  from north, `high_speed_mps`, `high_toward_deg`, `boil`, `morph`, `at_deg`),
+  how the clouds move with the game's clock ([Motion](clouds.md#motion)); null:
+  they stand.
 - **Stamps and paints** (`terrain.stamps`, `paints`, `density_paints`) place
   an image by latitude, longitude and size in metres (`placement: {lat_deg,
   lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's

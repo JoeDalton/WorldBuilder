@@ -93,6 +93,7 @@ from panda3d.core import (
 )
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
+from world_builder.clouds import motion as cloud_motion
 from world_builder.clouds.cloud import (
     PRESETS,
     CloudSettings,
@@ -1822,7 +1823,12 @@ class _MarchLayer:
         self._previous = None
 
     def update(
-        self, app: Any, frame: int, camera: np.ndarray, slab_distance: float = 0.0
+        self,
+        app: Any,
+        frame: int,
+        camera: np.ndarray,
+        slab_distance: float = 0.0,
+        cloud_move: ArrayLike = (0.0, 0.0, 0.0),
     ) -> None:
         """Per frame: this frame's pixel of each block, the view's clip space
         to the render frame (the march) and to the camera's surroundings now
@@ -1832,6 +1838,9 @@ class _MarchLayer:
         :param camera: the camera in the planet frame, float64
         :param slab_distance: how far the clouds' slab is, metres (the
             history's jump limit grows with it)
+        :param cloud_move: how far the clouds moved since the last frame
+            (their wind: :meth:`CloudMarch.cloud_move`), planet frame: the
+            history is taken from where they were
         """
         projection = self.lens.get_projection_mat()
         if self.depth_mode == DEPTH_REVERSED_01:
@@ -1867,7 +1876,9 @@ class _MarchLayer:
             )
             # A point relative to the camera now, as it was relative to the
             # camera then (float64 for the move, float32 only near the camera).
-            previous = LMatrix4f.translate_mat(LVecBase3f(*moved)) * last_rel_to_clip
+            # The clouds' own move too: a cloud now at p was at p - move.
+            carried = moved - np.asarray(cloud_move, dtype=np.float64)
+            previous = LMatrix4f.translate_mat(LVecBase3f(*carried)) * last_rel_to_clip
         self._previous = (rel_to_clip, camera.copy(), LMatrix4f(turned))
 
         # The block: the moving one as soon as the view moves, the still one
@@ -1905,6 +1916,14 @@ class _MarchLayer:
             + [p.buffer for p in self.resolves + ground]
         ):
             app.graphicsEngine.remove_window(buffer)
+
+
+def _mat3_input(matrix: np.ndarray) -> LMatrix4f:
+    """A 3 x 3 for a GLSL ``mat3`` uniform (Panda takes a 4 x 4's upper-left
+    3 x 3), so that the shader's ``M * v`` is *matrix* @ v."""
+    m = np.eye(4)
+    m[:3, :3] = matrix
+    return LMatrix4f(*m.T.ravel())
 
 
 @dataclass
@@ -1986,6 +2005,22 @@ class _GenusCaster:
     @property
     def _deck_field(self):
         return self._genus.deck_field
+
+    def moved_deck_field(self) -> DensityField:
+        """Its far level's field as the clouds' motion has it now (the
+        CPU's shade: :func:`field_setup.genus_sun_depth`)."""
+        motion = self._march.motion
+        field = self._genus.deck_field
+        if motion is None:
+            return field
+        return motion.moved(field, self._march.genus_key(self._index), DETAIL_SCALE)
+
+    @property
+    def motion_time(self) -> float:
+        """The clouds' motion's time (0 without one): the CPU's shade
+        cache follows it."""
+        motion = self._march.motion
+        return 0.0 if motion is None else motion.time_s
 
     @property
     def _deck_optics(self):
@@ -2245,6 +2280,22 @@ class CloudMarch:
         self._genus_mask[0] = ALL_GENERA_MASK
         self._layer_count = PTA_int.empty_array(1)
         self._layer_count[0] = self._layers_used
+        # The clouds' motion (set_motion; cloud_field.glsl's uCloudSpin,
+        # uGenusMotion; cloud_march.glsl's uHighSpin): still until set.
+        self._cloud_type = cloud_type
+        # (mat3 uniforms: Panda takes a 4 x 4's upper-left 3 x 3)
+        self._spin = PTA_LMatrix4f.empty_array(1)
+        self._spin[0] = LMatrix4f.ident_mat()
+        self._high_spin = PTA_LMatrix4f.empty_array(1)
+        self._high_spin[0] = LMatrix4f.ident_mat()
+        self._genus_motion = PTA_LVecBase4f.empty_array(
+            (MAX_GENERA + 1) * cloud_motion.MOTION_ROWS
+        )
+        for k in range(len(self._genus_motion)):  # (not zeroed when made)
+            self._genus_motion[k] = LVecBase4f(0.0, 0.0, 0.0, 0.0)
+        #: The motion now (:meth:`set_motion`), and the one before it
+        self.motion: cloud_motion.CloudMotion | None = None
+        self._last_motion: cloud_motion.CloudMotion | None = None
         self._inputs: dict[str, Any] = {
             "layerParams": self._layer_params,
             "genusLevelOffset": self._level_offsets,
@@ -2252,7 +2303,9 @@ class CloudMarch:
             "cloudNoise": build_noise_texture(volume),
             "cloudCells": _cells_texture(),
             "noiseSize": float(NOISE_SIZE),
-            "noiseOffset": Vec3(0, 0, 0),
+            "uCloudSpin": self._spin,
+            "uGenusMotion": self._genus_motion,
+            "uHighSpin": self._high_spin,
             "deckLightCosMin": DECK_LIGHT_COS_MIN,
             "planetRadius": self.radius,
             "uOwnAtmosphere": -1 if atmosphere is None else int(atmosphere),
@@ -2707,7 +2760,8 @@ class CloudMarch:
             planetRadius=self.radius,
             sunDir=self._sun,
             noiseSize=float(NOISE_SIZE),
-            noiseOffset=Vec3(0, 0, 0),
+            uCloudSpin=self._spin,
+            uGenusMotion=self._genus_motion,
             deckLightCosMin=DECK_LIGHT_COS_MIN,
             uCloudDebug=0,
             genusCoverA=_no_coverage(),
@@ -2732,6 +2786,56 @@ class CloudMarch:
         """The share of the sun the clouds leave points (all the genera's:
         :func:`field_setup.sun_visibility`)."""
         return self._union.sun_visibility(*args, **kwargs)
+
+    def genus_key(self, index: int) -> str:
+        """Genus *index*'s name, or the cloud type's without genera: its
+        boiling's key (:data:`motion.BOIL_MPS`)."""
+        name = self._genera[index].name
+        return name if name is not None else self._cloud_type.value
+
+    def moved_field(self, index: int) -> DensityField:
+        """Genus *index*'s field as it is now (its motion's: for the CPU's
+        mirrors), or as it is without motion."""
+        field = self._genera[index].field
+        if self.motion is None:
+            return field
+        return self.motion.moved(field, self.genus_key(index), DETAIL_SCALE)
+
+    def set_motion(self, motion: cloud_motion.CloudMotion) -> None:
+        """The clouds as they are at *motion*'s time (:mod:`motion`): the
+        wind's turn, octave 2's drift and the boiling, written in place to
+        every pass, bake and shaded node."""
+        self._last_motion = self.motion
+        self.motion = motion
+        self._spin[0] = _mat3_input(motion.spin)
+        self._high_spin[0] = _mat3_input(motion.high_spin)
+        # The genera's slots and the deck's (the others stay zero)
+        rows_per = cloud_motion.MOTION_ROWS
+        for slot in [*range(len(self._genera)), MAX_GENERA]:
+            index = slot if slot < len(self._genera) else 0
+            offsets = motion.offsets(
+                self._genera[index].field, self.genus_key(index), DETAIL_SCALE
+            )
+            for r in range(rows_per):
+                self._genus_motion[slot * rows_per + r] = LVecBase4f(*offsets[r], 0.0)
+
+    def motion_snapshot(self) -> tuple:
+        """The motion's inputs as they are now, copied: (``uCloudSpin``'s
+        matrix, ``uGenusMotion``'s rows), for a bake that keeps them while it
+        takes several frames (the light volume)."""
+        return LMatrix4f(self._spin[0]), [LVecBase4f(v) for v in self._genus_motion]
+
+    def cloud_move(self, camera: np.ndarray) -> np.ndarray:
+        """How far the low clouds over *camera* (planet frame) moved since
+        the motion before, metres, planet frame (the resolve's
+        reprojection follows it)."""
+        if self.motion is None or self._last_motion is None:
+            return np.zeros(3)
+        mid = sum(g.field.slab[0] + 0.5 * g.field.slab[1] for g in self._genera)
+        point = (
+            camera / np.linalg.norm(camera) * (self.radius + mid / len(self._genera))
+        )
+        return self.motion.carried(self._last_motion, point) - point
 
     # ── public ────────────────────────────────────────────────────────────
 
@@ -2872,9 +2976,10 @@ class CloudMarch:
                     layer.resize(size)
             self._frame[0] += 1
             slab_distance = self._slab_distance(cam)
+            move = self.cloud_move(cam)
             for layer in self._layers:
                 if layer.active:
-                    layer.update(self._app, self._frame[0], cam, slab_distance)
+                    layer.update(self._app, self._frame[0], cam, slab_distance, move)
         self._ground_on[0] = int(
             self._visible and any(layer.active for layer in self._layers)
         )

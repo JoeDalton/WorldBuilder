@@ -108,6 +108,7 @@ from world_builder.clouds.cover import TAG as COVER_TAG
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.light_volume import CloudLightVolumes
+from world_builder.clouds.motion import CloudWind
 from world_builder.clouds.planet import PlanetClouds, check_layers
 from world_builder.clouds.shadow_map import CloudShadowMaps
 from world_builder.clouds.weather import WeatherSpec
@@ -300,6 +301,9 @@ class CloudLook:
     :ivar genera: the low clouds by genus (stratus, cumulus to
         cumulonimbus; :class:`GeneraSpec`, a placeholder for the weather);
         None = one cloud type
+    :ivar wind: how they move with the game time (the world's clock): the
+        winds, the morph, the boiling (:class:`clouds.motion.CloudWind`);
+        None = they stand
     """
 
     altitude_m: float | None = None
@@ -312,6 +316,7 @@ class CloudLook:
     sky_occlusion: float = 0.55
     exposure: float = 0.9
     genera: GeneraSpec | None = None
+    wind: CloudWind | None = CloudWind()
 
 
 @dataclass(frozen=True)
@@ -1044,6 +1049,8 @@ class World:
             sky_occlusion=cl.sky_occlusion,
             exposure=cl.exposure,
             genera=cl.genera,
+            wind=cl.wind,
+            clock=self._clock,
         )
         clouds.set_sun(body.sun_direction, sun_colour=(body.sun_gain,) * 3)
         return clouds

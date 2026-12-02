@@ -183,14 +183,16 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     if (most <= 0.0 || window <= 0.0) {
         return most;
     }
-    vec3 coord = BILLOW_TURN * ((p * f.noiseScale + f.noiseOrigin)
-                                * (f.octaveScales.x * uDetailScale));
+    vec3 coord = BILLOW_TURN * (noiseCoord(f, p) * (f.octaveScales.x * uDetailScale));
     // Bent by the curl noise: the lumps swirl instead of sitting on the value
-    // noise's lattice (divergence-free, so their mean and spread hold).
+    // noise's lattice (divergence-free, so their mean and spread hold). The
+    // swirls ride with the cloud; the lumps boil through them
+    // (f.billowShift: clouds.motion), and deform as they pass.
+    vec3 bend = vec3(0.5);
     if (uCurlStrength > 0.0) {
-        vec3 bend = texture(uCurlNoise, coord * (uCurlFrequency / noiseSize)).rgb;
-        coord += uCurlStrength * (2.0 * bend - 1.0);
+        bend = texture(uCurlNoise, coord * (uCurlFrequency / noiseSize)).rgb;
     }
+    coord += f.billowShift + uCurlStrength * (2.0 * bend - 1.0);
     // Round lumps: two scales of the noise itself, carving where it is high.
     // (The ridged noise, 1 - |2n - 1|, carved along sheets, which show as
     // streaks across a cloud seen edge-on.) Its mean and spread are the ridged
@@ -221,6 +223,8 @@ uniform vec4 uHighShape;
 // The cirrostratus's and the cirrocumulus's stretch axis: the upper wind
 // at the genera's focus, planet frame, unit (genera.high_jet).
 uniform vec3 uHighJet;
+// The high layer's wind turn (clouds.motion: CloudMotion.high_spin).
+uniform mat3 uHighSpin;
 uniform vec4 uHighPhase;  // noise.phase_weights of its optics, and its forward g
 uniform vec4 uHighLight;  // x: its multiple scattering, y: its shadow strength
 
@@ -614,6 +618,7 @@ float macroCover(float c, vec3 p, float footprint, float mean) {
     if (kept < 0.02) {
         return c;
     }
+    p = uCloudSpin * p;  // the far masses go with the wind too
     vec3 q = p * (NOISE_FEATURE / MACRO_FEATURES.x) + MACRO_OFFSET;
     vec3 r = OCTAVE_3_TURN * (p * (NOISE_FEATURE / MACRO_FEATURES.y)) + OCTAVE_2_OFFSET;
     float z = (k0 * (sampleNoise(q) - mean) + k1 * (sampleNoise(r) - mean))
@@ -691,20 +696,23 @@ void highCrossing(vec2 seg, vec3 dir, inout float transmittance,
     // without the step's: the samples are no comb of steps)
     float perMetre = uPixelAngle / sqrt(float(uBlock.x * uBlock.y));
     vec3 up = normalize(q);
+    // The patterns ride the upper wind (uHighSpin: clouds.motion), read at
+    // the turned point; their coverage (above) and light (below) at q.
+    vec3 drifted = uHighSpin * q;
     vec3 density = vec3(0.0);
     if (cover.r > 0.0) {
         // The coverage thins the patches (cirrusStreaks): its density only
         // fades in at the coverage's edge
         density.r = smoothstep(0.0, CI_COVER_EDGE, cover.r)
-                  * cirrusStreaks(q, dir, ts * perMetre, cover.r);
+                  * cirrusStreaks(drifted, dir, ts * perMetre, cover.r);
     }
     // The sheet's footprint: stretched along the view by the slant
     float footprint = ts * perMetre / max(abs(dot(up, dir)), HIGH_MIN_INCIDENCE);
     if (cover.g > 0.0) {
-        density.g = cover.g * cirrostratusVeil(q, footprint);
+        density.g = cover.g * cirrostratusVeil(drifted, footprint);
     }
     if (cover.b > 0.0) {
-        density.b = cover.b * cirrocumulusGrains(q, footprint);
+        density.b = cover.b * cirrocumulusGrains(drifted, footprint);
     }
     vec3 parts = uHighExtinction * density * min(len, THIN_GRAZING_PATH * uHighSlab.y);
     float total = parts.r + parts.g + parts.b;

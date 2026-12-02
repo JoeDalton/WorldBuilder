@@ -94,6 +94,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("world", nargs="?", default=str(DEFAULT_WORLD))
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.add_argument("--no-clouds", action="store_true", help="hide the clouds")
     parser.add_argument(
         "--body", default=None, help="the body --at is over (default: the first)"
@@ -143,7 +144,11 @@ def main() -> None:
     )
     args = parser.parse_args()
     tools.window_config("Motion shots", args.size, args.offscreen, vsync=False)
-    demo = WorldDemo(args.world, settings=tools.settings_from_args(args))
+    demo = WorldDemo(
+        args.world,
+        settings=tools.settings_from_args(args),
+        clock=tools.clock_from_args(args),
+    )
     demo.setFrameRateMeter(False)
     demo.hide_hud()
     demo._update_hud = lambda: None

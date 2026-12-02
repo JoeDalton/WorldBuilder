@@ -70,6 +70,44 @@ def _turned(coords: np.ndarray, index: int) -> np.ndarray:
     return np.asarray(coords, dtype=np.float64) @ np.asarray(turn)
 
 
+def field_coords(points: ArrayLike, spec: "DensityField") -> np.ndarray:
+    """The noise coordinates of planet-frame *points* (metres) in *spec*'s
+    field: turned by its wind (:attr:`DensityField.spin`), scaled, offset
+    (cloud_field.glsl's ``noiseCoord``)."""
+    points = np.asarray(points, dtype=np.float64)
+    if spec.spin is not None:
+        points = points @ np.asarray(spec.spin, dtype=np.float64).reshape(3, 3).T
+    return points * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+
+
+def spun(points: ArrayLike, spec: "DensityField") -> np.ndarray:
+    """*points* turned by *spec*'s wind (:attr:`DensityField.spin`): where
+    its noise is read (the recipe genera's positions)."""
+    points = np.asarray(points, dtype=np.float64)
+    if spec.spin is None:
+        return points
+    return points @ np.asarray(spec.spin, dtype=np.float64).reshape(3, 3).T
+
+
+def octave_offsets(spec: "DensityField") -> tuple:
+    """Each octave's noise-space offset: :data:`OCTAVE_OFFSETS`, octaves 2-4
+    moved by :attr:`DensityField.octave_shifts` (the shader's
+    ``OCTAVE_n_OFFSET`` plus ``uGenusMotion``'s)."""
+    if not spec.octave_shifts:
+        return OCTAVE_OFFSETS
+    out = [OCTAVE_OFFSETS[0]]
+    for index in range(1, len(OCTAVE_OFFSETS)):
+        shift = (
+            spec.octave_shifts[index - 1]
+            if index - 1 < len(spec.octave_shifts)
+            else (0, 0, 0)
+        )
+        out.append(
+            tuple(float(a) + float(b) for a, b in zip(OCTAVE_OFFSETS[index], shift))
+        )
+    return tuple(out)
+
+
 #: One octave of weight 1 at scale 1, unshifted: :func:`sample_volume` through
 #: the native fbm (``x * 1.0 + 0.0`` is ``x``: the same samples).
 _ONE = (1.0,)
@@ -138,6 +176,17 @@ class DensityField:
                     ``top_erosion``); None = ``top_erosion``
     cell_power      the cell octave's weight grows as depth ** this (1:
                     linear); below 1, a congestus is gathered into towers
+
+    Its motion at a time (:mod:`motion`: :func:`motion.moved_field`), none
+    by default; the GPU takes it from uniforms (``uCloudSpin``,
+    ``uGenusMotion``), not from the packed parameters:
+
+    spin            the wind's turn, a 3 x 3 rotation (row-major, 9 floats):
+                    the noise is read at ``spin @ p``, the weather at ``p``
+                    (:func:`field_coords`); None = none
+    octave_shifts   extra noise-space offsets of octaves 2, 3 and 4, added to
+                    :data:`OCTAVE_OFFSETS` (:func:`octave_offsets`): octave
+                    2's drift and the fine octaves' boiling; () = none
                     nearly as a cumulonimbus is
     """
 
@@ -160,6 +209,8 @@ class DensityField:
     deep_exponent: float | None = None
     deep_erosion: float | None = None
     cell_power: float = 1.0
+    spin: tuple | None = None
+    octave_shifts: tuple = ()
 
     @property
     def feature_size(self) -> tuple:
@@ -481,7 +532,8 @@ def fbm(
     if octave_mean is None:
         octave_mean = float(volume.mean())
     # zip() below: as many octaves as the shortest of the three
-    count = min(len(spec.octave_scales), len(spec.octave_weights), len(OCTAVE_OFFSETS))
+    offsets = octave_offsets(spec)
+    count = min(len(spec.octave_scales), len(spec.octave_weights), len(offsets))
     native = native_library()
     if native is not None and volume.dtype == np.float32:
         # The unturned octaves in one call, each turned one in its own, on
@@ -492,7 +544,7 @@ def fbm(
             coords,
             spec.octave_scales[:plain],
             spec.octave_weights[:plain],
-            OCTAVE_OFFSETS[:plain],
+            offsets[:plain],
             min(octaves, plain),
             octave_mean,
         )
@@ -506,14 +558,14 @@ def fbm(
                 _turned(coords, index),
                 spec.octave_scales[index : index + 1],
                 (weight,),
-                OCTAVE_OFFSETS[index : index + 1],
+                offsets[index : index + 1],
                 1,
                 octave_mean,
             )
         return total
     total = np.zeros(np.shape(coords)[:-1], dtype=np.float64)
     for index, (scale, weight, offset) in enumerate(
-        zip(spec.octave_scales, spec.octave_weights, OCTAVE_OFFSETS)
+        zip(spec.octave_scales, spec.octave_weights, offsets)
     ):
         if index < octaves:
             turned = _turned(coords, index) * scale
@@ -732,7 +784,7 @@ def with_shelf(spec: DensityField, volume: np.ndarray, radius: float) -> Density
     middle = 0.5 * (SHELF_BAND[1] + SHELF_BAND[2])
     dirs = _fibonacci_dirs(COVERAGE_GRID * COVERAGE_GRID)
     points = dirs * (radius + spec.slab[0] + middle * spec.slab[1])
-    coords = points * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(points, spec)
     values = anvil_coarse(volume, coords, spec, float(volume.mean())) - shelf_lift(
         spec, middle
     )
@@ -809,7 +861,7 @@ def sphere_column_peaks(
     h = (np.arange(levels) + 0.5) / levels * top
     lift = threshold_lift(spec, h, depth)
     points = dirs[:, None, :] * (radius + base + h * thickness)[None, :, None]
-    coords = points * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(points, spec)
     weight = anvil_weight(spec, h, depth)[None, :]
     raw = anvil_fbm(volume, coords, spec, octaves, weight) + cell_shift(
         volume, spec, coords, depth
@@ -1296,7 +1348,7 @@ def recipe_position(genus: GenusField, points: np.ndarray, radius: float) -> np.
 
     :param points: (..., 3) planet frame, metres
     """
-    p = np.asarray(points, dtype=np.float64)
+    p = spun(points, genus.field)
     r = np.linalg.norm(p, axis=-1, keepdims=True)
     q = p
     if genus.stretch > 1.0:
@@ -1392,7 +1444,7 @@ def recipe_value(
     unit = NOISE_FEATURE / spec.noise_scale[0]
     total = 0.0
     for index, (scale, weight, offset) in enumerate(
-        zip(spec.octave_scales, spec.octave_weights, OCTAVE_OFFSETS)
+        zip(spec.octave_scales, spec.octave_weights, octave_offsets(spec))
     ):
         kept = recipe_resolved(unit / scale, footprint) if index < octaves else 0.0
         if np.all(np.asarray(kept) <= 0.0):
@@ -1644,7 +1696,7 @@ def density_on_sphere(
     r = np.linalg.norm(points, axis=-1)
     base, thickness = spec.slab
     h = (r - radius - base) / max(thickness, 1e-3)
-    coords = points * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(points, spec)
     plane = weather[..., 1] if weather.ndim == 4 else weather
     shift = sample_cube(plane, points)
     depth = 0.0
@@ -1666,7 +1718,8 @@ def density_on_sphere(
         first = sample_volume(volume, coords * spec.octave_scales[0]) * w[0]
         second = (
             sample_volume(
-                volume, coords * spec.octave_scales[1] + np.asarray(OCTAVE_OFFSETS[1])
+                volume,
+                coords * spec.octave_scales[1] + np.asarray(octave_offsets(spec)[1]),
             )
             * w[1]
         )
@@ -1739,7 +1792,7 @@ def _sun_march_samples(
     )
     base, thickness = spec.slab
     h = (np.linalg.norm(positions, axis=-1) - radius - base) / max(thickness, 1e-3)
-    coords = positions * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(positions, spec)
     return h, march_pairs(volume, coords, spec)
 
 
@@ -1913,7 +1966,7 @@ def cloud_shadow_on_sphere(
         return np.reshape(sample(start.reshape(-1, 3)), start.shape[:-1])
 
     convective = at(depth_at)
-    coords = start * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(start, spec)
     cell = cell_shift(volume, spec, coords, convective, octave_mean)
     shelf = None
     if spec.anvil and spread_at is not None:
@@ -1977,7 +2030,7 @@ def _cloud_shadow_samples(
     )
     base, thickness = spec.slab
     h = (np.linalg.norm(positions, axis=-1) - radius - base) / max(thickness, 1e-3)
-    coords = positions * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(positions, spec)
     pair = march_pairs(volume, coords, spec)
     return h, pair, counted, step_length, alive, start
 
@@ -2221,7 +2274,7 @@ def far_cloud_depth(
         + dirs[..., None, :] * ((k + 0.5) * step_length[..., None])[..., None]
     )
     h = (np.linalg.norm(positions, axis=-1) - radius - base) / max(thickness, 1e-3)
-    coords = positions * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(positions, spec)
     pair = march_pairs(volume, coords, spec)
 
     def at(sample):
@@ -2230,7 +2283,7 @@ def far_cloud_depth(
         return np.reshape(sample(start.reshape(-1, 3)), points.shape[:-1])
 
     convective = at(depth_at)
-    origin = start * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    origin = field_coords(start, spec)
     cell = cell_shift(volume, spec, origin, convective, octave_mean)
     shelf = None
     if spec.anvil and spread_at is not None:
@@ -2383,7 +2436,7 @@ def deck_light_table(
     # its sun march starts at mid-slab.
     heights = np.array([0.3, 0.7])
     layers = up[:, None, :] * (radius + base + heights * thickness)[None, :, None]
-    coords = layers * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(layers, spec)
     view_raw = fbm(volume, coords, spec, octaves, octave_mean)
     mid = up * (radius + base + 0.5 * thickness)
     mu = np.linspace(DECK_LIGHT_COS_MIN, 1.0, cosines)

@@ -357,3 +357,107 @@ def test_a_low_suns_window_is_read_over_several_slices():
         "r - chart[0].w));" in text
     )
     assert "max(near - far, 0.0) * (rise / max(used, 1e-3))" in text
+
+
+def test_a_moving_bake_is_the_cpus_and_its_chart_follows_the_clouds(window):
+    """With the clouds an hour into their motion (the wind turned, octave 2
+    drifted, the fine octaves boiled): the bake is the CPU twin's march
+    through the moved field; the readers' chart then turns with the clouds
+    (motion.turn_chart_rows), and the volume is baked again once they moved
+    past the tolerances (motion.stale)."""
+    from world_builder.clouds.cloud import CloudSettings
+    from world_builder.clouds.march import CloudMarch
+    from world_builder.clouds.motion import CloudWind, motion_at, turn_chart_rows
+    from world_builder.terrain.workers import ChunkExecutor
+
+    executor = ChunkExecutor(backend="inline", inline_budget=64)
+    clouds = CloudMarch(
+        window.render,
+        R,
+        executor,
+        altitude=2200.0,
+        settings=CloudSettings(octave_bands=2),
+        planet=load_planet("forest"),
+    )
+    tile, steps = 64, 16
+    volumes = CloudLightVolumes(
+        window.win, clouds, tile=tile, per_frame=8, steps=steps, to_ram=True
+    )
+    caster = clouds.shadow_caster()
+    wind = CloudWind(speed_mps=10.0, toward_deg=90.0)
+    try:
+        clouds.update(TangentFrame.at(20.0, 40.0).up * (R + 1000.0))
+        places = [(lat, lon) for lat in range(-60, 61, 20) for lon in range(0, 360, 30)]
+        cover = [
+            sample_cube(caster.weather[..., 0], TangentFrame.at(*place).up[None])[0]
+            for place in places
+        ]
+        frame = TangentFrame.at(*places[int(np.argmax(cover))])
+        camera = frame.up * (R + 1000.0)
+        motion = motion_at(wind, 3600.0, frame, R)
+        clouds.set_motion(motion)
+        clouds.update(camera)
+        sun = 0.8 * frame.up + 0.6 * frame.east
+        sun /= np.linalg.norm(sun)
+        clouds.set_sun(sun)
+        volume = volumes.volume
+        frames = SLICES // 8 + 1
+        for _ in range(frames):
+            volumes.update(camera, sun)
+            window.graphicsEngine.render_frame()
+        volumes.update(camera, sun)
+        assert volume.front is not None and volume.front.motion is motion
+        got = _read_atlas(volume.raw, tile)
+        rows = volume.front.chart_rows
+        points = voxel_positions([tuple(r) for r in rows], tile).reshape(-1, 3)
+        field = motion.moved(caster._deck_field, clouds.genus_key(0))
+        optics = caster._deck_optics
+        optics = replace(optics, sun_step_length=optics.sun_step_length * STEP_SCALE)
+        expected = light_depth_on_sphere(
+            _noise(7),
+            field,
+            optics,
+            points,
+            sun,
+            R,
+            steps,
+            shift_at=lambda p: sample_cube(caster.weather[..., 1], p),
+        ).reshape(SLICES, tile, tile)
+        assert expected.max() > 1.0
+        error = np.abs(np.exp2(-got[..., 0]) - np.exp2(-expected))
+        assert np.median(error) < 2e-3
+        assert np.percentile(error, 99) < 0.05
+        # ... and not the still field's (the motion is in the bake)
+        still = light_depth_on_sphere(
+            _noise(7),
+            caster._deck_field,
+            optics,
+            points,
+            sun,
+            R,
+            steps,
+            shift_at=lambda p: sample_cube(caster.weather[..., 1], p),
+        ).reshape(SLICES, tile, tile)
+        assert np.median(
+            np.abs(np.exp2(-got[..., 0]) - np.exp2(-still))
+        ) > 5 * np.median(error)
+
+        # 20 s later (200 m: inside the tolerances): the same bake, its
+        # chart turned with the clouds
+        later = motion_at(wind, 3620.0, frame, R)
+        clouds.set_motion(later)
+        front = volume.front
+        volumes.update(camera, sun)
+        assert not volume.baking and volume.front is front
+        turned = turn_chart_rows(rows, motion.spin, later.spin)
+        chart = np.array([list(front.chart[k]) for k in range(4)])
+        assert np.allclose(chart, turned, rtol=0, atol=1e-6 * R)
+        assert not np.allclose(chart[:3, :3], rows[:3, :3], rtol=0, atol=1e-7)
+        # 3 minutes later: baked again
+        clouds.set_motion(motion_at(wind, 3800.0, frame, R))
+        volumes.update(camera, sun)
+        assert volume.baking
+    finally:
+        volumes.destroy()
+        clouds.remove()
+        executor.shutdown()

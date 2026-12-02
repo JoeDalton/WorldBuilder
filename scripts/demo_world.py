@@ -18,7 +18,8 @@ and the rest of this script is a camera, a HUD and the keys.
 Options: ``--quality`` (and ``--terrain-quality`` etc.: a preset per part),
 ``--backend``, ``--size "W H"``, ``--frame-cap``, the view's way to the
 screen (``--render-scale``, ``--msaa``, ``--fxaa``, ``--fsr``,
-``--sharpness``). The camera starts above the
+``--sharpness``), the game clock (``--cloud-time T`` seconds to start at,
+``--time-scale S``, default 1: real time). The camera starts above the
 first body's reference point (or at the first asteroid field's clear corridor
 or edge); place it elsewhere with ``--body NAME --lat LAT --lon LON --alt M
 [--heading DEG --pitch DEG]`` or ``--position X Y Z [--heading --pitch]`` (world
@@ -49,6 +50,10 @@ Controls (AZERTY; the keys are where they are for the left hand)::
                compare the dipole field with the random rays)
     H          the star's chromosphere off / on (as its file has it)
     P          the star's prominences off / on (as its file has them)
+    ] / [      the game clock twice / half as fast (the clouds' wind, morph
+               and boiling: a time-lapse)
+    O          pause / resume the game clock
+    BACKSPACE  the game clock back to 0
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -82,6 +87,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import tools  # noqa: E402
 from world_builder import load_world  # noqa: E402
 from world_builder.asteroids.spec import Annulus, Box, Sphere  # noqa: E402
+from world_builder.clock import RealTimeClock  # noqa: E402
 from world_builder.clouds.cover import translucent_bubble  # noqa: E402
 from world_builder.post import (  # noqa: E402
     BILINEAR,
@@ -192,6 +198,7 @@ class WorldDemo(ShowBase):
         start: dict | None = None,
         bubble: tuple[float, float] | None = None,
         cover: bool = True,
+        clock: RealTimeClock | None = None,
     ) -> None:
         """
         :param path: the world file
@@ -205,6 +212,8 @@ class WorldDemo(ShowBase):
             clouds in front of a game's translucent surfaces hide it
         :param cover: the bubble is faded by the clouds in front of it
             (``World.track_translucent``); False: as before (laid over them)
+        :param clock: the game clock the world's time comes from (the
+            clouds' motion); None = real time from 0
         """
         super().__init__()
         self.setFrameRateMeter(True)
@@ -219,7 +228,15 @@ class WorldDemo(ShowBase):
         self._ground = 0.0
         print("starting terrain workers ...")
         # The one line: lens, bodies, fields, sky, sun, lights, depth camera.
-        self.world = load_world(self, path, settings=self.settings, backend=backend)
+        #: The game clock (the clouds move with it: [ ] O BACKSPACE)
+        self.game_clock = clock or RealTimeClock()
+        self.world = load_world(
+            self,
+            path,
+            settings=self.settings,
+            backend=backend,
+            clock=self.game_clock.get_current_time,
+        )
         #: Every body, the star too; the home (the world's)
         self.bodies = list(self.world.world.bodies)
         #: The bodies with terrain, in order (what the tools index)
@@ -428,6 +445,19 @@ class WorldDemo(ShowBase):
         pitch = math.degrees(math.asin(np.clip(f @ up, -1.0, 1.0)))
         return heading, pitch
 
+    def _scale_time(self, factor: float) -> None:
+        """The game clock twice or half as fast (the clouds' time-lapse)."""
+        clock = self.game_clock
+        clock.scale = (
+            min(max(clock.scale * factor, 0.125), 4096.0) if clock.scale else 1.0
+        )
+
+    def _pause_time(self) -> None:
+        if self.game_clock.is_paused:
+            self.game_clock.resume()
+        else:
+            self.game_clock.pause()
+
     def _update_hud(self) -> None:
         quality = "   ".join(
             f"{SECTIONS[name].LABEL.lower()} {_level_name(self.settings, name)}"
@@ -441,6 +471,12 @@ class WorldDemo(ShowBase):
             f"   speed x{self.speed / SPEED:g}"
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
+        clock = self.game_clock
+        lines.append(
+            f"game time {clock.get_current_time() / 60:,.1f} min   "
+            f"x{clock.scale:g}{'  paused' if clock.is_paused else ''}   "
+            "([ ] slower / faster, O pause, BACKSPACE to 0: the clouds' wind)"
+        )
         body = self.body
         if body is not None and body.terrain is None:  # the star, ...
             altitude = float(np.linalg.norm(self._relative())) - body.radius
@@ -547,6 +583,10 @@ class WorldDemo(ShowBase):
             ("c", self._cycle_corona, []),
             ("h", self._toggle_chromosphere, []),
             ("p", self._toggle_prominences, []),
+            ("+", self._scale_time, [2.0]),
+            ("-", self._scale_time, [0.5]),
+            ("o", self._pause_time, []),
+            ("backspace", self.game_clock.set_time, [0.0]),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -813,6 +853,7 @@ def main() -> None:
         help="the bubble not faded by the clouds in front of it",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser, scale=1.0)
     args = parser.parse_args()
     tools.window_config(
         "WorldBuilder: " + Path(args.world).stem, size=args.size, vsync=False
@@ -824,6 +865,7 @@ def main() -> None:
         start=start_from_args(args),
         bubble=args.bubble,
         cover=not args.no_cover,
+        clock=tools.clock_from_args(args),
     )
     print(tools.describe_window(demo))
     if args.frames is None:

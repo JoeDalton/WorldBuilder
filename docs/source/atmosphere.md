@@ -605,7 +605,8 @@ shader (texture bombing: about 30 candidates a pixel on a 3D lattice).
 
 ### Not yet
 
-- **Wind:** the clouds are static.
+- **Wind:** the clouds drift, morph and boil with the game time through a
+  weather that stands still ([Motion](clouds.md#motion)).
 - **The cirrus casts no shadow**, on the cumulus or on the ground.
 - **One cumulus-like type per planet** without the genera (cumulus in the
   demo), with the cirrus above it.

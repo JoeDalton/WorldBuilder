@@ -99,6 +99,7 @@ def main() -> None:
     )
     parser.add_argument("--rounds", type=int, default=4, help="--ab's rounds")
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     args = parser.parse_args()
 
     tools.window_config("Vegetation bench", args.size, args.offscreen, vsync=False)
@@ -106,7 +107,7 @@ def main() -> None:
     settings = tools.settings_from_args(args)
     for section, name, value in args.set:
         settings = settings.with_value(section, name, value)
-    demo = WorldDemo(TINY_WORLD, settings=settings)
+    demo = WorldDemo(TINY_WORLD, settings=settings, clock=tools.clock_from_args(args))
     demo.setFrameRateMeter(False)
     terrain = demo.planet.terrain
     print(tools.describe_window(demo), f"settings {settings.to_dict()}")

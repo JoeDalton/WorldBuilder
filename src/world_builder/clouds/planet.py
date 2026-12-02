@@ -33,8 +33,10 @@ from world_builder.atmosphere import Atmospheres
 from world_builder.clouds.cloud import PRESETS, CloudSettings, CloudType
 from world_builder.clouds.genera import HIGH_SLAB, GeneraSpec, genus_specs
 from world_builder.clouds.march import MAX_SKY_BANDS, CloudMarch, sky_bands
+from world_builder.clouds.motion import STILL, CloudWind, motion_at, wind_frame
 from world_builder.clouds.noise import MAX_GENERA, DensityField
 from world_builder.clouds.weather import WeatherSpec
+from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import PlanetSpec
 
 if TYPE_CHECKING:
@@ -167,6 +169,8 @@ class PlanetClouds:
         sky_occlusion: float = 0.55,
         exposure: float = 0.9,
         genera: GeneraSpec | None = None,
+        wind: CloudWind | None = CloudWind(),
+        clock: Callable[[], float] | None = None,
     ):
         """
         :param parent: usually ``render``
@@ -203,6 +207,11 @@ class PlanetClouds:
             marches every genus as one (*cloud_type* is
             :attr:`cloud.CloudType.CONVECTIVE` for the primary genus,
             *weather* the genera's); None = one type
+        :param wind: how the clouds move with the time (:mod:`motion`: the
+            winds, the morph, the boiling); None = they do not (without a
+            *clock* they stand at time 0 either way)
+        :param clock: the game time, seconds (``load_world``'s *clock*: a
+            pure function of it); None = time 0
         :raises ValueError: a high layer not above the volume or not inside
             the air, too many genera or bands of sky (:func:`check_layers`)
         """
@@ -244,6 +253,16 @@ class PlanetClouds:
         if cirrus:
             self._volume_args.update(cirrus=True)
         self._camera: tuple[Any, ReversedDepthCamera] | None = None
+        # The motion (set_wind, update): its winds, their reference frame
+        # (where they blow as given), the game clock.
+        if genera is not None:
+            self._reference = tuple(genera.focus_deg)
+        else:
+            spec = weather.planet
+            self._reference = (spec.reference_lat_deg, spec.reference_lon_deg)
+        self._clock = clock
+        self._wind = wind
+        self._wind_frame = None if wind is None else wind_frame(wind, self._reference)
         # The live state a new volume is given (set_sun, set_sky_light,
         # set_debug).
         self._sun: tuple = ((0.0, 0.0, 1.0), None, None)
@@ -472,13 +491,53 @@ class PlanetClouds:
     def update(
         self, camera_world: ArrayLike, camera_render: ArrayLike = (0.0, 0.0, 0.0)
     ) -> None:
-        """Per frame.
+        """Per frame: the clouds moved to the clock's time, then drawn.
 
         :param camera_world: camera in the world frame, metres (float64)
         :param camera_render: camera in the render frame (the origin when
             the scene is drawn camera-relative)
         """
+        if self._wind is not None:
+            time_s = float(self._clock()) if self._clock is not None else 0.0
+            self.set_time(time_s)
         self.volume.update(camera_world, camera_render)
+
+    @property
+    def wind(self) -> CloudWind | None:
+        """How the clouds move (:meth:`set_wind`), None: they do not."""
+        return self._wind
+
+    def set_wind(self, wind: CloudWind | None) -> None:
+        """How the clouds move with the time from now on (None: they stand,
+        as at time 0)."""
+        self._wind = wind
+        self._wind_frame = None if wind is None else wind_frame(wind, self._reference)
+        if wind is None:  # back to time 0
+            self.volume.set_motion(
+                motion_at(STILL, 0.0, TangentFrame.at(0.0, 0.0), self.radius)
+            )
+
+    def set_time(self, time_s: float) -> None:
+        """The clouds as they are at game time *time_s* (:mod:`motion`; done
+        by :meth:`update` from the clock)."""
+        if self._wind is None:
+            return
+        motion = self.volume.motion
+        if motion is not None and motion.time_s == time_s and motion.wind is self._wind:
+            self.volume.set_motion(motion)  # the same: nothing moved this frame
+            return
+        self.volume.set_motion(
+            motion_at(self._wind, time_s, self._wind_frame, self.radius)
+        )
+
+    @property
+    def motion(self):
+        """The clouds' motion now (:mod:`motion`), None until set."""
+        return self.volume.motion
+
+    def motion_snapshot(self) -> tuple:
+        """:meth:`march.CloudMarch.motion_snapshot`."""
+        return self.volume.motion_snapshot()
 
     def cover_inputs(self):
         """The clouds composited this frame, for a game's translucent

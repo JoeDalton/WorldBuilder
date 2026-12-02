@@ -341,6 +341,9 @@ def octave_bands(grid: CubeGrid, shells: int) -> tuple[int, list[tuple[float, fl
 #: metres, and at most this many of them.
 SHADE_CELL = 25.0
 SHADE_CACHE_SIZE = 4096
+#: ... and while the clouds move (:mod:`motion`), anew every this many
+#: seconds of game time (8 m/s: 16 m, under a cell)
+SHADE_SECONDS = 2.0
 
 
 def genus_sun_depth(
@@ -368,6 +371,9 @@ def genus_sun_depth(
     weather = genus.weather
     source = getattr(genus, "coverage_source", None)
     recipe = getattr(genus, "recipe", None)
+    # As the clouds' motion has it now (the caster's), else as it stands
+    moved = getattr(genus, "moved_deck_field", None)
+    field = moved() if moved is not None else genus._deck_field
     if recipe is not None:
         shift_at = share_at = None
         if source is not None:
@@ -379,7 +385,7 @@ def genus_sun_depth(
         return recipe_shadow_on_sphere(
             _noise(genus._seed),
             _cells(),
-            replace(recipe, field=genus._deck_field, optics=genus._deck_optics),
+            replace(recipe, field=field, optics=genus._deck_optics),
             points,
             sun,
             genus.radius,
@@ -401,7 +407,7 @@ def genus_sun_depth(
 
     return cloud_shadow_on_sphere(
         _noise(genus._seed),
-        genus._deck_field,
+        field,
         genus._deck_optics,
         points,
         sun,
@@ -438,8 +444,10 @@ def sun_visibility(
     sun = sun / np.linalg.norm(sun)
     # Each call costs ~0.2 ms (numpy on a few points), every frame: a
     # point's shade is kept per SHADE_CELL of ground (a shadow's edge is
-    # hundreds of metres wide), until the sun or the steps change.
-    key = (tuple(sun), max_steps)
+    # hundreds of metres wide), until the sun, the steps or the clouds'
+    # motion (SHADE_SECONDS of it) change.
+    moment = round(getattr(self, "motion_time", 0.0) / SHADE_SECONDS)
+    key = (tuple(sun), max_steps, moment)
     if key != self._shade_key or len(self._shades) > SHADE_CACHE_SIZE:
         # Dropped before the lookup, not after: the cells found in it
         # must stay for this call.

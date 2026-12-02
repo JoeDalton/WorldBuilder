@@ -123,6 +123,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from direct.gui.OnscreenText import OnscreenText
@@ -307,6 +308,7 @@ class CloudBench(ShowBase):
         coverage: float | None = None,
         cloud_debug: int = 0,
         genera: bool = False,
+        clock: Any = None,
     ) -> None:
         super().__init__()
         self.disable_mouse()
@@ -353,6 +355,7 @@ class CloudBench(ShowBase):
             weather=weather,
             settings=settings,
             genera=spec,
+            clock=None if clock is None else clock.get_current_time,
         )
         self.clouds.set_debug(cloud_debug)
         self.depth = ReversedDepthCamera(self, near=1.0)
@@ -748,6 +751,7 @@ def main() -> None:
         action="store_true",
         help="the raymarch's steadiness, still and moving, against full resolution",
     )
+    tools.add_clock_arguments(parser)  # the clouds frozen at 0 unless asked
     args = parser.parse_args()
 
     window_config("Cloud bench", args.size, args.offscreen, vsync=False)
@@ -760,6 +764,7 @@ def main() -> None:
         coverage=args.uniform_coverage,
         cloud_debug=args.cloud_debug,
         genera=args.genera,
+        clock=tools.clock_from_args(args),
     )
     gsg = bench.win.get_gsg()
     renderer = gsg.get_driver_renderer()

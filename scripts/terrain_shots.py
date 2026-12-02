@@ -453,6 +453,7 @@ def main() -> None:
         "--offscreen", action="store_true", help="an offscreen buffer, no window"
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
     parser.add_argument("--no-clouds", action="store_true", help="hide the clouds")
     parser.add_argument(
@@ -468,7 +469,7 @@ def main() -> None:
     tools.window_config("Terrain shots", args.size, args.offscreen, vsync=False)
     args.out.mkdir(parents=True, exist_ok=True)
     settings = tools.settings_from_args(args)
-    demo = WorldDemo(args.world, settings=settings)
+    demo = WorldDemo(args.world, settings=settings, clock=tools.clock_from_args(args))
     if args.start is not None:
         lat, lon = args.start
         spec = demo.home.look.spec

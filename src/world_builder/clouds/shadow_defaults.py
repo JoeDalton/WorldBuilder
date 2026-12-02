@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 
 import numpy as np
-from panda3d.core import NodePath, PTA_LVecBase4f, Texture, Vec3
+from panda3d.core import LMatrix4f, LVecBase4f, NodePath, PTA_LVecBase4f, Texture, Vec3
 
 from world_builder.clouds.noise import (
     DETAIL_LEVELS,
@@ -20,6 +20,9 @@ from world_builder.clouds.noise import (
     build_deck_light_texture,
 )
 from world_builder.clouds.weather import build_coverage_texture, build_shift_texture
+
+#: motion.MOTION_ROWS (not imported: motion imports the terrain's chart)
+MOTION_ROWS = 4
 
 
 @functools.cache
@@ -73,6 +76,14 @@ def _no_cells() -> Texture:
     return tex
 
 
+def _still_motion() -> PTA_LVecBase4f:
+    """``uGenusMotion`` with nothing moving (an empty array is not zeroed)."""
+    rows = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * MOTION_ROWS)
+    for k in range(len(rows)):
+        rows[k] = LVecBase4f(0.0, 0.0, 0.0, 0.0)
+    return rows
+
+
 def cloud_shadow_defaults(node: NodePath) -> None:
     """Give a node "no clouds overhead" inputs for cloud_field.glsl's
     ``planetCloudShadow`` (``uCloudShadowLayer`` -1), so a shader that
@@ -92,7 +103,8 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         planetRadius=0.0,
         sunDir=Vec3(0.0, 0.0, 1.0),
         noiseSize=1.0,
-        noiseOffset=Vec3(0.0, 0.0, 0.0),
+        uCloudSpin=LMatrix4f.ident_mat(),
+        uGenusMotion=_still_motion(),
         uCloudDebug=0,
         uCloudShadowLayer=-1,
         cloudShadowNear=_no_cloud_map(),

@@ -362,6 +362,7 @@ def main() -> None:
         help="render to an offscreen buffer: no display refresh cap or throttling",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
     args = parser.parse_args()
     global TURN_POSE
@@ -372,7 +373,7 @@ def main() -> None:
     tools.window_config("Flight benchmark", args.size, args.offscreen, vsync=False)
     settings = tools.settings_from_args(args)
     trace = Trace() if args.trace else None  # before the demo: see Trace
-    demo = WorldDemo(args.world, settings=settings)
+    demo = WorldDemo(args.world, settings=settings, clock=tools.clock_from_args(args))
     if demo.home is None:
         raise SystemExit("the flights start on a planet: this world has none")
     demo.setFrameRateMeter(False)
