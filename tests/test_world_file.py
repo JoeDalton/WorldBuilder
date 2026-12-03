@@ -57,7 +57,7 @@ def test_the_home_planet_is_the_600_km_demo_planet_with_its_stamps(three):
     spec = planet.spec
     assert (spec.name, spec.seed, spec.radius_m) == ("earthlike", 19, 600e3)
     assert not hasattr(spec, "reference_lat_deg")  # the origin is lat 0, lon 0
-    assert [s.blend for s in spec.stamps] == ["add", "max", "flatten", "replace"]
+    assert [s.blend_mode for s in spec.stamps] == ["add", "max", "flatten", "replace"]
     assert len(spec.paints) == 3
     # The images sit beside the world files, and exist
     for image in [s.heightmap for s in spec.stamps] + [p.mask for p in spec.paints]:
@@ -177,15 +177,15 @@ def test_a_star_and_the_home_are_written_and_read_back():
         "sun",
         None,
         (1e11, 2e10, -3e9),
-        ambient=(0.0, 0.0, 0.0),
+        ground_ambient_light=(0.0, 0.0, 0.0),
         mass_kg=2e30,
         radius_m=7e8,
         star=StarLook(
             reference_distance_m=1.5e11,
-            gain_points=((2.0, 0.5), (10.0, 1.0)),
+            brightness_curve_points=((2.0, 0.5), (10.0, 1.0)),
             surface=SOLAR_SURFACE,
-            corona=CoronaLook(field=CoronaField.RAYS, reach_radii=5.0),
-            prominences=ProminenceLook(count=3),
+            corona=CoronaLook(magnetic_field_shape=CoronaField.RAYS, reach_radii=5.0),
+            prominences=ProminenceLook(alive_count=3),
             chromosphere=ChromosphereLook(height_radii=0.004),
         ),
     )
@@ -323,7 +323,7 @@ def test_a_body_has_a_mass_or_a_density():
 FILE_STAR = {
     "colour": [1, 1, 1],
     "reference_distance_m": None,
-    "gain_points": [],
+    "brightness_curve_points": [],
     "surface": to_config(SOLAR_SURFACE),
     "corona": to_config(CoronaLook()),
     "prominences": to_config(ProminenceLook()),
@@ -342,7 +342,7 @@ def star_body(**star):
         "atmosphere": None,
         "climate": None,
         "ocean": None,
-        "ambient": [0.0, 0.0, 0.0],
+        "ground_ambient_light": [0.0, 0.0, 0.0],
         "exposure": 0.9,
         "is_star": True,
         **(FILE_STAR | star),
@@ -405,8 +405,8 @@ def test_a_star_s_keys_are_the_body_s():
         (moon_world(mass_kg=1, x=1), "unknown keys.*x"),
         (moon_world(mass_kg=1) | {"sun": {}}, "sun: the sun is a body now"),
         (
-            {"bodies": [star_body(gain_points=[[1, 1, 1]])]},
-            r"bodies\[0\].gain_points\[0\]: needs 2 values",
+            {"bodies": [star_body(brightness_curve_points=[[1, 1, 1]])]},
+            r"bodies\[0\].brightness_curve_points\[0\]: needs 2 values",
         ),
         (
             {"bodies": [star_body() | {"radius_m": None}]},
@@ -423,7 +423,7 @@ def test_a_star_s_keys_are_the_body_s():
         ({"home": "nowhere", "bodies": [star_body()]}, "home: no body called"),
         (
             moon_world(mass_kg=1) | {"sky": {"stars": None}},
-            "sky.star_intensity: is required",
+            "sky.painted_map_radiance: is required",
         ),
         (
             {"bodies": [moon_body(mass_kg=1, terrain={"name": "a"})]},

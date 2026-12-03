@@ -110,14 +110,17 @@ class Scales:
         s45 = math.sin(math.radians(45.0))
         f45 = 2.0 * omega * s45
         beta45 = 2.0 * omega * s45 / radius
-        deformation = spec.stratification_mps / f45
+        deformation = spec.buoyancy_height_product_mps / f45
         wavelength = EADY_WAVELENGTHS * deformation
         wavenumber = 2.0 * math.pi * radius * s45 / wavelength
         cyclone = 0.25 * wavelength
 
         spacing = math.pi * math.sqrt(2.0 * EDDY_SPEED / beta45)  # williams1978
         spacing_deg = math.degrees(spacing / radius)
-        ratio = _thermal_rossby(spec.stratification_mps, omega, radius) / _EARTH_RO_T
+        ratio = (
+            _thermal_rossby(spec.buoyancy_height_product_mps, omega, radius)
+            / _EARTH_RO_T
+        )
         hadley = min(
             max(EARTH_HADLEY_DEG * ratio**HADLEY_EXPONENT, HADLEY_CLAMP[0]),
             HADLEY_CLAMP[1],

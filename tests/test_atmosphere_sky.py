@@ -85,8 +85,8 @@ def test_sunset_radius_reddens_only_a_low_sun():
     """A larger sunset radius lengthens the grazing path (redder near the
     terminator) and leaves the sun overhead as it was."""
     physical, earthlike = Atmospheres(), Atmospheres()
-    physical.add(R, AtmosphereParams(sunset_radius_m=None))
-    earthlike.add(R, AtmosphereParams(sunset_radius_m=6371e3))
+    physical.add(R, AtmosphereParams(sunlight_slant_radius_m=None))
+    earthlike.add(R, AtmosphereParams(sunlight_slant_radius_m=6371e3))
     ground = np.array([0.0, 0.0, R + 1.0])
     overhead = (0.0, 0.0, 1.0)
     np.testing.assert_allclose(
@@ -225,7 +225,7 @@ def test_glow_texture_is_a_cube_map():
 
 
 def test_sky_draws_point_stars_and_tunes_the_nebula(showbase):
-    sky = Sky(showbase.render, Starfield(stars=500, glow_size=16))
+    sky = Sky(showbase.render, Starfield(star_count=500, glow_size=16))
     try:
         assert sky.stars is not None
         geom = sky.stars.node().get_geom(0)

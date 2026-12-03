@@ -42,7 +42,7 @@ rules, and ``docs/source/world_file.md`` for the keys)::
         is_star: true                 # default false; then StarLook's keys here:
         colour: [..]
         reference_distance_m: ..
-        gain_points: [..]
+        brightness_curve_points: [..]
         surface: {...}
         corona: {...}
         prominences: {...}
@@ -77,6 +77,7 @@ from world_builder.climate import ClimateLook
 from world_builder.config import (
     _MOVED,
     MIGRATE,
+    RENAMED,
     ConfigError,
     Context,
     build,
@@ -373,6 +374,9 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
         moved = _MOVED.get(("BodyLook", key))
         if moved is not None:
             raise ConfigError(f"{path}.{key}: {moved} ({MIGRATE})")
+        renamed = RENAMED.get(("BodyLook", key)) or RENAMED.get(("StarLook", key))
+        if renamed is not None:
+            raise ConfigError(f"{path}.{key}: renamed to {renamed} ({MIGRATE})")
     unknown = set(data) - _BODY_KEYS - (_STAR_KEYS if is_star else set())
     if unknown:
         raise ConfigError(f"{path}: unknown keys {sorted(unknown)}")

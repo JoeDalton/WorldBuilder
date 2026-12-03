@@ -80,7 +80,7 @@ def test_the_sun_frame_turns_with_the_sun():
 
 def test_a_bad_surface_is_refused():
     for bad in (
-        {"spot_cover": 2.0},
+        {"sunspot_coverage": 2.0},
         {"pole": (0.0, 0.0, 0.0)},
     ):
         with pytest.raises(ValueError):
@@ -108,10 +108,10 @@ def test_the_shader_s_hash_and_noises_are_the_twins(window, tmp_path):
     "detail,footprint", [(1, 1e-5), (2, 1e-5), (3, 1e-5), (3, 0.2)]
 )
 def test_the_shader_s_surface_is_the_twin(window, tmp_path, detail, footprint):
-    look = replace(SOLAR_SURFACE, spot_cover=0.2)  # spots enough to be sampled
+    look = replace(SOLAR_SURFACE, sunspot_coverage=0.2)  # spots enough to be sampled
     inputs = magma_inputs(look.magma)
-    threshold = twin.spot_threshold(look.spot_cover, look.seed)
-    spots = (threshold, look.gain_faculae, look.spot_cover)
+    threshold = twin.spot_threshold(look.sunspot_coverage, look.seed)
+    spots = (threshold, look.gain_faculae, look.sunspot_coverage)
     p = _sphere(256, 4)
     mu = np.random.default_rng(5).uniform(0.1, 1.0, 256)
     prelude = f"""

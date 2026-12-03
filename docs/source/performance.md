@@ -662,7 +662,7 @@ What remains:
   broken down.
 - **Between 12 and 18 km the near look fades out** instead of switching at
   15 km, so the reflection pass and the near look run up to 18 km (2.5 ms at
-  17 km, where the old ocean was hidden). `OceanLook.near_band_m` sets the
+  17 km, where the old ocean was hidden). `OceanLook.near_look_fade_altitudes_m` sets the
   band; a lower one moves that cost down.
 
 Flights: the low flight 15.3 → 14.5 ms median (`flight_bench.py`), and the

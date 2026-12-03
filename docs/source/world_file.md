@@ -71,7 +71,7 @@ every knob is there, and a field added to one later is a key with no change to
 the loader ([`config.py`](../../src/world_builder/config.py)). An omitted key
 takes the field's default; an unknown key, a missing required one, a wrong
 type or a value the library refuses is a `ValueError` naming where it is
-(`bodies[1].terrain.elevation.plates: 4.5 is not a whole number`).
+(`bodies[1].terrain.elevation.tectonic_plate_count: 4.5 is not a whole number`).
 
 **Units are in the names.** Every dimensional field ends in its unit, short
 and SI-style: `_m`, `_kg`, `_kg_m3`, `_s`, `_deg`, `_rad`, `_c` (Celsius),
@@ -80,11 +80,11 @@ the scaled ones `_radii` (the body's or the rock's radii), `_heights`,
 `_diameters`, `_texels`, `_radii_per_s`, `_per_radius`. A field without a suffix is
 dimensionless (a share, a factor, an exponent, a count) or a colour:
 `radius_m`, `altitude_m`, `tilt_deg`, `rate_rad_per_s`, `temperature_k`, but
-`falloff` (an exponent) and `count`.
+`falloff_exponent` (an exponent) and `alive_count`.
 
 **Ranges are two-element lists** `[low, high]`, the bounds named in the
 field's comment: `factor_range: [0.01, 100]`, `temperature_k: [800, 5500]`,
-`near_band_m: [12000, 18000]`, an annulus's `radius_m: [inner, outer]`, a
+`near_look_fade_altitudes_m: [12000, 18000]`, an annulus's `radius_m: [inner, outer]`, a
 distribution's `range: [lo, hi]`.
 
 ```yaml
@@ -95,8 +95,8 @@ auto_exposure: {compensation: 0.8, adaptation_s: 0.5, factor_range: [0.01, 100.0
                                     # AutoExposureLook: every part's
                                     # exposure times gain(d_camera)^-compensation, clamped
                                     # to factor_range, eased; absent or null = none
-sky: {stars: {...}, star_intensity, star_brightness, nebula: {...}, sun_radiance,
-      exposure, star_hpr_deg, star_adaptation}    # SkyLook; absent or null = no skybox
+sky: {stars: {...}, painted_map_radiance, procedural_star_flux, nebula: {...}, sun_radiance,
+      exposure, star_hpr_deg, star_dimming_by_sky}    # SkyLook; absent or null = no skybox
 space_ambient: [r, g, b]                          # sky light away from every body
 bodies:
   - name: planet                    # what GameWorld.body(name) finds it by
@@ -129,11 +129,11 @@ bodies:
                                     # flat beside the body's, below
     colour: [r, g, b]                # sunlight above the air, at reference_distance_m
     reference_distance_m: null      # where colour holds; null = the home body's distance
-    gain_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
+    brightness_curve_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
                                     # fall-off, log-log, clamped; [] = none
     surface:                        # StarSurfaceLook: the disc the sky draws
-      limb_u: [0.45, 0.62, 0.78]    # limb darkening, per channel:
-      limb_v: [0.15, 0.13, 0.08]    #   I = 1 - u (1 - mu) - v (1 - mu)^2
+      limb_darkening_linear: [0.45, 0.62, 0.78]    # limb darkening, per channel:
+      limb_darkening_quadratic: [0.15, 0.13, 0.08]    #   I = 1 - u (1 - mu) - v (1 - mu)^2
       gain_glare: 1e-4              # lens glare at the disc's edge, share of its light
       pole: [0, 0, 1]               # its rotation axis
       rotation_period_s: 2.19e6     # 0: none
@@ -150,9 +150,9 @@ bodies:
           - {size_radii: 0.0007, weight: 0.4, period_s: 10.0}  #   flow, shorter: faster
         flow_texels: 2.0            # how far a cycle slides it along its slope (a
                                     # feature is 4 texels)
-        flow_scale: 10.0            # its steering noise this many times larger
+        steering_noise_scale: 10.0            # its steering noise this many times larger
         seed: 7                     # the scales' rotations, in [0, 2^31)
-      spot_cover: 0.02              # share of the 5-35 degree bands
+      sunspot_coverage: 0.02              # share of the 5-35 degree bands
       gain_faculae: 0.3             # brightening near the limb, round the spots
     chromosphere:                   # ChromosphereLook: a glowing layer over the
                                     # surface; null: none
@@ -228,7 +228,7 @@ Conventions of the few types that are not plain mappings of fields:
   an image by latitude, longitude and size in metres (`placement: {lat_deg,
   lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's
   folder.
-- **Stars**: `sky.stars` is a `Starfield`'s arguments (`seed`, `stars`,
+- **Stars**: `sky.stars` is a `Starfield`'s arguments (`seed`, `star_count`,
   `galactic_pole`, ...); null is the default one. `nebula.palette` is a list of
   colours or a palette name (`violet`, `emerald`, ...).
 - Numbers: PyYAML reads `1e6` as text (it wants `1.0e+6`); the loader accepts

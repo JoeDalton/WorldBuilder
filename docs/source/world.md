@@ -94,7 +94,7 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   - `ocean`: an `OceanLook`, or None. An ocean needs `spec.has_ocean` (a
     world file sets it from the body's `ocean`). Without a look, the
     terrain still draws a code-built planet's sea, as flat water only.
-  - `ambient` and `exposure`: the terrain's sky light and tonemap.
+  - `ground_ambient_light` and `exposure`: the terrain's sky light and tonemap.
 - **The clouds** (`ClimateLook.weather.clouds`, a `CloudsLook`): the world
   builds `PlanetClouds` with the weather's genera (capped by
   `CloudSettings.genera`; the `cumulus` cap of the low and mid presets
@@ -109,21 +109,21 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   gives them once, at the body; `ClimateLook.of(spec, weather)` keeps the
   spec's.
 - **`OceanLook`**: `Sea`'s arguments: water colour, wind, swell, foam,
-  `near_band_m` (the altitudes over which the near look fades into the far
-  one) and `anchor_range_m` (how far the waves stay anchored before
+  `near_look_fade_altitudes_m` (the altitudes over which the near look fades into the far
+  one) and `wave_reanchor_distance_m` (how far the waves stay anchored before
   re-anchoring). Its `tuned_elevation_deg` is the world's own: the sun
   elevation the water colour was tuned in.
 - **`FieldLook`**: an asteroid field or a planet's ring
   (`AsteroidField`'s arguments, see [Asteroid fields](asteroids.md)):
   `name` (what `World.field(name)` finds it by), `spec`, `position_m`,
   `orientation` (a ring lies in its field's xy plane), `keep_outs`,
-  `exposure`, `far_m`, `haze`. Its `ambient` defaults to the world's
+  `exposure`, `far_m`, `draw_far_rocks_as_haze`. Its `rock_ambient_light` defaults to the world's
   `space_ambient`. Given as `World(fields=[...])`; it takes the world's pool,
   `asteroids` settings, sun, clock (the rocks turn with the game's time) and
   the bodies' textures. Its rocks are massless.
 - **`StarLook`** (`BodyLook.star`): the star's light. Its colour above any
   air at `reference_distance_m` (None: the home body's), its brightness by the
-  inverse square of the distance (`gain_points` over it), its `surface`
+  inverse square of the distance (`brightness_curve_points` over it), its `surface`
   (`StarSurfaceLook`: the disc and its surface), `chromosphere`
   (`ChromosphereLook`), `prominences` and `corona`. Its direction and
   disc come from its body's position and radius. See [The sun](sun.md).
@@ -177,7 +177,7 @@ In order, it updates:
 5. each body's sea (`Sea.update`):
    - its swell, drifted to the game time and handed to the terrain, its
      query and its collision solid;
-   - its near look's share by altitude (`near_band_m`), which also turns the
+   - its near look's share by altitude (`near_look_fade_altitudes_m`), which also turns the
      reflection pass on or off;
    - its frame, the tangent plane at the camera's nadir, with the waves
      anchored to the ground through a chart;

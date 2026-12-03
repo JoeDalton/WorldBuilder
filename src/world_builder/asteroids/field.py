@@ -565,14 +565,16 @@ class AsteroidField:
         self._errors = None
         self.full_errors = None
         self.executor.set_spec(job, self._channel, generator=generate_prototype)
-        self.executor.request(list(range(self.spec.shapes.prototypes)), self._channel)
+        self.executor.request(
+            list(range(self.spec.shapes.prototype_count)), self._channel
+        )
 
     def _take_prototypes(self) -> None:
         if self._errors is not None:
             return
         for prototype in self.executor.collect(self._channel):
             self._prototypes[prototype.key] = prototype
-        wanted = self.spec.shapes.prototypes
+        wanted = self.spec.shapes.prototype_count
         if len(self._prototypes) < wanted:
             # Requested keys stay wanted until built: ask again only when
             # nothing is in flight (an inline executor runs a few per call)
@@ -604,7 +606,7 @@ class AsteroidField:
         ).reshape(wanted, levels)
 
     def _prototype_list(self) -> list:
-        return [self._prototypes[k] for k in range(self.spec.shapes.prototypes)]
+        return [self._prototypes[k] for k in range(self.spec.shapes.prototype_count)]
 
     def _clear_draws(self) -> None:
         for path, _, _ in self._draws:

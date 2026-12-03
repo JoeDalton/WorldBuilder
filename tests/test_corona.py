@@ -17,7 +17,9 @@ from world_builder.sky.corona import CoronaField, CoronaLook
 from world_builder.sky.sun import SHADER_PATH
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/corona.glsl"\n'
-PLAIN = CoronaLook(field=CoronaField.RAYS, streamers=0.0, reach_radii=1e9)
+PLAIN = CoronaLook(
+    magnetic_field_shape=CoronaField.RAYS, ray_contrast=0.0, reach_radii=1e9
+)
 
 
 @pytest.fixture(scope="module")
@@ -46,14 +48,14 @@ def _sphere(n, seed=0):
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"falloff": 2.0}, "falloff"),
+        ({"falloff_exponent": 2.0}, "falloff_exponent"),
         ({"reach_radii": 1.0}, "reach_radii"),
         ({"cusp_radii": 0.9}, "cusp_radii"),
-        ({"sheet_width": 0.0}, "sheet_width"),
+        ({"streamer_sheet_half_width": 0.0}, "streamer_sheet_half_width"),
         ({"gain_light": -1.0}, "gain_light"),
-        ({"helmet": -1.0}, "helmet"),
+        ({"helmet_brightening": -1.0}, "helmet_brightening"),
         ({"colour": (1.0, -0.1, 1.0)}, "colour"),
-        ({"field": "dipole"}, "field"),
+        ({"magnetic_field_shape": "dipole"}, "magnetic_field_shape"),
     ],
 )
 def test_a_bad_corona_is_refused(kwargs, message):
@@ -62,9 +64,11 @@ def test_a_bad_corona_is_refused(kwargs, message):
 
 
 def test_a_corona_is_read_from_a_file_with_its_field():
-    look = CoronaLook(field=CoronaField.RAYS, colour=(1.0, 0.9, 0.8), tilt_deg=20.0)
+    look = CoronaLook(
+        magnetic_field_shape=CoronaField.RAYS, colour=(1.0, 0.9, 0.8), tilt_deg=20.0
+    )
     data = to_config(look)
-    assert data["field"] == "rays"
+    assert data["magnetic_field_shape"] == "rays"
     assert from_config(CoronaLook, data) == look
 
 
@@ -78,7 +82,7 @@ def test_the_corona_is_its_line_of_sight_integral():
         far = twin.corona(
             np.array([h, -1e6, 0.0]), np.array([0.0, 1.0, 0.0]), h, 1e6, PLAIN, 64
         )
-        assert far == pytest.approx(h ** (1 - PLAIN.falloff), rel=1e-3)
+        assert far == pytest.approx(h ** (1 - PLAIN.falloff_exponent), rel=1e-3)
     # From 3 radii out, looking past the sun at impact 1.5: half the ray
     o = np.array([0.0, -3.0, 0.0])
     d = np.array([0.5, math.sqrt(3.0) / 2.0, 0.0])
@@ -86,7 +90,9 @@ def test_the_corona_is_its_line_of_sight_integral():
     h = float(np.linalg.norm(o + d * tc))
     s = np.linspace(0.0, 2000.0, 2_000_001)
     r = np.linalg.norm(o[None] + d[None] * s[:, None], axis=1)
-    reference = np.trapezoid(r**-PLAIN.falloff, s) / twin.corona_beta(PLAIN.falloff)
+    reference = np.trapezoid(r**-PLAIN.falloff_exponent, s) / twin.corona_beta(
+        PLAIN.falloff_exponent
+    )
     assert twin.corona(o, d, h, tc, PLAIN, 16) == pytest.approx(reference, rel=2e-3)
 
 
@@ -101,7 +107,9 @@ def test_the_integral_stops_where_the_envelope_ends():
     exit_ = tc + math.sqrt(9.0 - h * h)
     s = np.linspace(0.0, exit_, 2_000_001)
     r = np.linalg.norm(o[None] + d[None] * s[:, None], axis=1)
-    reference = np.trapezoid(r**-look.falloff, s) / twin.corona_beta(look.falloff)
+    reference = np.trapezoid(r**-look.falloff_exponent, s) / twin.corona_beta(
+        look.falloff_exponent
+    )
     fade = 1.0 - float(twin._smoothstep(0.7 * 3.0, 3.0, h))
     got = twin.corona(o, d, h, tc, look, 32)
     assert got == pytest.approx(reference * fade, rel=2e-3)
@@ -127,7 +135,7 @@ def test_looking_away_from_the_sun_shows_no_edge_at_its_radius():
 # ── the dipole ───────────────────────────────────────────────────────────────
 
 #: The dipole straight along the pole, unwarped, no plumes: its shape alone
-STRAIGHT = CoronaLook(tilt_deg=0.0, warp=0.0, plumes=0.0)
+STRAIGHT = CoronaLook(tilt_deg=0.0, streamer_sheet_fold=0.0, polar_plume_contrast=0.0)
 
 
 def test_the_dipole_s_helmets_sheet_and_holes():
@@ -137,29 +145,33 @@ def test_the_dipole_s_helmets_sheet_and_holes():
     f = twin.dipole_field
     near_equator = f(np.array([1.5, 0.0, 0.0]), look)
     near_pole = f(np.array([0.0, 0.0, 1.5]), look)
-    assert near_equator == pytest.approx(1.0 + look.helmet)
-    assert near_pole == pytest.approx(look.holes)
+    assert near_equator == pytest.approx(1.0 + look.helmet_brightening)
+    assert near_pole == pytest.approx(look.polar_hole_light)
     # the helmet's edge: the field line through (r, latitude) tops out at
     # r / cos^2(latitude); one closing well under the cusp is bright, one
     # opening well past it dim
     inside = 1.1 * np.array([math.cos(0.4), 0.0, math.sin(0.4)])  # top 1.30
     outside = 2.2 * np.array([math.cos(0.7), 0.0, math.sin(0.7)])  # top 3.76
-    assert f(inside, look) == pytest.approx(1.0 + look.helmet)
-    assert f(outside, look) < 0.5 * (1.0 + look.helmet)
+    assert f(inside, look) == pytest.approx(1.0 + look.helmet_brightening)
+    assert f(outside, look) < 0.5 * (1.0 + look.helmet_brightening)
     # past the cusp: the sheet at the equator, the holes off it
-    assert f(np.array([4.0, 0.0, 0.0]), look) == pytest.approx(1.0 + look.helmet)
+    assert f(np.array([4.0, 0.0, 0.0]), look) == pytest.approx(
+        1.0 + look.helmet_brightening
+    )
     off = 4.0 * np.array([math.cos(0.4), 0.0, math.sin(0.4)])
-    assert f(off, look) == pytest.approx(look.holes, rel=0.05)
+    assert f(off, look) == pytest.approx(look.polar_hole_light, rel=0.05)
 
 
 def test_the_dipole_tilts_warps_and_has_plumes():
-    look = CoronaLook(tilt_deg=30.0, warp=0.0, plumes=0.0)
+    look = CoronaLook(tilt_deg=30.0, streamer_sheet_fold=0.0, polar_plume_contrast=0.0)
     tilted_pole = np.array(
         [math.sin(math.radians(30.0)), 0.0, math.cos(math.radians(30))]
     )
-    assert twin.dipole_field(1.5 * tilted_pole, look) == pytest.approx(look.holes)
+    assert twin.dipole_field(1.5 * tilted_pole, look) == pytest.approx(
+        look.polar_hole_light
+    )
     # warped: the sheet's latitude moves round the star
-    warped = CoronaLook(tilt_deg=0.0, plumes=0.0, warp=0.2)
+    warped = CoronaLook(tilt_deg=0.0, polar_plume_contrast=0.0, streamer_sheet_fold=0.2)
     ring = 4.0 * np.stack(
         [
             np.cos(np.linspace(0, 2 * math.pi, 64)),
@@ -172,7 +184,9 @@ def test_the_dipole_tilts_warps_and_has_plumes():
     # plumes: the holes' light varies over the polar cap
     cap = _sphere(4000, 3)
     cap = 1.5 * cap[cap[:, 2] > 0.9]
-    plumed = twin.dipole_field(cap, CoronaLook(tilt_deg=0.0, warp=0.0, plumes=0.6))
+    plumed = twin.dipole_field(
+        cap, CoronaLook(tilt_deg=0.0, streamer_sheet_fold=0.0, polar_plume_contrast=0.6)
+    )
     assert plumed.std() > 0.05 and plumed.min() >= 0.0
 
 
@@ -183,9 +197,9 @@ def test_the_fields_differ_and_rays_is_the_old_corona():
     d = np.array([0.15, math.sqrt(1 - 0.0225), 0.0])
     tc = float(-(o @ d))
     h = float(np.linalg.norm(o + d * tc))
-    rays = CoronaLook(field=CoronaField.RAYS)
+    rays = CoronaLook(magnetic_field_shape=CoronaField.RAYS)
     dipole = CoronaLook()
-    plain = replace(rays, streamers=0.0)
+    plain = replace(rays, ray_contrast=0.0)
     a = twin.corona(o, d, h, tc, rays, 12)
     b = twin.corona(o, d, h, tc, dipole, 12)
     c = twin.corona(o, d, h, tc, plain, 12)
@@ -218,7 +232,7 @@ def _vec(values):
 
 @pytest.mark.parametrize("field", list(CoronaField))
 def test_the_shader_s_corona_is_the_twin(window, tmp_path, field):
-    look = CoronaLook(field=field)
+    look = CoronaLook(magnetic_field_shape=field)
     inputs = twin.shader_inputs(look)
     got = []
     rays = _rays(32, 6)

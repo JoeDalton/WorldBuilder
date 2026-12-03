@@ -76,7 +76,7 @@ SHAPES = ShapeSpec()
 
 
 def _first(family: str) -> int:
-    return next(k for k in range(SHAPES.prototypes) if SHAPES.family(k) == family)
+    return next(k for k in range(SHAPES.prototype_count) if SHAPES.family(k) == family)
 
 
 def _profile(shape, axis: int, samples: int = 4000) -> tuple[np.ndarray, np.ndarray]:
@@ -89,14 +89,14 @@ def _profile(shape, axis: int, samples: int = 4000) -> tuple[np.ndarray, np.ndar
 
 
 def test_the_families_split_the_prototypes():
-    families = [SHAPES.family(k) for k in range(SHAPES.prototypes)]
+    families = [SHAPES.family(k) for k in range(SHAPES.prototype_count)]
     assert families[: SHAPES.round_count] == ["round"] * SHAPES.round_count
-    crooked = SHAPES.prototypes - SHAPES.round_count
-    for family, share in zip(SHAPES.FAMILIES[1:], SHAPES.crooked_shares):
+    crooked = SHAPES.prototype_count - SHAPES.round_count
+    for family, share in zip(SHAPES.FAMILIES[1:], SHAPES.crooked_kind_shares):
         assert abs(families.count(family) - share * crooked) <= 1.0
     # the chance of round grows with the size
     chance = SHAPES.round_chance([50.0, 400.0, 2000.0], 50.0, 2000.0)
-    np.testing.assert_allclose(chance[[0, 2]], SHAPES.round_share)
+    np.testing.assert_allclose(chance[[0, 2]], SHAPES.round_chance_by_size)
     assert chance[0] < chance[1] < chance[2]
 
 
@@ -135,7 +135,9 @@ def test_a_fragment_has_flat_faces():
         height = (dirs * radius[:, None]) @ n
         on_planes += np.count_nonzero(np.abs(height - distance) < 0.02 * distance)
     assert on_planes > 0.15 * len(dirs)
-    bare = _ellipsoid(dirs, shape.axes) * (1.0 + 0.5 * SHAPES.lumps + SHAPES.ridges)
+    bare = _ellipsoid(dirs, shape.axes) * (
+        1.0 + 0.5 * SHAPES.lump_amplitude + SHAPES.ridge_amplitude
+    )
     assert np.all(radius <= bare * 1.05)
 
 
@@ -144,7 +146,7 @@ def test_round_rocks_bulge():
     frequency than with no bulges."""
     from dataclasses import replace
 
-    flat = prototype_shape(replace(SHAPES, bulges=0.0), 3, 0)
+    flat = prototype_shape(replace(SHAPES, bulge_amplitude=0.0), 3, 0)
     bulgy = prototype_shape(SHAPES, 3, 0)
     dirs = face_grid_dirs(16).reshape(-1, 3)
     smooth = 1.0  # the lumps mostly faded, the bulges (2 radii) whole
@@ -257,7 +259,9 @@ def test_mesh_indices():
 
 @pytest.mark.parametrize("backend", ["inline", "thread", "process"])
 def test_the_workers_build_prototypes(backend):
-    job = PrototypeJob(ShapeSpec(prototypes=2), seed=0, lods=(4, 8), normal_size=16)
+    job = PrototypeJob(
+        ShapeSpec(prototype_count=2), seed=0, lods=(4, 8), normal_size=16
+    )
     assert pickle.loads(pickle.dumps(job)) == job
     executor = ChunkExecutor(backend=backend, workers=2, inline_budget=4)
     try:

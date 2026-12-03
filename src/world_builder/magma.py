@@ -124,7 +124,7 @@ class MagmaLook:
         draws the first ones
     :ivar flow_texels: how far the flow slides the noise along its slope (al-ro's
         0.6), in the volume's texels
-    :ivar flow_scale: how many times larger than a scale the noise steering
+    :ivar steering_noise_scale: how many times larger than a scale the noise steering
         its flow is (al-ro's 10)
     :ivar seed: the scales' rotations' and repeat breakers' seed, in
         [0, 2^31)
@@ -134,7 +134,7 @@ class MagmaLook:
     contrast: float
     scales: tuple[MagmaScale, ...]
     flow_texels: float
-    flow_scale: float
+    steering_noise_scale: float
     seed: int
 
     def __post_init__(self) -> None:
@@ -153,8 +153,10 @@ class MagmaLook:
             raise ValueError("scales: one weight at least must be positive")
         if not self.flow_texels >= 0.0:
             raise ValueError(f"flow_texels: {self.flow_texels!r} is negative")
-        if not self.flow_scale >= 1.0:
-            raise ValueError(f"flow_scale: {self.flow_scale!r} is under 1")
+        if not self.steering_noise_scale >= 1.0:
+            raise ValueError(
+                f"steering_noise_scale: {self.steering_noise_scale!r} is under 1"
+            )
         if not 0.0 < self.contrast <= 1.0:
             raise ValueError(f"contrast: {self.contrast!r} is not in (0, 1]")
         seed = self.seed
@@ -450,7 +452,7 @@ class MagmaInputs:
             [_random_rotation(rng) for _ in range(MAGMA_MAX_SCALES)]
         )
         self.scales = np.zeros((MAGMA_MAX_SCALES, 4))
-        mean = _flowed_mean(look.flow_texels, look.flow_scale)
+        mean = _flowed_mean(look.flow_texels, look.steering_noise_scale)
         for i, scale in enumerate(look.scales):
             self.scales[i] = (
                 MAGMA_FEATURE_TEXELS / scale.size_radii,
@@ -525,7 +527,7 @@ class MagmaInputs:
                 "uMagmaRotation": rotations,
                 "uMagmaScale": scales,
                 "uMagma": LVecBase4f(
-                    look.flow_texels, look.flow_scale, *self.heat_range
+                    look.flow_texels, look.steering_noise_scale, *self.heat_range
                 ),
                 "uMagmaFootprint": LVecBase2f(*self.footprint_range),
                 "uMagmaCount": self.count,
@@ -616,16 +618,16 @@ def _fibonacci_sphere(n: int) -> np.ndarray:
 
 
 @functools.cache
-def _flowed_mean(flow: float, flow_scale: float) -> float:
+def _flowed_mean(flow: float, steering_noise_scale: float) -> float:
     """The mean of a scale's flowed height (its value faded out), over the
-    volume and the flow's phases, its steering read *flow_scale* times
+    volume and the flow's phases, its steering read *steering_noise_scale* times
     larger (as :func:`_scale_heights`: the phase staggered by it)."""
     rng = np.random.default_rng(3)
     n = 200000
-    q = rng.uniform(0.0, MAGMA_VOLUME_SIZE * flow_scale, size=(n, 3))
+    q = rng.uniform(0.0, MAGMA_VOLUME_SIZE * steering_noise_scale, size=(n, 3))
     normal = rng.normal(size=(n, 3))
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    slow = sample_volume(magma_volume(), q / flow_scale)
+    slow = sample_volume(magma_volume(), q / steering_noise_scale)
     phase = np.mod(rng.uniform(0.0, 1.0, n) + MAGMA_STAGGER * slow[..., 3], 1.0)
     return float(_flowed(q, slow, normal, phase, flow).mean())
 
@@ -671,7 +673,7 @@ def _scale_heights(
             noise = [value_noise(cell + offset, seed) for offset in (0.0, 17.0, 31.0)]
             warp = MAGMA_WARP_TEXELS * (2.0 * np.stack(noise, axis=-1) - 1.0)
         q = origins[i] + local @ rotation.T + warp
-        slow = sample_volume(inputs.volume, q / look.flow_scale)
+        slow = sample_volume(inputs.volume, q / look.steering_noise_scale)
         nr = normal @ rotation.T
         phase = np.mod(np.mod(time * inverse, 1.0) + MAGMA_STAGGER * slow[..., 3], 1.0)
         h = _flowed(q, slow, nr, phase, look.flow_texels)

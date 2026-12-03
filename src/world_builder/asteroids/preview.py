@@ -139,7 +139,10 @@ def _statistics(spec: FieldSpec, rocks: np.ndarray, path: Path) -> bool:
     ax[0, 0].set(xscale="log", yscale="log", xlabel="radius (m)", title="sizes")
     ax[0, 0].legend()
     rate = spec.spin.rate_rad_per_s
-    base = rocks["precession"] * (rocks["radius"] / sizes.lo) ** spec.spin.size_exponent
+    base = (
+        rocks["precession"]
+        * (rocks["radius"] / sizes.lo) ** spec.spin.spin_size_exponent
+    )
     ax[0, 1].hist(base, bins=40, density=True, alpha=0.6, label="rocks, scaled back")
     x = np.linspace(rate.lo, rate.hi, 400)
     ax[0, 1].plot(x, rate.pdf(x), "k", label="spec")

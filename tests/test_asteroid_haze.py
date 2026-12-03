@@ -134,7 +134,7 @@ RING = FieldSpec(
     ),
     density=Density(30.0, dust_per_km=0.05),
     sizes_m=Distribution.power_law(3.0, 50.0, 2000.0),
-    shapes=ShapeSpec(prototypes=2),
+    shapes=ShapeSpec(prototype_count=2),
     material=MaterialSpec(Distribution.uniform(0.6, 1.0)),
 )
 SIZE = 64

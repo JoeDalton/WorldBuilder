@@ -43,10 +43,10 @@ SPEC = FieldSpec(
     shape=Box((2000.0, 2000.0, 2000.0)),
     density=Density(30.0),
     sizes_m=Distribution.uniform(60.0, 200.0),
-    shapes=ShapeSpec(prototypes=3),
+    shapes=ShapeSpec(prototype_count=3),
     spin=SpinSpec(
         Distribution.uniform(0.05, 0.3),
-        size_exponent=0.0,
+        spin_size_exponent=0.0,
         tumble=Tumble(
             0.5, Distribution.uniform(0.2, 0.8), Distribution.uniform(0.5, 1.5)
         ),

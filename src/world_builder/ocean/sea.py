@@ -4,14 +4,14 @@ A planet's sea, drawn by its terrain.
 The terrain's chunks are the water: their seabed vertices are lifted to the
 sea surface (terrain.vert) and shaded as water (terrain.frag). From high up
 that is a flat water lit per pixel. :class:`Sea` gives it its near look below
-an altitude band (``near_band_m``, crossfaded through it): the waves of
+an altitude band (``near_look_fade_altitudes_m``, crossfaded through it): the waves of
 sea.glsl, filtered by their size on screen, the planar reflection, colour by
 depth and shoreline foam, all on the shader inputs of the terrain's root.
 
 The reflection is a camera mirrored across the tangent plane at the camera's
 nadir, rendering into an offscreen buffer that sea.glsl samples. The waves
 live on that plane, in the coordinates of a chart anchored near the nadir and
-re-anchored (a jump in the pattern) once the nadir is ``anchor_range_m`` away;
+re-anchored (a jump in the pattern) once the nadir is ``wave_reanchor_distance_m`` away;
 their fine octaves' phases are computed here in float64 (:func:`wave_phases`).
 
 Usage (``World`` does this for a body with an ``OceanLook``)::
@@ -89,8 +89,8 @@ class Sea:
     :ivar refl_buffer: the offscreen reflection buffer
     :ivar refl_tex: its texture
     :ivar refl_cam: the mirrored reflection camera's NodePath
-    :ivar near: the near look's share this frame (1 below ``near_band_m``, 0
-        above it)
+    :ivar near: the near look's share this frame (1 below
+        ``near_look_fade_altitudes_m``, 0 above it)
     """
 
     #: The settings it takes (``WorldSettings.apply``, ``settings_for``).
@@ -111,23 +111,23 @@ class Sea:
         clock: Callable[[], float],
         settings: OceanSettings | None = None,
         water_colour: ArrayLike = (0.02, 0.06, 0.14),
-        ripple_strength: float = 0.02,
-        wind_dir: ArrayLike = (1.0, 0.0),
-        wind_strength: float = 0.5,
+        reflection_ripple_strength: float = 0.02,
+        wave_wind_direction: ArrayLike = (1.0, 0.0),
+        wave_wind_alignment: float = 0.5,
         swell_amplitude_m: float = 20.0,
-        swell_scale_per_m: float = 0.004,
+        swell_frequency_per_m: float = 0.004,
         swell_drift_per_s: float = 0.1,
-        fm_depth_rad: float = 0.2,
+        swell_phase_modulation_rad: float = 0.2,
         shallow_colour: ArrayLike = SHALLOW_WATER_COLOR,
         shallow_depth_m: float = SHALLOW_WATER_DEPTH_M,
         foam_colour: ArrayLike = (0.8, 0.8, 0.8),
         foam_depth_m: float = 2.5,
         foam_spacing_m: float = 0.6,
         foam_speed_rad_per_s: float = 1.2,
-        foam_strength: float = 0.85,
+        foam_opacity: float = 0.85,
         swell_depth_m: tuple[float, float] = (5.0, 60.0),
-        near_band_m: tuple[float, float] = (12000.0, 18000.0),
-        anchor_range_m: float = 50000.0,
+        near_look_fade_altitudes_m: tuple[float, float] = (12000.0, 18000.0),
+        wave_reanchor_distance_m: float = 50000.0,
         name: str = "sea",
     ) -> None:
         """
@@ -138,16 +138,16 @@ class Sea:
         :param settings: what the sea costs (:class:`OceanSettings`;
             :meth:`set_settings` changes it); None = HIGH
         :param water_colour: deep-water scatter colour (linear)
-        :param ripple_strength: how far the waves move the reflection
-        :param wind_dir: wind direction on the chart (east, north), unit
-        :param wind_strength: how strongly the waves follow the wind; 0 =
+        :param reflection_ripple_strength: how far the waves move the reflection
+        :param wave_wind_direction: wind direction on the chart (east, north), unit
+        :param wave_wind_alignment: how strongly the waves follow the wind; 0 =
             random, 1 = all of them
         :param swell_amplitude_m: the swell's height in deep water, metres
             (:meth:`set_swell_amplitude`)
-        :param swell_scale_per_m: the swell's spatial frequency, 1 / metres
+        :param swell_frequency_per_m: the swell's spatial frequency, 1 / metres
         :param swell_drift_per_s: its drift speed
-        :param fm_depth_rad: how far the swell moves the small waves' phase,
-            radians (0 = off)
+        :param swell_phase_modulation_rad: how far the swell moves the small
+            waves' phase, radians (0 = off)
         :param shallow_colour: the water's colour over shallow seabed (linear)
         :param shallow_depth_m: metres of water over which the deep colour
             takes over (e-folding depth)
@@ -155,12 +155,12 @@ class Sea:
         :param foam_depth_m: foam shows under this many metres of water
         :param foam_spacing_m: metres of depth between two foam lines
         :param foam_speed_rad_per_s: how fast they run shoreward, radians a second
-        :param foam_strength: foam's opacity at its thickest
+        :param foam_opacity: foam's opacity at its thickest
         :param swell_depth_m: the depths where the swell starts and where it
             reaches its amplitude, [shallow, deep]
-        :param near_band_m: altitudes, metres, over which the near look (and
-            its reflection pass) fades into the far one
-        :param anchor_range_m: the waves' chart is re-anchored at the nadir
+        :param near_look_fade_altitudes_m: altitudes, metres, over which the
+            near look (and its reflection pass) fades into the far one
+        :param wave_reanchor_distance_m: the waves' chart is re-anchored at the nadir
             once it is this far, metres
         :param name: the frame node's name
         """
@@ -168,14 +168,17 @@ class Sea:
         self.terrain = terrain
         self._clock = clock
         self._settings = settings or OceanSettings()
-        self.near_band_m = (float(near_band_m[0]), float(near_band_m[1]))
-        self.anchor_range_m = float(anchor_range_m)
+        self.near_look_fade_altitudes_m = (
+            float(near_look_fade_altitudes_m[0]),
+            float(near_look_fade_altitudes_m[1]),
+        )
+        self.wave_reanchor_distance_m = float(wave_reanchor_distance_m)
         self.near = 1.0
         self._showing: bool | None = None  # the reflection pass is running
         self._water_colour = LVecBase3f(*water_colour)
         self._exposure = DEFAULT_EXPOSURE  # its terrain's (set_exposure)
-        self._wind_dir = np.asarray(wind_dir, dtype=np.float64)
-        self._directions = wave_directions(self._wind_dir, wind_strength)
+        self._wind_dir = np.asarray(wave_wind_direction, dtype=np.float64)
+        self._directions = wave_directions(self._wind_dir, wave_wind_alignment)
         self._anchor: AzimuthalEquidistantChart | None = None
         self._uv_scale_set = False
 
@@ -218,14 +221,15 @@ class Sea:
         root.set_shader_input("iWaterColour", self._water_colour)
         root.set_shader_input("iReflectionTex", self.refl_tex)
         root.set_shader_input("uReflUVScale", uv_scale)
-        root.set_shader_input("iRippleStrength", float(ripple_strength))
+        root.set_shader_input("iRippleStrength", float(reflection_ripple_strength))
         root.set_shader_input("iWindDir", LVecBase2f(*self._wind_dir))
         root.set_shader_input(
-            "iWaveDirs", compute_wave_dirs(LVecBase2f(*self._wind_dir), wind_strength)
+            "iWaveDirs",
+            compute_wave_dirs(LVecBase2f(*self._wind_dir), wave_wind_alignment),
         )
         root.set_shader_input("uFresnelLUT", make_fresnel_texture())
-        root.set_shader_input("iSwellScale", float(swell_scale_per_m))
-        self._swell_scale = float(swell_scale_per_m)
+        root.set_shader_input("iSwellScale", float(swell_frequency_per_m))
+        self._swell_scale = float(swell_frequency_per_m)
         self._swell_drift = float(swell_drift_per_s)
         self._swell_shallow = float(swell_depth_m[0])
         self._swell_deep = float(swell_depth_m[1])
@@ -242,12 +246,12 @@ class Sea:
             self._swell_drift,
             terrain.radius,
         )
-        root.set_shader_input("uFmDepth", float(fm_depth_rad))
+        root.set_shader_input("uFmDepth", float(swell_phase_modulation_rad))
         root.set_shader_input("uFoamColour", LVecBase3f(*foam_colour))
         root.set_shader_input("uFoamDepth", float(foam_depth_m))
         root.set_shader_input("uFoamSpacing", float(foam_spacing_m))
         root.set_shader_input("uFoamSpeed", float(foam_speed_rad_per_s))
-        root.set_shader_input("uFoamStrength", float(foam_strength))
+        root.set_shader_input("uFoamStrength", float(foam_opacity))
         root.set_shader_input("uSwellShallow", float(swell_depth_m[0]))
         root.set_shader_input("uSwellDeep", float(swell_depth_m[1]))
         root.set_shader_input("uSeaDebug", 0)
@@ -269,7 +273,7 @@ class Sea:
         cam = np.asarray(camera_world, dtype=np.float64) - self.terrain.position
         distance = float(np.linalg.norm(cam))
         up = cam / distance
-        low, high = self.near_band_m
+        low, high = self.near_look_fade_altitudes_m
         altitude = distance - self.terrain.radius
         t = min(max((altitude - low) / max(high - low, 1e-6), 0.0), 1.0)
         self.near = 1.0 - t * t * (3.0 - 2.0 * t)
@@ -416,7 +420,7 @@ class Sea:
         if self._anchor is not None:
             gx, gy = self._anchor.from_dirs(up[None, :])
             gx, gy = float(gx[0]), float(gy[0])
-        if self._anchor is None or math.hypot(gx, gy) > self.anchor_range_m:
+        if self._anchor is None or math.hypot(gx, gy) > self.wave_reanchor_distance_m:
             lat, lon = latlon(up[None, :])
             self._anchor = AzimuthalEquidistantChart(
                 float(lat[0]), float(lon[0]), self.terrain.radius

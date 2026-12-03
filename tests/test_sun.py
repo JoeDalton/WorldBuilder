@@ -27,7 +27,7 @@ def geometry(position=(D_REF, 0.0, 0.0), anchor=None, radius=R, **star) -> StarG
 
 def test_the_default_star_holds_its_colour_at_the_home_body():
     star = StarLook(surface=None, corona=None, prominences=None, chromosphere=None)
-    assert star.reference_distance_m is None and star.gain_points == ()
+    assert star.reference_distance_m is None and star.brightness_curve_points == ()
 
 
 @pytest.mark.parametrize(
@@ -35,9 +35,9 @@ def test_the_default_star_holds_its_colour_at_the_home_body():
     [
         ({"reference_distance_m": -1.0}, "reference_distance_m"),
         ({"reference_distance_m": 0.0}, "reference_distance_m"),
-        ({"gain_points": ((2.0, 1.0), (1.0, 1.0))}, "increasing"),
-        ({"gain_points": ((1.0, 0.0),)}, "positive"),
-        ({"gain_points": ((0.0, 1.0),)}, "positive"),
+        ({"brightness_curve_points": ((2.0, 1.0), (1.0, 1.0))}, "increasing"),
+        ({"brightness_curve_points": ((1.0, 0.0),)}, "positive"),
+        ({"brightness_curve_points": ((0.0, 1.0),)}, "positive"),
     ],
 )
 def test_a_star_is_checked(kwargs, message):
@@ -168,7 +168,7 @@ def test_the_reference_distance_is_given_or_the_anchor_s():
 
 def test_the_artist_curve_is_log_log_and_clamped():
     points = ((2.0, 0.5), (8.0, 2.0))  # (distance in sun radii, factor)
-    sun = geometry(gain_points=points, reference_distance_m=4 * R)
+    sun = geometry(brightness_curve_points=points, reference_distance_m=4 * R)
 
     def artist(d_radii: float) -> float:
         at = (D_REF - d_radii * R, 0.0, 0.0)
@@ -183,7 +183,7 @@ def test_the_artist_curve_is_log_log_and_clamped():
 
 def test_the_gain_table_holds_the_artist_curve():
     points = ((2.0, 0.5), (8.0, 2.0), (50.0, 1.5))
-    sun = geometry(gain_points=points, reference_distance_m=4 * R)
+    sun = geometry(brightness_curve_points=points, reference_distance_m=4 * R)
     lut = sun.gain_lut(64)
     assert lut.values.shape == (64,) and lut.values.dtype == np.float32
     assert (lut.log_lo, lut.log_hi) == pytest.approx((math.log(2.0), math.log(50.0)))

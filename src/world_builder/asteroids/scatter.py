@@ -183,7 +183,7 @@ class _Tables:
             last = hi >= sizes.hi
             if last:
                 cdf_hi = 1.0
-            cell = spec.cell_factor * lo
+            cell = spec.scatter_cell_factor * lo
             classes.append(
                 SizeClass(
                     lo, hi, cell, cdf_lo, cdf_hi, per_m3 * (cdf_hi - cdf_lo) * cell**3
@@ -227,36 +227,38 @@ class _Tables:
             self.clump_plan = None
             self.clump_low, self.clump_width = 0.0, 1.0
         else:
-            if clump.softness <= 0.0:
+            if clump.cluster_edge_softness <= 0.0:
                 raise ValueError("clumping softness must be positive")
             self.clump_plan = noise._fbm_plan(
                 clump.scale_m, clump.octaves, spec.seed + _CLUMP_SEED, 2.0, 0.5, None
             )
             threshold = fbm_quantile(clump.octaves, 1.0 - clump.coverage)
-            self.clump_low = threshold - clump.softness
-            self.clump_width = 2.0 * clump.softness
+            self.clump_low = threshold - clump.cluster_edge_softness
+            self.clump_width = 2.0 * clump.cluster_edge_softness
         # Spin.
         spin = spec.spin
         self.rate_table = spin.rate_rad_per_s.table_values()
         self.rate_ref = sizes.lo
-        if isinstance(spin.axis, AroundAxis) and spin.axis.kappa > 1e-9:
+        if isinstance(spin.axis, AroundAxis) and spin.axis.axis_concentration > 1e-9:
             a = np.asarray(spin.axis.axis, dtype=np.float64)
             a = a / np.linalg.norm(a)
             helper = np.array([1.0, 0.0, 0.0] if abs(a[0]) < 0.9 else [0.0, 1.0, 0.0])
             e1 = np.cross(a, helper)
             e1 /= np.linalg.norm(e1)
             self.axis_frame = np.stack((e1, np.cross(a, e1), a))
-            self.kappa = float(spin.axis.kappa)
+            self.kappa = float(spin.axis.axis_concentration)
         else:
             self.axis_frame = np.eye(3)
             self.kappa = 0.0
         tumble = spin.tumble
-        self.tumble_fraction = 0.0 if tumble is None else float(tumble.fraction)
+        self.tumble_fraction = 0.0 if tumble is None else float(tumble.tumbling_share)
         zero = np.zeros(TABLE_SIZE)
         self.cone_table = (
             zero if tumble is None else tumble.cone_angle_rad.table_values()
         )
-        self.ratio_table = zero if tumble is None else tumble.ratio.table_values()
+        self.ratio_table = (
+            zero if tumble is None else tumble.precession_ratio.table_values()
+        )
         self.ice_table = spec.material.ice_fraction.table_values()
         # The chance a rock is round, over its radius (linear, so numpy and
         # C interpolate it alike: no log)
@@ -413,7 +415,7 @@ def _attributes(tables: _Tables, cls: int, rocks: dict[str, np.ndarray]) -> np.n
     out["ice"] = interpolate(tables.ice_table, u(_ICE))
     rate = interpolate(tables.rate_table, u(_RATE))
     rate = rate * np.power(
-        rocks["radius"] / tables.rate_ref, -tables.spec.spin.size_exponent
+        rocks["radius"] / tables.rate_ref, -tables.spec.spin.spin_size_exponent
     )
     # Axes: isotropic, or von Mises-Fisher about the spec's.
     phi = 2.0 * math.pi * u(_AXIS_PHI)
@@ -449,7 +451,7 @@ def _prototype(tables: _Tables, u: np.ndarray, radius: np.ndarray) -> np.ndarray
     (scatter.c's ``prototype``, in its arithmetic)."""
     shapes = tables.spec.shapes
     round_n = shapes.round_count
-    crooked_n = shapes.prototypes - round_n
+    crooked_n = shapes.prototype_count - round_n
     if round_n <= 0:
         p = np.zeros_like(u)
     elif crooked_n <= 0:
@@ -685,14 +687,14 @@ class Scatter:
         s.class_seed = ptr(t.class_seeds, np.uint64)
         s.poisson = ptr(t.poisson)
         s.table_n = TABLE_SIZE
-        s.prototypes = self.spec.shapes.prototypes
+        s.prototypes = self.spec.shapes.prototype_count
         s.size_table = ptr(t.size_tables)
         s.ice_table = ptr(t.ice_table)
         s.rate_table = ptr(t.rate_table)
         s.cone_table = ptr(t.cone_table)
         s.ratio_table = ptr(t.ratio_table)
         s.rate_ref = t.rate_ref
-        s.size_exponent = self.spec.spin.size_exponent
+        s.size_exponent = self.spec.spin.spin_size_exponent
         s.axis_frame[:] = t.axis_frame.ravel()
         s.kappa = t.kappa
         s.tumble_fraction = t.tumble_fraction

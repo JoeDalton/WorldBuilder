@@ -333,7 +333,7 @@ def coverage_to_shift(coverage: np.ndarray, table: np.ndarray) -> np.ndarray:
 
 
 def _feature_scale(spec: WeatherSpec) -> float:
-    return scaled_params(spec.planet)[0].feature_scale
+    return scaled_params(spec.planet)[0].planetary_feature_scale
 
 
 def _wind_east(lat: np.ndarray) -> np.ndarray:

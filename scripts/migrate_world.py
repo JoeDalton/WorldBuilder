@@ -581,7 +581,156 @@ def migrate_text(text: str) -> tuple[str, list[str]]:
         notes = []
     if pending is not None:
         raise ValueError("a terrain's climate without its body's clouds key after it")
-    return "\n".join(out) + ("\n" if text.endswith("\n") else ""), report
+    renamed, more = rename_keys("\n".join(out) + ("\n" if text.endswith("\n") else ""))
+    return renamed, report + more
+
+
+#: The keys renamed to say what they are, by the key of the block holding
+#: them ("" a file's top level, "bodies" / "fields" a world file's list
+#: items); "*" holds the names no other block has
+RENAMES: dict[str, dict[str, str]] = {
+    "*": {
+        "gain_points": "brightness_curve_points",
+        "sun_intensity": "scattered_sunlight_gain",
+        "mie_g": "mie_anisotropy",
+        "sunset_radius_m": "sunlight_slant_radius_m",
+        "ripple_strength": "reflection_ripple_strength",
+        "swell_scale_per_m": "swell_frequency_per_m",
+        "fm_depth_rad": "swell_phase_modulation_rad",
+        "foam_strength": "foam_opacity",
+        "near_band_m": "near_look_fade_altitudes_m",
+        "anchor_range_m": "wave_reanchor_distance_m",
+        "stratification_mps": "buoyancy_height_product_mps",
+        "plate_crust": "plate_coast_pull",
+        "plate_uplift": "convergent_edge_uplift",
+        "belt_width_m": "mountain_belt_half_width_m",
+        "character_wavelength_m": "roughness_region_wavelength_m",
+        "coast_wavelength_m": "coast_style_wavelength_m",
+        "mountain_coverage": "mountain_coverage_bias",
+        "dune_scale": "dune_size_factor",
+        "stage_wavelength_m": "erosion_stage_wavelength_m",
+        "table_cell_m": "table_spacing_m",
+        "spire_cell_m": "spire_spacing_m",
+        "stack_height_m": "table_height_range_m",
+        "feature_scale": "planetary_feature_scale",
+        "limb_u": "limb_darkening_linear",
+        "limb_v": "limb_darkening_quadratic",
+        "spot_cover": "sunspot_coverage",
+        "flow_scale": "steering_noise_scale",
+        "star_intensity": "painted_map_radiance",
+        "star_brightness": "procedural_star_flux",
+        "star_adaptation": "star_dimming_by_sky",
+        "round_prototypes": "round_prototype_share",
+        "round_share": "round_chance_by_size",
+        "crooked_shares": "crooked_kind_shares",
+        "cell_factor": "scatter_cell_factor",
+    },
+    "body": {"ambient": "ground_ambient_light"},
+    "field": {"ambient": "rock_ambient_light", "haze": "draw_far_rocks_as_haze"},
+    "atmosphere": {"multiple_scattering": "multiple_scattering_gain"},
+    "ocean": {
+        "wind_dir": "wave_wind_direction",
+        "wind_strength": "wave_wind_alignment",
+    },
+    "elevation": {
+        "plates": "tectonic_plate_count",
+        "dunes": "has_dunes",
+        "tablelands": "has_tablelands",
+    },
+    "stamps": {"blend": "blend_mode"},
+    "paints": {"strength": "paint_opacity", "tolerance": "colour_match_tolerance"},
+    "density_paints": {"strength": "paint_opacity"},
+    "corona": {
+        "falloff": "falloff_exponent",
+        "field": "magnetic_field_shape",
+        "streamers": "ray_contrast",
+        "helmet": "helmet_brightening",
+        "holes": "polar_hole_light",
+        "plumes": "polar_plume_contrast",
+        "sheet_width": "streamer_sheet_half_width",
+        "warp": "streamer_sheet_fold",
+    },
+    "prominences": {
+        "count": "alive_count",
+        "arch": "single_loop_share",
+        "arcade": "arcade_share",
+        "hedgerow": "hedgerow_share",
+        "erupt": "eruption_share",
+        "thickness": "tube_radius_ratio",
+        "threads": "threads_per_tube",
+        "foot_glow": "foot_brightening",
+    },
+    "stars": {
+        "stars": "star_count",
+        "red": "red_star_share",
+        "blue": "blue_star_share",
+    },
+    "shapes": {
+        "prototypes": "prototype_count",
+        "lumps": "lump_amplitude",
+        "ridges": "ridge_amplitude",
+        "bulges": "bulge_amplitude",
+        "bend": "bend_amount",
+        "warp": "direction_twist",
+        "facets": "fragment_facet_count",
+    },
+    "spin": {"size_exponent": "spin_size_exponent"},
+    "axis": {"kappa": "axis_concentration"},
+    "tumble": {"fraction": "tumbling_share", "ratio": "precession_ratio"},
+    "clumping": {"softness": "cluster_edge_softness"},
+}
+#: The renamed keys' comments that were wrong: the new text
+RENAMED_COMMENTS = {
+    "red_star_share": "the share of stars tinted slightly red",
+    "blue_star_share": "the share of stars tinted slightly blue; the rest are white",
+    "spin_size_exponent": (
+        "rate ~ (radius / smallest)^-spin_size_exponent: big rocks turn slower"
+    ),
+    "falloff_exponent": "its light falls as r^-falloff_exponent",
+    "tectonic_plate_count": (
+        "tectonic plates; 0 = none, the ranges then come from the noise mask alone"
+    ),
+}
+
+
+def rename_keys(text: str) -> tuple[str, list[str]]:
+    """:returns: *text* with the keys of :data:`RENAMES` renamed (their
+    values and comments kept, the comments at their column), and a report
+    line if any was"""
+    lines = text.splitlines()
+    top = {m.group(3) for line in lines if (m := _KEY.match(line)) and not m.group(1)}
+    #: A file's top level: a field's (it has a spec) or a body's
+    top_kind = "field" if "spec" in top else "body"
+    stack: list[tuple[int, str]] = []  # the open blocks: (key column, key)
+    renamed = 0
+    for i, line in enumerate(lines):
+        m = _KEY.match(line)
+        if m is None:
+            continue
+        column = _column(m)
+        while stack and stack[-1][0] >= column:
+            stack.pop()
+        parent = stack[-1][1] if stack else ""
+        block = {"": top_kind, "bodies": "body", "fields": "field"}.get(parent, parent)
+        key = m.group(3)
+        stack.append((column, key))
+        new = RENAMES.get(block, {}).get(key) or RENAMES["*"].get(key)
+        if new is None:
+            continue
+        stack[-1] = (column, new)
+        head = f"{m.group(1)}{m.group(2) or ''}"
+        rest = m.group(4)
+        value, hash_, comment = rest.partition(" #")
+        if new in RENAMED_COMMENTS and hash_:
+            comment = " " + RENAMED_COMMENTS[new]
+        text_ = f"{head}{new}:{value.rstrip()}"
+        if hash_:
+            where = len(head) + len(key) + 1 + len(value) + 1  # the old column
+            text_ += " " * max(where - len(text_), 2) + "#" + comment
+        lines[i] = text_
+        renamed += 1
+    report = [f"renamed {renamed} keys to explicit names"] if renamed else []
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), report
 
 
 def _column(m: re.Match) -> int:
@@ -633,8 +782,8 @@ def _flat_seas(text: str) -> list[str]:
 def migrate_file(
     path: Path, dry_run: bool = False, done: set | None = None
 ) -> list[Path]:
-    """Migrate *path* and the body files it links (``bodies[*].file``), each
-    once, reporting what changed.
+    """Migrate *path* and the files it links (its bodies', fields' and sky's
+    ``file``), each once, reporting what changed.
 
     :returns: the files migrated (or that would be, with *dry_run*)
     """
@@ -656,10 +805,12 @@ def migrate_file(
             print(f"  - {line}")
         changed.append(path)
     data = yaml.safe_load(text)
-    links = data.get("bodies") if isinstance(data, dict) else None
-    for body in links or []:
-        if isinstance(body, dict) and isinstance(body.get("file"), str):
-            changed += migrate_file(path.parent / body["file"], dry_run, done)
+    if not isinstance(data, dict):
+        return changed
+    links = [*(data.get("bodies") or []), *(data.get("fields") or []), data.get("sky")]
+    for part in links:
+        if isinstance(part, dict) and isinstance(part.get("file"), str):
+            changed += migrate_file(path.parent / part["file"], dry_run, done)
     return changed
 
 

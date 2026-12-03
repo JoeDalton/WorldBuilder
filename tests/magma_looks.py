@@ -15,7 +15,7 @@ SOLAR_MAGMA = MagmaLook(
         MagmaScale(size_radii=0.0007, weight=0.4, period_s=10.0),
     ),
     flow_texels=2.0,
-    flow_scale=10.0,
+    steering_noise_scale=10.0,
     seed=7,
 )
 

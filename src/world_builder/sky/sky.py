@@ -128,13 +128,13 @@ class Sky:
         parent: NodePath,
         stars: Starfield | Texture,
         atmospheres: Atmospheres | None = None,
-        star_intensity: float = 0.6,
-        star_brightness: float = 8.0,
+        painted_map_radiance: float = 0.6,
+        procedural_star_flux: float = 8.0,
         nebula: NebulaStyle = NebulaStyle(),
         sun_radiance: ArrayLike = (4000.0, 3800.0, 3500.0),
         exposure: float = 0.9,
         star_hpr_deg: ArrayLike = (0.0, 0.0, 0.0),
-        star_adaptation: float = 60.0,
+        star_dimming_by_sky: float = 60.0,
         settings: SkySettings | None = None,
     ) -> None:
         """
@@ -143,14 +143,14 @@ class Sky:
             and the diffuse light), or a painted cube map
             (:func:`starfield.load_cube_map`)
         :param atmospheres: the world's atmospheres (bound here); None = space
-        :param star_intensity: a painted map's linear radiance of full white
-        :param star_brightness: procedural stars: scales their flux (the
+        :param painted_map_radiance: a painted map's linear radiance of full white
+        :param procedural_star_flux: procedural stars: scales their flux (the
             linear radiance of a pixel a star covers whole)
         :param nebula: procedural glow: its colours (live: :meth:`set_nebula`)
         :param sun_radiance: the disc's linear radiance before the air
         :param exposure: as the terrain's (they share the tonemap)
         :param star_hpr_deg: rotation of the star map in the world, degrees
-        :param star_adaptation: stars dim as exp(-sky luminance * this):
+        :param star_dimming_by_sky: stars dim as exp(-sky luminance * this):
             the eye adapting to a bright sky (a twilight sky of luminance
             ~0.05 hides all but the brightest)
         :param settings: what the sky costs (:class:`SkySettings`;
@@ -202,12 +202,12 @@ class Sky:
         self.node.set_shader_inputs(
             uStars=glow if procedural else stars,
             uGlowMode=1 if procedural else 0,
-            uStarIntensity=float(star_intensity),
-            uStarBrightness=float(star_brightness),
+            uStarIntensity=float(painted_map_radiance),
+            uStarBrightness=float(procedural_star_flux),
             uSunDir=self._sun,
             uSunRadiance=LVecBase3f(*sun_radiance),
             uExposure=float(exposure),
-            uStarAdaptation=float(star_adaptation),
+            uStarAdaptation=float(star_dimming_by_sky),
             # No sun drawn until its impostor (world_builder.sky.sun) sets
             # these: no glare.
             uSunDisc=LVecBase4f(0.0, 0.0, 1.0, 1e9),
@@ -315,7 +315,7 @@ class Sky:
         self.node.set_shader_input("uNebulaPalette", palette)
 
     def set_star_brightness(self, brightness: float) -> None:
-        """Scale the procedural stars' flux (``star_brightness``; no effect on
+        """Scale the procedural stars' flux (``procedural_star_flux``; no effect on
         a painted map)."""
         self.node.set_shader_input("uStarBrightness", float(brightness))
 

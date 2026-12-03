@@ -72,7 +72,7 @@ RING = FieldSpec(
     shape=Annulus((2.0e6, 3.0e6), 2000.0, edge_m=300.0),
     density=Density(5.0),
     sizes_m=Distribution.power_law(3.0, 50.0, 2000.0),
-    shapes=ShapeSpec(prototypes=2),
+    shapes=ShapeSpec(prototype_count=2),
 )
 MOON = replace(load_planet("moon"), seed=7)
 
@@ -136,7 +136,11 @@ def test_a_body_s_climate_is_its_terrain_s():
     [
         (OceanLook, Sea.__init__, OceanLook.WORLD_FIELDS),
         (SkyLook, Sky.__init__, ("stars",)),
-        (FieldLook, AsteroidField.__init__, ("name", "spec", "ambient")),
+        (
+            FieldLook,
+            AsteroidField.__init__,
+            ("name", "spec", "rock_ambient_light", "draw_far_rocks_as_haze"),
+        ),
     ],
 )
 def test_looks_are_their_parts_arguments(look, part, own):
@@ -281,7 +285,7 @@ def _sun(
         "sun",
         None,
         tuple(unit * distance),
-        ambient=(0.0, 0.0, 0.0),
+        ground_ambient_light=(0.0, 0.0, 0.0),
         mass_kg=2e30,
         radius_m=radius,
         star=StarLook(**star),
@@ -335,7 +339,7 @@ def _field(world, name="ring", ambient=None, loading=False):
     field.reach.return_value = 0.0
     field.position = np.zeros(3)
     world.fields.append(field)
-    world._field_looks.append(FieldLook(name, RING, ambient=ambient))
+    world._field_looks.append(FieldLook(name, RING, rock_ambient_light=ambient))
     return field
 
 
@@ -471,7 +475,7 @@ def test_panda_lights_are_the_light_at_the_camera_scaled():
 
 
 def test_airless_light_is_the_sun_or_the_shadow():
-    moon = _body("moon", MOON, ambient=(0.01, 0.01, 0.01))
+    moon = _body("moon", MOON, ground_ambient_light=(0.01, 0.01, 0.01))
     world = _world(moon)
     lit, ambient = world.light_at([0.0, 0.0, MOON.radius_m + 10.0])  # sun overhead
     np.testing.assert_allclose(lit, world._sun_colour)
@@ -502,7 +506,9 @@ def test_a_planet_eclipses_an_airless_moon():
     """A lunar eclipse: the moon's day side, behind the planet from the
     sun, is dark (its own shadow alone left it lit)."""
     planet = _body()
-    moon = _body("moon", MOON, position=(0.0, 0.0, -1e7), ambient=(0.01,) * 3)
+    moon = _body(
+        "moon", MOON, position=(0.0, 0.0, -1e7), ground_ambient_light=(0.01,) * 3
+    )
     world = _world(planet, moon)
     # The sun along +z: the planet stands between it and the moon.
     direct, _ = world.light_at([0.0, 0.0, -1e7 + MOON.radius_m + 10.0])
@@ -512,9 +518,11 @@ def test_a_planet_eclipses_an_airless_moon():
 def test_lights_at_many_points_are_each_points_light():
     """The vectorised light is the single point's, point by point, each by
     its nearest body; sun_visibility is its eclipse share."""
-    planet = _body(ambient=(0.2, 0.2, 0.2))
+    planet = _body(ground_ambient_light=(0.2, 0.2, 0.2))
     distance = MOON.radius_m / math.sin(SUN_ANGULAR_RADIUS) + R
-    moon = _body("moon", MOON, position=(0.0, 0.0, distance), ambient=(0.01,) * 3)
+    moon = _body(
+        "moon", MOON, position=(0.0, 0.0, distance), ground_ambient_light=(0.01,) * 3
+    )
     world = _world(planet, moon)
     rng = np.random.default_rng(2)
     points = rng.normal(size=(50, 3))
@@ -585,7 +593,7 @@ def test_the_clouds_shade_the_sun_not_the_sky_nor_the_near_sea():
     them out (its shader shades it per pixel); no steps, no cloud shadow."""
     from world_builder.shadows import ShadowSettings
 
-    planet = _body(ambient=(0.2, 0.2, 0.2))
+    planet = _body(ground_ambient_light=(0.2, 0.2, 0.2))
     planet.clouds = MagicMock()
     planet.clouds.sun_visibility.side_effect = lambda points, sun, steps: np.full(
         len(points), 0.25
@@ -612,7 +620,7 @@ def test_the_clouds_shade_the_sun_not_the_sky_nor_the_near_sea():
 def test_the_mountains_shade_the_sun_where_asked():
     """A body's shadow map dims its sunlight with the clouds' term, at the
     sun's angular radius, but not the near sea's (shaded per pixel)."""
-    planet = _body(ambient=(0.2, 0.2, 0.2))
+    planet = _body(ground_ambient_light=(0.2, 0.2, 0.2))
     planet.shadow_map = MagicMock()
     planet.shadow_map.visibility.side_effect = lambda points, radius: np.full(
         len(points), 0.5
@@ -649,7 +657,7 @@ def test_a_tracked_node_is_lit_where_it_is():
     ball_sun = world.tracked.render.find("**/ball_sun").node()
     assert tuple(ball_sun.get_color())[:3] == pytest.approx((0.0, 0.0, 0.0), abs=1e-6)
     ball_sky = world.tracked.render.find("**/ball_ambient").node().get_color()
-    expected = 0.5 * np.asarray(planet.look.ambient) * ECLIPSE_SKY_FLOOR
+    expected = 0.5 * np.asarray(planet.look.ground_ambient_light) * ECLIPSE_SKY_FLOOR
     np.testing.assert_allclose(tuple(ball_sky)[:3], expected, rtol=1e-4)
     world.untrack_light(ball)
     assert world.tracked.render.find("**/ball_sun").is_empty()
@@ -923,8 +931,8 @@ def test_body_by_name():
 def _sea(look=OceanLook()):
     """A Sea over stand-ins: what its altitude band and its chart do."""
     sea = object.__new__(Sea)
-    sea.near_band_m = look.near_band_m
-    sea.anchor_range_m = look.anchor_range_m
+    sea.near_look_fade_altitudes_m = look.near_look_fade_altitudes_m
+    sea.wave_reanchor_distance_m = look.wave_reanchor_distance_m
     sea.terrain = MagicMock(radius=R, position=np.zeros(3))
     sea.terrain.to_render.side_effect = lambda p: np.asarray(p)
     sea.terrain.spec.has_ocean = True
@@ -946,7 +954,7 @@ def test_the_near_look_fades_through_its_band():
     sea._clock = lambda: 1.0
     sea._directions = np.zeros((64, 2))
     sea._chart_xy = (0.0, 0.0)
-    low, high = OceanLook().near_band_m
+    low, high = OceanLook().near_look_fade_altitudes_m
     up = TangentFrame.at(10.0, 20.0).up
     sea.update(up * (R + low - 1.0))
     assert sea.near == 1.0

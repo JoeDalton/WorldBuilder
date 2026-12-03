@@ -27,17 +27,20 @@ LOOK = ProminenceLook()
 @pytest.mark.parametrize(
     "kwargs,message",
     [
-        ({"count": PROMINENCE_MAX + 1}, "count"),
-        ({"count": -1}, "count"),
+        ({"alive_count": PROMINENCE_MAX + 1}, "alive_count"),
+        ({"alive_count": -1}, "alive_count"),
         ({"gain_display": -1.0}, "gain_display"),
         ({"colour": (1.0, -0.1, 0.0)}, "colour"),
-        ({"arch": 0.0, "arcade": 0.0, "hedgerow": 0.0}, "kinds"),
-        ({"erupt": 1.5}, "erupt"),
+        (
+            {"single_loop_share": 0.0, "arcade_share": 0.0, "hedgerow_share": 0.0},
+            "cannot all be 0",
+        ),
+        ({"eruption_share": 1.5}, "eruption_share"),
         ({"height_radii": (0.1, 0.05)}, "height_radii"),
         ({"span_heights": (0.0, 0.1)}, "span_heights"),
         ({"lifetime_s": (0.0, 10.0)}, "lifetime_s"),
         ({"arcade_loops": (0, 3)}, "arcade_loops"),
-        ({"thickness": 0.0}, "thickness"),
+        ({"tube_radius_ratio": 0.0}, "tube_radius_ratio"),
         ({"seed": -1}, "seed"),
     ],
 )
@@ -47,7 +50,9 @@ def test_a_bad_look_is_refused(kwargs, message):
 
 
 def test_a_look_is_read_from_a_file():
-    look = replace(LOOK, count=4, height_radii=(0.02, 0.05), colour=(1.0, 0.3, 0.1))
+    look = replace(
+        LOOK, alive_count=4, height_radii=(0.02, 0.05), colour=(1.0, 0.3, 0.1)
+    )
     assert from_config(ProminenceLook, to_config(look)) == look
 
 
@@ -69,7 +74,7 @@ def _feet(inst):
 def test_instances_are_as_many_as_the_count_and_deterministic():
     a = prom.instances(LOOK, 1234.5)
     b = prom.instances(LOOK, 1234.5)
-    assert len(a) == LOOK.count
+    assert len(a) == LOOK.alive_count
     for x, y in zip(a, b, strict=True):
         np.testing.assert_array_equal(x.pack(), y.pack())
 
@@ -88,7 +93,7 @@ def test_the_feet_are_on_the_surface_in_the_spot_latitudes():
 def test_the_apex_is_at_its_height_once_grown():
     """Past its growth (30 % of its life), the arc's top is its drawn height
     over the surface, along its middle (its lean aside)."""
-    look = replace(LOOK, erupt=0.0)
+    look = replace(LOOK, eruption_share=0.0)
     seen = 0
     for t in np.linspace(0.0, 5e5, 60):
         for inst in prom.instances(look, t):
@@ -105,9 +110,9 @@ def test_the_apex_is_at_its_height_once_grown():
 def test_a_life_is_smooth_and_its_end_is_invisible():
     """Within a life the arc moves smoothly; its envelope is 0 where a slot
     changes to its next prominence (no pop)."""
-    look = replace(LOOK, count=3, lifetime_s=(600.0, 900.0))
+    look = replace(LOOK, alive_count=3, lifetime_s=(600.0, 900.0))
     times = np.arange(0.0, 4000.0, 2.0)
-    for slot in range(look.count):
+    for slot in range(look.alive_count):
         rows = [prom.instances(look, t)[slot] for t in times]
         for a, b in zip(rows, rows[1:], strict=False):
             if a.generation != b.generation:
@@ -121,7 +126,14 @@ def test_a_life_is_smooth_and_its_end_is_invisible():
 
 
 def test_the_kinds_follow_their_shares():
-    look = replace(LOOK, count=12, arch=0.5, arcade=0.3, hedgerow=0.2, erupt=0.0)
+    look = replace(
+        LOOK,
+        alive_count=12,
+        single_loop_share=0.5,
+        arcade_share=0.3,
+        hedgerow_share=0.2,
+        eruption_share=0.0,
+    )
     kinds = [
         inst.kind
         for t in np.linspace(0.0, 2e6, 400)
@@ -134,7 +146,14 @@ def test_the_kinds_follow_their_shares():
 
 
 def test_an_eruption_rises_swells_twists_and_fades():
-    look = replace(LOOK, count=1, arch=1.0, arcade=0.0, hedgerow=0.0, erupt=1.0)
+    look = replace(
+        LOOK,
+        alive_count=1,
+        single_loop_share=1.0,
+        arcade_share=0.0,
+        hedgerow_share=0.0,
+        eruption_share=1.0,
+    )
     life = prom.instances(look, 0.0)[0].lifetime_s
     start = prom.instances(look, 0.0)[0].start_s
     at = [prom.instances(look, start + p * life)[0] for p in (0.45, 0.6, 0.75, 0.9)]
@@ -162,9 +181,9 @@ def test_the_packing_is_what_the_shader_reads():
 def _one(kind, time=None, **kwargs):
     """A look of one prominence of *kind* (no eruption) and its instance in
     the middle of its life."""
-    shares = {"arch": 0.0, "arcade": 0.0, "hedgerow": 0.0}
+    shares = {"single_loop_share": 0.0, "arcade_share": 0.0, "hedgerow_share": 0.0}
     shares[kind] = 1.0
-    look = replace(LOOK, count=1, erupt=0.0, **shares, **kwargs)
+    look = replace(LOOK, alive_count=1, eruption_share=0.0, **shares, **kwargs)
     first = prom.instances(look, 0.0)[0]
     t = first.start_s + 0.5 * first.lifetime_s if time is None else time
     return look, prom.instances(look, t)[0]
@@ -179,7 +198,9 @@ def _arc_point(inst, u, offset=(0.0, 0.0)):
 
 
 def test_an_arch_is_a_tube_between_its_feet():
-    look, inst = _one("arch", thread_contrast=0.0)  # the tube, not its threads
+    look, inst = _one(
+        "single_loop_share", thread_contrast=0.0
+    )  # the tube, not its threads
     packed = inst.pack()
     on = np.array([_arc_point(inst, u) for u in (0.2, 0.5, 0.8)])
     dens, glow = prom.density(on, packed, 1e-7, look)
@@ -196,7 +217,7 @@ def test_an_arch_is_a_tube_between_its_feet():
 
 
 def test_an_arcade_has_its_loops_side_by_side():
-    look, inst = _one("arcade", arcade_loops=(4, 4), thread_contrast=0.0)
+    look, inst = _one("arcade_share", arcade_loops=(4, 4), thread_contrast=0.0)
     assert inst.loops == 4
     side = np.linspace(-4.0, 4.0, 801) * inst.spacing
     points = np.array([_arc_point(inst, 0.5, (0.0, s)) for s in side])
@@ -207,7 +228,7 @@ def test_an_arcade_has_its_loops_side_by_side():
 
 
 def test_a_hedgerow_fills_under_its_arc_only():
-    look, inst = _one("hedgerow", thread_contrast=0.0)
+    look, inst = _one("hedgerow_share", thread_contrast=0.0)
     packed = inst.pack()
     top = _arc_point(inst, 0.5)
     under = 0.5 * (top + inst.middle)  # half way up, under the arc
@@ -218,7 +239,7 @@ def test_a_hedgerow_fills_under_its_arc_only():
 
 
 def test_threads_are_long_along_the_arc_and_thin_across():
-    look, inst = _one("arch", thread_contrast=1.0)
+    look, inst = _one("single_loop_share", thread_contrast=1.0)
     packed = inst.pack()
     step = 0.02 * inst.tube  # radii
     n = 200
@@ -243,7 +264,7 @@ def test_threads_are_long_along_the_arc_and_thin_across():
 def test_the_flow_runs_down_toward_the_feet():
     """Later, the pattern along a leg is the earlier one moved toward the
     foot (its arc parameter smaller on the first leg)."""
-    look, first = _one("arch", thread_contrast=1.0)
+    look, first = _one("single_loop_share", thread_contrast=1.0)
     t = first.start_s + 0.5 * first.lifetime_s
     a = prom.instances(look, t)[0]
     b = prom.instances(look, t + 10.0)[0]  # ~16 samples on
@@ -261,7 +282,7 @@ def test_a_wide_pixel_keeps_the_tube_s_column():
     """Far away (a pixel wider than the tube) the tube is widened to it and
     thinned as much: its column kept (no shimmer); and its threads fade to
     their mean (none left to alias)."""
-    smooth, inst = _one("arch", thread_contrast=0.0)
+    smooth, inst = _one("single_loop_share", thread_contrast=0.0)
     packed = inst.pack()
     through = np.linspace(-4.0, 4.0, 4001) * inst.tube
     dx = through[1] - through[0]
@@ -290,7 +311,7 @@ def _through(inst, u=0.5, distance=3.0, off=(0.0, 0.0)):
 
 
 def test_a_ray_through_an_arch_gathers_light_and_is_dimmed():
-    look, inst = _one("arch")
+    look, inst = _one("single_loop_share")
     packed = prom.pack([inst])
     o, d = _through(inst)
     light, transmittance = prom.along(o, d, 1e9, 1e-4, packed, 1, look, 12)
@@ -303,7 +324,9 @@ def test_a_ray_through_an_arch_gathers_light_and_is_dimmed():
 
 
 def test_a_camera_inside_an_arch_sees_it_and_the_surface_stops_rays():
-    look, inst = _one("arch", thread_contrast=0.0)  # not between two threads
+    look, inst = _one(
+        "single_loop_share", thread_contrast=0.0
+    )  # not between two threads
     packed = prom.pack([inst])
     o = _arc_point(inst, 0.5)  # inside the tube
     d = inst.normal
@@ -347,7 +370,9 @@ def _gpu(window, tmp_path, expression, rows, look, insts, prelude=""):
     return _evaluate(window, tmp_path, Atmospheres(), expression, rows, text, bind)
 
 
-@pytest.mark.parametrize("kind", ["arch", "arcade", "hedgerow"])
+@pytest.mark.parametrize(
+    "kind", ["single_loop_share", "arcade_share", "hedgerow_share"]
+)
 def test_the_shader_s_density_is_the_twin(window, tmp_path, kind):
     look, inst = _one(kind)
     rng = np.random.default_rng(3)
@@ -355,7 +380,7 @@ def test_the_shader_s_density_is_the_twin(window, tmp_path, kind):
     for _ in range(256):
         u = rng.uniform(0.05, 0.95)
         off = rng.normal(size=2) * inst.tube
-        if kind == "hedgerow":
+        if kind == "hedgerow_share":
             off = (-rng.uniform(0.0, 0.5) * inst.sagitta, rng.normal() * inst.tube)
         points.append(_arc_point(inst, u, off))
     points = np.array(points)
@@ -387,7 +412,7 @@ def test_the_shader_s_density_is_the_twin(window, tmp_path, kind):
 
 
 def test_the_shader_s_march_is_the_twin(window, tmp_path):
-    look = replace(LOOK, count=6)
+    look = replace(LOOK, alive_count=6)
     first = prom.instances(look, 0.0)[0]
     insts = prom.instances(look, first.start_s + 0.5 * first.lifetime_s)
     packed = prom.pack(insts)
@@ -430,7 +455,7 @@ def test_the_sun_sees_them_in_front_of_its_disc_and_not_behind(window, tmp_path)
 
     from world_builder.sky.sun import SHADER_PATH
 
-    look, inst = _one("arch")
+    look, inst = _one("single_loop_share")
     top = _arc_point(inst, 0.5)
     distance = 4.0
     rows, rays = [], []
@@ -483,7 +508,7 @@ def test_the_sun_sees_them_in_front_of_its_disc_and_not_behind(window, tmp_path)
 def test_the_inputs_move_the_flow_each_frame_and_remake_the_rest_seldom():
     from panda3d.core import NodePath
 
-    look, inst = _one("arch")
+    look, inst = _one("single_loop_share")
     t = inst.start_s + 0.5 * inst.lifetime_s
     inputs = prom.ProminenceInputs(NodePath("x"))
     inputs.update(look, t)

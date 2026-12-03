@@ -7,7 +7,7 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
   seed: 1                         # noise seed; each seed is a different planet
   has_vegetation: true            # false for a barren world (no grass, no forest)
   day_length_h: 6.0               # sidereal rotation period, hours: with the radius it sets the weather's scales (Scales)
-  stratification_mps: 100.0       # buoyancy frequency times tropopause height N*H, m/s (100 on Earth)
+  buoyancy_height_product_mps: 100.0  # buoyancy frequency times tropopause height N*H, m/s (100 on Earth)
   elevation:                      # the relief (ElevationParams); planetary-scale lengths for a reference radius, scaled
     warp_wavelength_m: 70000.0    # the domain warp bending every field (scaled), its size
     warp_amplitude_m: 4200.0      # how far it bends them (scaled; amplitude / wavelength near 0.06, or folds)
@@ -28,26 +28,26 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     mountain_octaves: 8           # their fractal detail (fbm octaves)
     mountain_height_m: 1000.0     # height of the tallest crests
     mountain_mask_wavelength_m: 140000.0  # at least ~3x the mountain wavelength, or a range is a single ridge
-    mountain_coverage: -0.25      # raises (positive) or lowers the share of land that is mountain range
-    plates: 0                     # tectonic plates (plates); 0 = none, the ranges then come from the noise mask alone
+    mountain_coverage_bias: -0.25  # raises (positive) or lowers the share of land that is mountain range
+    tectonic_plate_count: 0       # tectonic plates; 0 = none, the ranges then come from the noise mask alone
     plate_warp_wavelength_m: 500000.0  # the warp bending plate edges (scaled); keep the ratio near 0.06
     plate_warp_amplitude_m: 30000.0  # how far it bends them (scaled; amplitude / wavelength near 0.06)
-    belt_width_m: 80000.0         # half-width of the belt along a plate boundary
-    plate_crust: 0.2              # pull of each plate's crust on the continental field, so that some coasts follow plate edges
-    plate_uplift: 0.15            # rise of the continental field along closing plate edges
+    mountain_belt_half_width_m: 80000.0  # half-width of the belt along a plate boundary
+    plate_coast_pull: 0.2         # pull of each plate's crust on the continental field, so that some coasts follow plate edges
+    convergent_edge_uplift: 0.15  # rise of the continental field along closing plate edges
     ridge_height_m: 1200.0        # mid-ocean ridge height and rift valley depth where plates open, metres
     rift_depth_m: 500.0           # the rift valley's depth where plates open, metres
-    character_wavelength_m: 250000.0  # size of the regions of plains or rough country (scaled)
-    coast_wavelength_m: 200000.0  # size of the stretches of smooth or rugged coast (scaled)
-    dunes: false                  # desert landforms on arid land (landforms); each costs only where it is
-    dune_scale: 1.0               # dune size, times Sandastray's (layers 42 m to 1.4 km), and height scale
+    roughness_region_wavelength_m: 250000.0  # size of the regions of plains or rough country (scaled)
+    coast_style_wavelength_m: 200000.0  # size of the stretches of smooth or rugged coast (scaled)
+    has_dunes: false              # desert landforms on arid land (landforms); each costs only where it is
+    dune_size_factor: 1.0         # dune size, times Sandastray's (layers 42 m to 1.4 km), and height scale
     dune_height_m: 200.0          # the dunes' height scale, metres (200: 100-150 m trough to crest)
-    tablelands: false             # tablelands in some regions of the arid uplands
+    has_tablelands: false         # tablelands in some regions of the arid uplands
     table_region_wavelength_m: 320000.0  # size of the regions that are tablelands or not (scaled)
-    stage_wavelength_m: 120000.0  # the size of the regions of one erosion stage and one height (scaled)
-    table_cell_m: 4000.0          # the tables' size, metres
-    spire_cell_m: 1200.0          # the spires' spacing, metres
-    stack_height_m: [200.0, 700.0]  # the tables' height above their valleys, metres, from region to region
+    erosion_stage_wavelength_m: 120000.0  # the size of the regions of one erosion stage and one height (scaled)
+    table_spacing_m: 4000.0       # the tables' size, metres
+    spire_spacing_m: 1200.0       # the spires' spacing, metres
+    table_height_range_m: [200.0, 700.0]  # the tables' height above their valleys, metres, from region to region
     table_top_relief_m: 25.0      # gentle hills on the tables' tops, metres
     hills_wavelength_m: 3000.0    # the hills' size, metres (not scaled)
     hills_octaves: 5              # their fractal detail (fbm octaves)
@@ -55,7 +55,7 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     detail_wavelength_m: 400.0    # the small relief's size, metres (not scaled)
     detail_octaves: 8             # its fractal detail (fbm octaves)
     detail_height_m: 8.0          # its height, metres
-    feature_scale: null           # multiplier of the planetary-scale lengths; null = radius / REFERENCE_RADIUS_M
+    planetary_feature_scale: null  # multiplier of the planetary-scale lengths; null = radius / REFERENCE_RADIUS_M
   stamps: []                      # hand-made heightmaps (Stamp), in order
   paints: []                      # biome paint masks (Paint), in order
   density_paints: []              # vegetation density paint masks (DensityPaint), in order, over the procedural density
@@ -67,14 +67,14 @@ atmosphere:                       # its air; null = airless (needs terrain)
   mie_per_m: 3.996e-06            # mie (aerosol) scattering: haze, the glow around the sun
   mie_extinction_per_m: 4.44e-06  # mie extinction (scattering plus absorption)
   mie_height_m: 1200.0            # its scale height
-  mie_g: 0.8                      # mie anisotropy (forward scattering, 0-1)
-  sun_intensity: 22.0             # radiance scale of the scattered sunlight
-  multiple_scattering: 1.0        # scale of the light scattered more than once
+  mie_anisotropy: 0.8             # mie anisotropy (forward scattering, 0-1)
+  scattered_sunlight_gain: 22.0   # radiance scale of the scattered sunlight
+  multiple_scattering_gain: 1.0   # scale of the light scattered more than once
   ground_albedo: 0.3              # the ground's reflectance, bouncing sunlight back into the air (in the multiple scattering)
   ozone_per_m: [6.5e-07, 1.881e-06, 8.5e-08]  # the ozone layer's absorption (r, g, b) per metre at its peak
   ozone_altitude_m: 25000.0       # its peak's altitude
   ozone_width_m: 15000.0          # its half-width: a tent, 0 beyond the peak +- this
-  sunset_radius_m: 6371000.0      # sunlight's slant through the air is taken as over a planet of this radius
+  sunlight_slant_radius_m: 6371000.0  # sunlight's slant through the air is taken as over a planet of this radius
 climate:                          # its temperatures, humidity and weather (ClimateLook); null: none (no terrain)
   temperature:                    # the terrain's temperatures, degrees C (TemperatureParams)
     sea_level_mean_c: 19.0        # the planet's mean temperature at sea level
@@ -91,23 +91,23 @@ climate:                          # its temperatures, humidity and weather (Clim
   weather: null                   # what moves (WeatherLook); null: no weather (and no clouds)
 ocean:                            # its sea's near look; null: no sea (none at sea level)
   water_colour: [0.02, 0.06, 0.14]  # deep-water scatter colour (linear)
-  ripple_strength: 0.02           # how far the waves move the reflection
-  wind_dir: [1.0, 0.0]            # wind direction on the chart (east, north), unit
-  wind_strength: 0.5              # how strongly the waves follow the wind; 0 = random, 1 = all of them
+  reflection_ripple_strength: 0.02  # how far the waves move the reflection
+  wave_wind_direction: [1.0, 0.0]  # wind direction on the chart (east, north), unit
+  wave_wind_alignment: 0.5        # how strongly the waves follow the wind; 0 = random, 1 = all of them
   swell_amplitude_m: 20.0         # the swell's height in deep water, metres (set_swell_amplitude)
-  swell_scale_per_m: 0.004        # the swell's spatial frequency, 1 / metres
+  swell_frequency_per_m: 0.004    # the swell's spatial frequency, 1 / metres
   swell_drift_per_s: 0.1          # its drift speed
-  fm_depth_rad: 0.2               # how far the swell moves the small waves' phase, radians (0 = off)
+  swell_phase_modulation_rad: 0.2  # how far the swell moves the small waves' phase, radians (0 = off)
   shallow_colour: [0.03, 0.16, 0.15]  # the water's colour over shallow seabed (linear)
   shallow_depth_m: 8.0            # metres of water over which the deep colour takes over (e-folding depth)
   foam_colour: [0.8, 0.8, 0.8]     # shoreline foam's colour in daylight (linear)
   foam_depth_m: 2.5               # foam shows under this many metres of water
   foam_spacing_m: 0.6             # metres of depth between two foam lines
   foam_speed_rad_per_s: 1.2       # how fast they run shoreward, radians a second
-  foam_strength: 0.85             # foam's opacity at its thickest
+  foam_opacity: 0.85              # foam's opacity at its thickest
   swell_depth_m: [5.0, 60.0]      # the depths where the swell starts and where it reaches its amplitude, [shallow, deep]
-  near_band_m: [12000.0, 18000.0]  # altitudes, metres, over which the near look (and its reflection pass) fades into the far one
-  anchor_range_m: 50000.0         # the waves' chart is re-anchored at the nadir once it is this far, metres
+  near_look_fade_altitudes_m: [12000.0, 18000.0]  # altitudes, metres, over which the near look (and its reflection pass) fades into the far one
+  wave_reanchor_distance_m: 50000.0  # the waves' chart is re-anchored at the nadir once it is this far, metres
   tuned_elevation_deg: 35.0       # the sun's elevation (degrees) the water's colour was tuned in
-ambient: [0.34, 0.44, 0.64]       # the sky light on its ground, linear: the sky's with air, next to nothing without
+ground_ambient_light: [0.34, 0.44, 0.64]  # the sky light on its ground, linear: the sky's with air, next to nothing without
 exposure: 0.9                     # its terrain's, sea's and clouds' exposure (shared tonemap)

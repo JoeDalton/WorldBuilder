@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from world_builder.config import ConfigError, load_yaml, parse_yaml
+from world_builder.config import RENAMED, ConfigError, load_yaml, parse_yaml
 from world_builder.world_file import WORLDS_PATH, parse_world
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
@@ -233,11 +233,13 @@ def test_a_world_s_linked_body_files_are_migrated_too(tmp_path):
         (tmp_path / name).write_text(_old(name))
     (tmp_path / "stamps").symlink_to(WORLDS_PATH / "stamps")
     done = migrate_world.migrate_file(tmp_path / "three_planets.yaml")
-    assert {p.name for p in done} >= {
+    assert {p.name for p in done} == {
         "three_planets.yaml",
         "planet.yaml",
         "moon.yaml",
         "ice.yaml",
+        "ring.yaml",
+        "sky.yaml",
     }
     assert "climate:" in (tmp_path / "planet.yaml").read_text()
     parse_world(tmp_path / "three_planets.yaml")
@@ -296,3 +298,79 @@ def test_the_terrain_s_climate_moves_into_the_body_s(clouds):
     assert (climate["weather"] is None) == (clouds == "null")
     assert "  # a note kept" in text  # its comment lines, above the temperatures
     assert any("terrain.climate moved" in line for line in report)
+
+
+# ── the keys renamed to say what they are ────────────────────────────────────
+
+
+def _moon_terrain(**elevation) -> dict:
+    terrain = load_yaml(WORLDS_PATH / "moon.yaml")["terrain"]
+    return terrain | {"elevation": terrain["elevation"] | elevation}
+
+
+@pytest.mark.parametrize(
+    ("world", "message"),
+    [
+        (
+            lambda: _body(ambient=[0.0, 0.0, 0.0]),
+            r"bodies\[0\]\.ambient: renamed to ground_ambient_light",
+        ),
+        (
+            lambda: _body(terrain=_moon_terrain(plates=3)),
+            r"elevation\.plates: renamed to tectonic_plate_count",
+        ),
+        (
+            lambda: _body() | {"sky": {"stars": {"red": 0.1}}},
+            r"sky\.stars\.red: renamed to red_star_share",
+        ),
+    ],
+)
+def test_renamed_keys_name_their_new_name(world, message):
+    with pytest.raises(ConfigError, match=message) as error:
+        parse_world(world())
+    assert "scripts/migrate_world.py" in str(error.value)
+
+
+def test_the_migration_renames_what_the_reader_refuses():
+    pairs = {
+        (old, new)
+        for names in migrate_world.RENAMES.values()
+        for old, new in names.items()
+    }
+    assert pairs == set((old, new) for (_, old), new in RENAMED.items())
+
+
+def test_a_key_is_renamed_by_its_block():
+    """The same old key becomes what its block makes of it; its value and
+    comment stay, the comment at its column."""
+    corona = """star:
+  corona:
+    warp: 0.15                    # how far the sheet folds
+  prominences:
+    count: 6                      # how many are alive at once
+"""
+    text, report = migrate_world.rename_keys(corona)
+    assert (
+        text
+        == """star:
+  corona:
+    streamer_sheet_fold: 0.15     # how far the sheet folds
+  prominences:
+    alive_count: 6                # how many are alive at once
+"""
+    )
+    assert report == ["renamed 2 keys to explicit names"]
+    shapes = "spec:\n  shapes:\n    warp: 0.25\nambient: null\nhaze: true\n"
+    text, _ = migrate_world.rename_keys(shapes)
+    assert text == (
+        "spec:\n  shapes:\n    direction_twist: 0.25\nrock_ambient_light: null\n"
+        "draw_far_rocks_as_haze: true\n"
+    )
+    body = "terrain: null\nambient: [0.0, 0.0, 0.0]\n"
+    assert migrate_world.rename_keys(body)[0] == (
+        "terrain: null\nground_ambient_light: [0.0, 0.0, 0.0]\n"
+    )
+    world = "bodies:\n  - name: sun\n    ambient: [0, 0, 0]\n"
+    assert "    ground_ambient_light: [0, 0, 0]" in migrate_world.rename_keys(world)[0]
+    already = "spec:\n  shapes:\n    direction_twist: 0.25\n"
+    assert migrate_world.rename_keys(already) == (already, [])

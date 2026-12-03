@@ -144,7 +144,7 @@ def test_no_field_has_a_default_in_a_file():
         (Annulus, {"radius_m": [1.0, 2.0]}, "thickness_m: is required"),
         (Annulus, whole(ANNULUS, radius_m=[3.0, 2.0]), "radius_m"),
         (OceanLook, whole(OceanLook(), swell_amplitude_m="big"), "not a number"),
-        (OceanLook, whole(OceanLook(), wind_dir=[1.0]), "needs 2 values"),
+        (OceanLook, whole(OceanLook(), wave_wind_direction=[1.0]), "needs 2 values"),
         (
             SystemPin,
             {
@@ -193,12 +193,16 @@ def test_a_union_is_chosen_by_its_type_key():
             "spin": {
                 **base["spin"],
                 "rate_rad_per_s": {"kind": "uniform", "range": [0.1, 0.2]},
-                "axis": {"type": "around_axis", "axis": [0, 0, 1], "kappa": 4},
+                "axis": {
+                    "type": "around_axis",
+                    "axis": [0, 0, 1],
+                    "axis_concentration": 4,
+                },
             },
         },
     )
     assert field.shape.half_size_m == (1.0, 2.0, 3.0)
-    assert field.spin.axis.kappa == 4.0
+    assert field.spin.axis.axis_concentration == 4.0
     assert field.sizes_m == Distribution.uniform(1.0, 2.0)
 
 

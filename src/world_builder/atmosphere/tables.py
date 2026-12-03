@@ -367,7 +367,7 @@ def inscatter_reference(
     view = np.exp(-(np.cumsum(extinction, axis=0) - 0.5 * extinction) * ds)
     cos_sun = (p @ s) / r
     mu = float(d @ s)
-    g = params.mie_g
+    g = params.mie_anisotropy
     phase_r = 3.0 / (16.0 * np.pi) * (1.0 + mu * mu)
     phase_m = (
         3.0
@@ -380,9 +380,13 @@ def inscatter_reference(
         beta_r * rayleigh * phase_r + params.mie_per_m * mie * phase_m
     )
     u, v = multiple_uv(r, cos_sun, radius, top)
-    psi = bilinear(multiple_table(radius, params), u, v) * params.multiple_scattering
+    psi = (
+        bilinear(multiple_table(radius, params), u, v) * params.multiple_scattering_gain
+    )
     multiple = psi * (beta_r * rayleigh + params.mie_per_m * mie)
-    inscatter = params.sun_intensity * np.sum(view * (single + multiple), axis=0) * ds
+    inscatter = (
+        params.scattered_sunlight_gain * np.sum(view * (single + multiple), axis=0) * ds
+    )
     return np.exp(-np.sum(extinction, axis=0) * ds), inscatter
 
 

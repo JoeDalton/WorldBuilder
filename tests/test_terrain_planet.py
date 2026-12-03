@@ -202,7 +202,12 @@ def test_landforms_and_plates_can_be_turned_off():
     desert = replace(load_planet("desert"), seed=4)
     off = replace(
         desert,
-        elevation=replace(desert.elevation, plates=0, dunes=False, tablelands=False),
+        elevation=replace(
+            desert.elevation,
+            tectonic_plate_count=0,
+            has_dunes=False,
+            has_tablelands=False,
+        ),
     )
     dirs = _random_dirs(20000, seed=6)
     a, _, _ = Planet(off).sample_dirs(dirs, 8.0)
@@ -216,7 +221,7 @@ def test_landforms_and_plates_can_be_turned_off():
 def test_planetary_features_scale_with_the_radius():
     base = load_planet("earthlike")
     e600, c600 = scaled_params(base)
-    assert e600.feature_scale == 1.0
+    assert e600.planetary_feature_scale == 1.0
     assert e600.continent_wavelength_m == base.elevation.continent_wavelength_m
     earth, earth_climate = scaled_params(replace(base, radius_m=6371e3))
     factor = 6371e3 / REFERENCE_RADIUS_M
@@ -235,7 +240,7 @@ def test_planetary_features_scale_with_the_radius():
     # Mountains grow with sqrt(scale), within bounds.
     assert e600.mountain_height_m < earth.mountain_height_m <= 7000.0
     # An explicit feature scale wins over the radius.
-    fixed = replace(base.elevation, feature_scale=1.0)
+    fixed = replace(base.elevation, planetary_feature_scale=1.0)
     kept, _ = scaled_params(replace(base, radius_m=6371e3, elevation=fixed))
     assert kept.continent_wavelength_m == base.elevation.continent_wavelength_m
 

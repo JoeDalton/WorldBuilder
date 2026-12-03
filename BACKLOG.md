@@ -59,7 +59,7 @@ Raised after the clouds' motion
     - **the weather's eyewall wind is 193 m/s** (a strong category 5 is
       about 80): the gradient wind of the cyclone scaled to a 600 km planet
       (`synoptic.fields.wind`, `TC_MAX_WIND`), to check.
-- **The demo's ocean waves** take a fixed `ocean.wind_dir` / `wind_strength`;
+- **The demo's ocean waves** take a fixed `ocean.wave_wind_direction` / `wave_wind_alignment`;
   the local wind should drive them too.
 - **Done (2026-12-02, [design](docs/superpowers/specs/2026-12-02-world-file-climate-design.md))**:
   `has_ocean` gone from the file, the `climate` / `weather` / `pins` /
@@ -83,10 +83,6 @@ Raised after the clouds' motion
     field (`CloudSettings.genera: cumulus`). Profile the genera march
     (`cloud_bench.py --genera`, `frame_profile.py`) and bring HIGH back
     under the 160 FPS budget;
-  - **the rest of the world file's vague names** (outside `climate`: the
-    atmosphere's, the ocean's, the elevation's, the star's, the sky's, the
-    asteroids'): proposed names in the design's last section, for the user
-    to choose before the sweep;
   - **presets that place their own towers** (`thunderstorms` its
     cumulonimbus, `squall_line` its line, `cold_front` its towers): today a
     tower is a `tower_pin` placed by hand beside the preset;
@@ -94,7 +90,7 @@ Raised after the clouds' motion
     reference point (20.91 N, 30.4 E): they must be moved by that offset,
     and its world files migrated (`scripts/migrate_world.py`; six of its
     files also still use `color` / `colors`, renamed `colour` earlier);
-  - two winds that never meet: `ocean.wind_dir` / `wind_strength` (the
+  - two winds that never meet: `ocean.wave_wind_direction` / `wave_wind_alignment` (the
     waves) and the weather's own (see the waves above);
   - two times: the weather is frozen at `weather.snapshot_time_s` while the
     clouds move with the game's clock; `thermal_equator_lat_deg` is set by
@@ -136,7 +132,7 @@ per camera or per pixel. Left out:
   decode, the stars' after-tonemap add, the cloud march buffers, every
   per-part exposure, the NumPy twins (`ocean.py` `aces_tonemap`).
 - **One physical sun brightness.** Derive the terrain colour,
-  `sun_intensity`, `sun_brightness` and `sun_radiance` from one surface
+  `scattered_sunlight_gain`, `sun_brightness` and `sun_radiance` from one surface
   radiance, E = L_sun * pi * (R/d)^2. Re-tunes every look.
 - **Limb-darkened eclipse coverage**; a terrain-bake penumbra from several
   occluders (the bake stores the centre ray's only); cloud and ring shadows

@@ -168,7 +168,7 @@ def test_keep_outs_stay_empty():
 
 
 def test_clumping_populates_its_coverage():
-    clumping = Clumping(scale_m=2000.0, coverage=0.3, softness=0.01)
+    clumping = Clumping(scale_m=2000.0, coverage=0.3, cluster_edge_softness=0.01)
     spec = FieldSpec(
         shape=Box((1e6, 1e6, 1e6)),
         density=Density(1.0, clumping),
@@ -218,7 +218,9 @@ def test_spin_axes_and_rates():
     spec = _uniform_field(
         count_per_km3=40.0,
         sizes=Distribution.power_law(2.5, 40.0, 320.0),
-        spin=SpinSpec(rate, axis=AroundAxis((0.0, 0.0, 2.0), kappa), size_exponent=1.5),
+        spin=SpinSpec(
+            rate, axis=AroundAxis((0.0, 0.0, 2.0), kappa), spin_size_exponent=1.5
+        ),
     )
     rocks = _all(Scatter(spec))
     np.testing.assert_allclose(np.linalg.norm(rocks["axis"], axis=1), 1.0, atol=1e-12)
@@ -243,7 +245,9 @@ def test_tumbling_rocks_sit_on_their_cone():
     tumble = Tumble(0.4, Distribution.uniform(0.2, 1.0), Distribution.uniform(0.5, 1.5))
     spec = _uniform_field(
         count_per_km3=40.0,
-        spin=SpinSpec(Distribution.constant(0.1), tumble=tumble, size_exponent=0.0),
+        spin=SpinSpec(
+            Distribution.constant(0.1), tumble=tumble, spin_size_exponent=0.0
+        ),
     )
     rocks = _all(Scatter(spec))
     tumbling = rocks["spin"] != 0.0
@@ -261,7 +265,7 @@ def test_prototypes_and_ice():
 
     spec = _uniform_field(
         count_per_km3=40.0,
-        shapes=ShapeSpec(prototypes=7),
+        shapes=ShapeSpec(prototype_count=7),
         material=MaterialSpec(Distribution.uniform(0.2, 0.6)),
     )
     rocks = _all(Scatter(spec))
@@ -306,7 +310,7 @@ def test_invalid_specs_are_refused():
             Box((1.0, 1.0, 1.0)),
             Density(1.0),
             Distribution.constant(1.0),
-            cell_factor=2.0,
+            scatter_cell_factor=2.0,
         )
 
 
@@ -448,7 +452,7 @@ def test_small_rocks_are_mostly_crooked_big_ones_mostly_round():
         and is_round[~small & (rocks["radius"] > 400.0)].mean() > 0.6
     )
     # every prototype is used, each family's alike
-    counts = np.bincount(rocks["proto"], minlength=shapes.prototypes)
+    counts = np.bincount(rocks["proto"], minlength=shapes.prototype_count)
     assert np.all(counts > 0)
     crooked = counts[shapes.round_count :]
     assert crooked.std() < 4.0 * math.sqrt(crooked.mean())

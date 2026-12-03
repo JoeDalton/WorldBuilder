@@ -196,7 +196,7 @@ class StarLook:
         reference distance; the air reddens it where it must
     :ivar reference_distance_m: the distance *colour* (and every other tuned
         brightness) is meant at, metres; None = the home body's
-    :ivar gain_points: the artist's curve over the inverse square:
+    :ivar brightness_curve_points: the artist's curve over the inverse square:
         (distance in the star's radii, factor) pairs, distances increasing,
         interpolated in log-log and clamped at both ends; () = none
     :ivar surface: its disc's look (:class:`StarSurfaceLook`: limb
@@ -217,7 +217,7 @@ class StarLook:
 
     colour: tuple[float, float, float] = (2.6, 2.5, 2.35)
     reference_distance_m: float | None = None
-    gain_points: tuple[tuple[float, float], ...] = ()
+    brightness_curve_points: tuple[tuple[float, float], ...] = ()
     surface: StarSurfaceLook | None = field(kw_only=True)
     corona: CoronaLook | None = field(kw_only=True)
     prominences: ProminenceLook | None = field(kw_only=True)
@@ -231,11 +231,13 @@ class StarLook:
             raise ValueError(
                 f"reference_distance_m: {self.reference_distance_m!r} is not positive"
             )
-        distances = [d for d, _ in self.gain_points]
-        if any(not v > 0.0 for pair in self.gain_points for v in pair):
-            raise ValueError("gain_points: distances and factors must be positive")
+        distances = [d for d, _ in self.brightness_curve_points]
+        if any(not v > 0.0 for pair in self.brightness_curve_points for v in pair):
+            raise ValueError(
+                "brightness_curve_points: distances and factors must be positive"
+            )
         if any(b <= a for a, b in zip(distances, distances[1:])):
-            raise ValueError("gain_points: distances must be increasing")
+            raise ValueError("brightness_curve_points: distances must be increasing")
 
 
 @dataclass(frozen=True)
@@ -285,13 +287,13 @@ class SkyLook:
     """
 
     stars: Starfield | Texture | None = None
-    star_intensity: float = 0.6
-    star_brightness: float = 8.0
+    painted_map_radiance: float = 0.6
+    procedural_star_flux: float = 8.0
     nebula: NebulaStyle = NebulaStyle()
     sun_radiance: tuple[float, float, float] = (4000.0, 3800.0, 3500.0)
     exposure: float = 0.9
     star_hpr_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    star_adaptation: float = 60.0
+    star_dimming_by_sky: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -304,23 +306,23 @@ class OceanLook:
     """
 
     water_colour: tuple[float, float, float] = (0.02, 0.06, 0.14)
-    ripple_strength: float = 0.02
-    wind_dir: tuple[float, float] = (1.0, 0.0)
-    wind_strength: float = 0.5
+    reflection_ripple_strength: float = 0.02
+    wave_wind_direction: tuple[float, float] = (1.0, 0.0)
+    wave_wind_alignment: float = 0.5
     swell_amplitude_m: float = 20.0
-    swell_scale_per_m: float = 0.004
+    swell_frequency_per_m: float = 0.004
     swell_drift_per_s: float = 0.1
-    fm_depth_rad: float = 0.2
+    swell_phase_modulation_rad: float = 0.2
     shallow_colour: tuple[float, float, float] = SHALLOW_WATER_COLOR
     shallow_depth_m: float = SHALLOW_WATER_DEPTH_M
     foam_colour: tuple[float, float, float] = (0.8, 0.8, 0.8)
     foam_depth_m: float = 2.5
     foam_spacing_m: float = 0.6
     foam_speed_rad_per_s: float = 1.2
-    foam_strength: float = 0.85
+    foam_opacity: float = 0.85
     swell_depth_m: tuple[float, float] = (5.0, 60.0)
-    near_band_m: tuple[float, float] = (12000.0, 18000.0)
-    anchor_range_m: float = 50000.0
+    near_look_fade_altitudes_m: tuple[float, float] = (12000.0, 18000.0)
+    wave_reanchor_distance_m: float = 50000.0
     tuned_elevation_deg: float = 35.0
 
     #: The fields that are not Sea's arguments: the world's own
@@ -349,7 +351,7 @@ class BodyLook:
         terrain draws a code-built planet's sea as flat water only. A world
         file has no such sea: its ``has_ocean`` is the body's ``ocean``
         being given, so a body written without one reads back dry
-    :ivar ambient: the sky light on its ground, linear: the sky's with air,
+    :ivar ground_ambient_light: the sky light on its ground, linear: the sky's with air,
         next to nothing without
     :ivar exposure: its terrain's exposure (shared tonemap)
     :ivar radius_m: its radius, metres: needed without a spec, the spec's
@@ -364,7 +366,7 @@ class BodyLook:
     atmosphere: AtmosphereParams | None = None
     climate: ClimateLook | None = None
     ocean: OceanLook | None = None
-    ambient: tuple[float, float, float] = (0.34, 0.44, 0.64)
+    ground_ambient_light: tuple[float, float, float] = (0.34, 0.44, 0.64)
     exposure: float = 0.9
     mass_kg: float = field(kw_only=True)
     radius_m: float | None = field(default=None, kw_only=True)
@@ -412,12 +414,12 @@ class FieldLook:
     :ivar orientation: world from field, unit quaternion (w, x, y, z): a
         ring lies in the field's xy plane
     :ivar keep_outs: room no rock enters, added to the spec's
-    :ivar ambient: the sky light on its rocks, linear; None = the world's
+    :ivar rock_ambient_light: the sky light on its rocks, linear; None = the world's
         ``space_ambient``
     :ivar exposure: its exposure (shared tonemap)
     :ivar far_m: no rock farther is drawn (they fade into its haze); None =
         as far as each is drawn by its size
-    :ivar haze: draw the rocks not drawn as a haze
+    :ivar draw_far_rocks_as_haze: draw the rocks not drawn as a haze
     """
 
     name: str
@@ -425,10 +427,10 @@ class FieldLook:
     position_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     orientation: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
     keep_outs: tuple[KeepOut, ...] = ()
-    ambient: tuple[float, float, float] | None = None
+    rock_ambient_light: tuple[float, float, float] | None = None
     exposure: float = 0.9
     far_m: float | None = None
-    haze: bool = True
+    draw_far_rocks_as_haze: bool = True
 
 
 # ── the parts of one body ────────────────────────────────────────────────────
@@ -795,7 +797,7 @@ class World:
                 atmosphere=index,
                 sun_direction=tuple(body_sun),
                 sun_colour=tuple(self._sun_colour * body_gain),
-                ambient=tuple(np.asarray(look.ambient) * body_gain),
+                ambient=tuple(np.asarray(look.ground_ambient_light) * body_gain),
                 exposure=look.exposure,
                 materials=materials,
                 position=look.position_m,
@@ -882,7 +884,11 @@ class World:
         self.fields: list[AsteroidField] = []
         self._field_looks = list(fields)
         for look in fields:
-            ambient = self._space_ambient if look.ambient is None else look.ambient
+            ambient = (
+                self._space_ambient
+                if look.rock_ambient_light is None
+                else look.rock_ambient_light
+            )
             self.fields.append(
                 AsteroidField(
                     app,
@@ -900,7 +906,7 @@ class World:
                     materials=materials,
                     far_m=look.far_m,
                     name=look.name,
-                    haze=look.haze,
+                    haze=look.draw_far_rocks_as_haze,
                 )
             )
             built = self.fields[-1]
@@ -938,13 +944,13 @@ class World:
                 render,
                 stars,
                 self.atmospheres,
-                star_intensity=sky.star_intensity,
-                star_brightness=sky.star_brightness,
+                painted_map_radiance=sky.painted_map_radiance,
+                procedural_star_flux=sky.procedural_star_flux,
                 nebula=sky.nebula,
                 sun_radiance=sky.sun_radiance,
                 exposure=sky.exposure,
                 star_hpr_deg=sky.star_hpr_deg,
-                star_adaptation=sky.star_adaptation,
+                star_dimming_by_sky=sky.star_dimming_by_sky,
                 settings=self.settings.sky,
             )
             self.shadows.bind(self.sky.node)
@@ -1450,7 +1456,7 @@ class World:
         sun = body.sun_direction
         gain = self.star_geometry.gain_at(points)[:, None]
         sun_colour = self._sun_colour * gain
-        ambient = np.asarray(body.look.ambient, float) * gain
+        ambient = np.asarray(body.look.ground_ambient_light, float) * gain
         if body.atmosphere is not None:
             return self.atmospheres.light_at(
                 body.atmosphere,
@@ -1603,7 +1609,7 @@ class World:
             body.terrain.set_sun(
                 tuple(body.sun_direction),
                 tuple(self._sun_colour * body.sun_gain),
-                tuple(np.asarray(body.look.ambient) * body.sun_gain),
+                tuple(np.asarray(body.look.ground_ambient_light) * body.sun_gain),
             )
             if body.clouds is not None:
                 body.clouds.set_sun(body.sun_direction, sun_colour=(body.sun_gain,) * 3)
@@ -1614,7 +1620,11 @@ class World:
                 body.models.set_sun(body.sun_direction, self._sun_colour)
         self.space_models.set_sun(self._sun, self._sun_colour)
         for look, built in zip(self._field_looks, self.fields):
-            ambient = self._space_ambient if look.ambient is None else look.ambient
+            ambient = (
+                self._space_ambient
+                if look.rock_ambient_light is None
+                else look.rock_ambient_light
+            )
             built.set_sun(
                 geometry.direction_at(built.position),
                 self._sun_colour,
@@ -2165,7 +2175,7 @@ class World:
                     body.atmosphere, sea, tuned
                 )
             body.ocean_reference = sun * math.sin(elevation) + np.asarray(
-                body.look.ambient
+                body.look.ground_ambient_light
             )
         # As lit as before the split (the sum is clipped), shared as the
         # sun and the sky share it.

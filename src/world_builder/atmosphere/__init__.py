@@ -124,10 +124,10 @@ class AtmosphereParams:
     :ivar mie_per_m: Mie (aerosol) scattering: haze, the glow around the sun
     :ivar mie_extinction_per_m: Mie extinction (scattering plus absorption)
     :ivar mie_height_m: its scale height
-    :ivar mie_g: Mie anisotropy (forward scattering, 0-1)
-    :ivar sun_intensity: radiance scale of the scattered sunlight, in the
+    :ivar mie_anisotropy: Mie anisotropy (forward scattering, 0-1)
+    :ivar scattered_sunlight_gain: radiance scale of the scattered sunlight, in the
         renderer's linear units (the terrain's sun is ~2.6)
-    :ivar multiple_scattering: scale of the light scattered more than once
+    :ivar multiple_scattering_gain: scale of the light scattered more than once
         (:mod:`.tables`' multiple-scattering table, Hillaire's
         approximation): 1 physical; it lights air the sun does not (the
         planet's shadow at dusk is blue-grey, not black)
@@ -139,7 +139,7 @@ class AtmosphereParams:
     :ivar ground_albedo: the ground's reflectance, bouncing sunlight back
         into the air (in the multiple scattering): brightens the low sky by
         day
-    :ivar sunset_radius_m: sunlight's slant through the air is taken as over a
+    :ivar sunlight_slant_radius_m: sunlight's slant through the air is taken as over a
         planet of this radius, if larger than the real one: as red near the
         terminator as there (a 600 km planet's grazing sunlight crosses ~11
         air masses, Earth's ~38), the same overhead. None = physical
@@ -151,14 +151,14 @@ class AtmosphereParams:
     mie_per_m: float = 3.996e-6
     mie_extinction_per_m: float = 4.44e-6
     mie_height_m: float = 1200.0
-    mie_g: float = 0.8
-    sun_intensity: float = 22.0
-    multiple_scattering: float = 1.0
+    mie_anisotropy: float = 0.8
+    scattered_sunlight_gain: float = 22.0
+    multiple_scattering_gain: float = 1.0
     ground_albedo: float = 0.3
     ozone_per_m: tuple[float, float, float] = (0.650e-6, 1.881e-6, 0.085e-6)
     ozone_altitude_m: float = 25e3
     ozone_width_m: float = 15e3
-    sunset_radius_m: float | None = 6371e3
+    sunlight_slant_radius_m: float | None = 6371e3
 
 
 #: The vec4 uniform arrays atmosphere.glsl reads, MAX_ATMOSPHERES each.
@@ -197,7 +197,7 @@ class Atmospheres:
         """
         self._bodies: list[list] = []  # [radius, params, position]
         #: Per atmosphere, its sun's brightness gain (World: the sun's
-        #: distance, StarGeometry.gain_at its centre): sun_intensity's factor
+        #: distance, StarGeometry.gain_at its centre): scattered_sunlight_gain's factor
         self._sun_gains: list[float] = []
         self._count = filled(PTA_int, 1)
         self._steps = filled(PTA_int, 1)
@@ -273,7 +273,7 @@ class Atmospheres:
         )
         self._arrays["uAtmoScatter"][index] = LVecBase4f(*p.rayleigh_per_m, p.mie_per_m)
         self._arrays["uAtmoExtra"][index] = LVecBase4f(
-            p.multiple_scattering,
+            p.multiple_scattering_gain,
             _curve(radius, p),
             p.ozone_altitude_m,
             p.ozone_width_m,
@@ -290,7 +290,7 @@ class Atmospheres:
 
     def set_sun_gain(self, index: int, gain: float) -> None:
         """Scale atmosphere *index*'s scattered sunlight (its
-        ``sun_intensity``) by *gain*: the sun's brightness there against the
+        ``scattered_sunlight_gain``) by *gain*: the sun's brightness there against the
         reference distance's (:class:`world_builder.sun.StarGeometry`). The
         shaders see it at the next :meth:`update`."""
         self._sun_gains[index] = float(gain)
@@ -330,8 +330,8 @@ class Atmospheres:
             self._arrays["uAtmoCam"][index] = LVecBase4f(*offset, (rho2 - top * top))
             self._arrays["uAtmoMie"][index] = LVecBase4f(
                 params.mie_extinction_per_m,
-                params.mie_g,
-                params.sun_intensity * gain,
+                params.mie_anisotropy,
+                params.scattered_sunlight_gain * gain,
                 rho2 - radius * radius,
             )
         if self.aerial is not None:
@@ -553,9 +553,9 @@ def in_shadow(
 
 def _curve(radius: float, params: AtmosphereParams) -> float:
     """atmosphere.glsl's slant curvature scale (uAtmoExtra.y)."""
-    if params.sunset_radius_m is None:
+    if params.sunlight_slant_radius_m is None:
         return 1.0
-    return max(1.0, params.sunset_radius_m / radius)
+    return max(1.0, params.sunlight_slant_radius_m / radius)
 
 
 def _chapman(x: ArrayLike, cos_chi: ArrayLike) -> np.ndarray:

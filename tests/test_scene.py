@@ -157,7 +157,11 @@ def test_sea_updates_and_mirrors_the_camera(window, sea):
 
 def test_the_near_look_stops_above_its_band(window, sea):
     made, terrain, camera = sea
-    high = camera / np.linalg.norm(camera) * (R + made.near_band_m[1] + 100.0)
+    high = (
+        camera
+        / np.linalg.norm(camera)
+        * (R + made.near_look_fade_altitudes_m[1] + 100.0)
+    )
     made.update(high)
     assert made.near == 0.0 and not made.refl_buffer.is_active()
     assert made._frame_inputs["uSeaNear"][0] == 0.0
@@ -656,7 +660,7 @@ def test_atmosphere_steps_are_shared_live():
 def test_sky_settings_thin_the_stars(showbase):
     from world_builder.sky import SkySettings, Starfield
 
-    starfield = Starfield(stars=400, glow_size=16)
+    starfield = Starfield(star_count=400, glow_size=16)
     sky = Sky(showbase.render, starfield)
     try:
         # No settings: the starfield's own glow, not a new one.

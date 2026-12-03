@@ -21,7 +21,7 @@ out vec4 fragColour;
 
 uniform mat4  p3d_ModelViewProjectionMatrix;
 uniform float uSunModelRadius;   // its radius in this node's units (0: at infinity)
-uniform vec3  uLimbU;            // limb darkening (SunSurfaceLook.limb_u, limb_v)
+uniform vec3  uLimbU;            // limb darkening (SunSurfaceLook.limb_darkening_linear, limb_darkening_quadratic)
 uniform vec3  uLimbV;
 uniform vec3  uSunLimbScale;     // 1 / the darkened disc's mean: a uniform one's light
 // The surface (sun_surface.glsl's sunSurface; StarSurfaceLook, StarSettings)

@@ -29,7 +29,7 @@ Planet scale: the radius is the one knob. :class:`ElevationParams` and
 :class:`ClimateParams` (its temperature's and humidity's) hold the
 planetary-scale lengths (warp, continents, mountains, climate) for a
 :data:`REFERENCE_RADIUS_M` planet; :class:`Planet` multiplies them by
-``feature_scale`` (radius / reference unless set), so a bigger planet gets
+``planetary_feature_scale`` (radius / reference unless set), so a bigger planet gets
 bigger continents. Ground-level character (hills, detail,
 local climate patches) stays in absolute metres at every radius.
 
@@ -138,7 +138,7 @@ class ElevationParams:
     :ivar continent_curve: (c, metres) control points mapping the continental
         field (sea bias removed, about [-1, 1]) to a base height; must pass
         through (0, 0), which is the coastline
-    :ivar feature_scale: multiplier of the planetary-scale lengths; None =
+    :ivar planetary_feature_scale: multiplier of the planetary-scale lengths; None =
         radius / REFERENCE_RADIUS_M. Set 1.0 to keep the lengths as given
     """
 
@@ -169,51 +169,51 @@ class ElevationParams:
     #: At least ~3x the mountain wavelength, or a range is a single ridge
     mountain_mask_wavelength_m: float = 140e3
     #: Raises (positive) or lowers the share of land that is mountain range
-    mountain_coverage: float = 0.0
+    mountain_coverage_bias: float = 0.0
     #: Tectonic plates (:mod:`plates`); 0 = none, the ranges then come from
     #: the noise mask alone
-    plates: int = 14
+    tectonic_plate_count: int = 14
     #: The warp bending plate edges (scaled); keep the ratio near 0.06
     plate_warp_wavelength_m: float = 500e3
     plate_warp_amplitude_m: float = 30e3
     #: Half-width of the belt along a plate boundary: mountains where plates
     #: close, a ridge or rift where they open (scaled)
-    belt_width_m: float = 80e3
+    mountain_belt_half_width_m: float = 80e3
     #: Pull of each plate's crust on the continental field, so that some
     #: coasts follow plate edges
-    plate_crust: float = 0.2
+    plate_coast_pull: float = 0.2
     #: Rise of the continental field along closing plate edges: their
     #: mountain belts stand on land (island arcs, coastal ranges)
-    plate_uplift: float = 0.15
+    convergent_edge_uplift: float = 0.15
     #: Mid-ocean ridge height and rift valley depth where plates open, metres
     ridge_height_m: float = 1200.0
     rift_depth_m: float = 500.0
     #: Size of the regions of plains or rough country (scaled)
-    character_wavelength_m: float = 250e3
+    roughness_region_wavelength_m: float = 250e3
     #: Size of the stretches of smooth or rugged coast (scaled)
-    coast_wavelength_m: float = 200e3
+    coast_style_wavelength_m: float = 200e3
     #: Desert landforms on arid land (:mod:`landforms`); each costs only
     #: where it is. Sand seas (ergs) of dunes on every arid plain, at any
     #: height: wherever the ground is otherwise flat (no range, no
     #: tablelands)
-    dunes: bool = True
+    has_dunes: bool = True
     #: Dune size, times Sandastray's (layers 42 m to 1.4 km), and height
     #: scale, metres (Sandastray's 200: 100-150 m from trough to crest)
-    dune_scale: float = 1.0
+    dune_size_factor: float = 1.0
     dune_height_m: float = 200.0
     #: Tablelands in some regions of the arid uplands: tables cut into the
     #: rock strata by valleys, from narrow canyons to plains with buttes and
     #: spires as the erosion stage goes on (:func:`landforms.tablelands`)
-    tablelands: bool = True
+    has_tablelands: bool = True
     #: Size of the regions that are tablelands or not (scaled), and of the
     #: regions of one erosion stage and one height (scaled)
     table_region_wavelength_m: float = 320e3
-    stage_wavelength_m: float = 120e3
+    erosion_stage_wavelength_m: float = 120e3
     #: The tables' size and the spires' spacing, metres
-    table_cell_m: float = 4000.0
-    spire_cell_m: float = 1200.0
+    table_spacing_m: float = 4000.0
+    spire_spacing_m: float = 1200.0
     #: The tables' height above their valleys, metres, from region to region
-    stack_height_m: tuple[float, float] = (200.0, 700.0)
+    table_height_range_m: tuple[float, float] = (200.0, 700.0)
     #: Gentle hills on the tables' tops, metres
     table_top_relief_m: float = 25.0
     hills_wavelength_m: float = 14e3
@@ -222,7 +222,7 @@ class ElevationParams:
     detail_wavelength_m: float = 900.0
     detail_octaves: int = 8
     detail_height_m: float = 35.0
-    feature_scale: float | None = None
+    planetary_feature_scale: float | None = None
 
 
 @dataclass(frozen=True)
@@ -299,7 +299,7 @@ class PlanetSpec:
     :ivar has_vegetation: False for a barren world (no grass, no forest)
     :ivar day_length_h: sidereal rotation period, hours: with the radius it
         sets the weather's scales (:class:`clouds.synoptic.Scales`)
-    :ivar stratification_mps: buoyancy frequency times tropopause height N*H,
+    :ivar buoyancy_height_product_mps: buoyancy frequency times tropopause height N*H,
         m/s (100 on Earth): with the rotation it sets the cyclones' size
     :ivar stamps: hand-made heightmaps (:class:`stamps.Stamp`), in order
     :ivar paints: biome paint masks (:class:`stamps.Paint`), in order
@@ -314,7 +314,7 @@ class PlanetSpec:
     has_ocean: bool = True
     has_vegetation: bool = True
     day_length_h: float = 6.0
-    stratification_mps: float = 100.0
+    buoyancy_height_product_mps: float = 100.0
     elevation: ElevationParams = field(default_factory=ElevationParams)
     climate: ClimateParams = field(default_factory=ClimateParams)
     stamps: tuple = ()
@@ -349,12 +349,12 @@ def scaled_params(spec: PlanetSpec) -> tuple[ElevationParams, ClimateParams]:
 
     :param spec: the planet
     :returns: elevation and climate parameters as evaluated, with
-        ``feature_scale`` set to the factor applied
+        ``planetary_feature_scale`` set to the factor applied
     """
     e, c = spec.elevation, spec.climate
     s = (
-        e.feature_scale
-        if e.feature_scale is not None
+        e.planetary_feature_scale
+        if e.planetary_feature_scale is not None
         else spec.radius_m / REFERENCE_RADIUS_M
     )
     s = max(float(s), MIN_FEATURE_SCALE)
@@ -368,13 +368,13 @@ def scaled_params(spec: PlanetSpec) -> tuple[ElevationParams, ClimateParams]:
         mountain_mask_wavelength_m=e.mountain_mask_wavelength_m * s,
         plate_warp_wavelength_m=e.plate_warp_wavelength_m * s,
         plate_warp_amplitude_m=e.plate_warp_amplitude_m * s,
-        belt_width_m=e.belt_width_m * s,
-        character_wavelength_m=e.character_wavelength_m * s,
+        mountain_belt_half_width_m=e.mountain_belt_half_width_m * s,
+        roughness_region_wavelength_m=e.roughness_region_wavelength_m * s,
         table_region_wavelength_m=e.table_region_wavelength_m * s,
-        stage_wavelength_m=e.stage_wavelength_m * s,
-        coast_wavelength_m=e.coast_wavelength_m * s,
+        erosion_stage_wavelength_m=e.erosion_stage_wavelength_m * s,
+        coast_style_wavelength_m=e.coast_style_wavelength_m * s,
         mountain_height_m=e.mountain_height_m * min(max(s**0.5, lo), hi),
-        feature_scale=s,
+        planetary_feature_scale=s,
     )
     c = ClimateParams(
         replace(
@@ -442,7 +442,11 @@ class Planet:
         self.grid = grid_for(self.spec.radius_m)
         #: Level-0 steps between low-band lattice nodes: a power of two, so
         #: coarse chunks' samples land on it; follows the feature scale.
-        target = LOW_BAND_TARGET * self.elevation.feature_scale / self.grid.spacing0
+        target = (
+            LOW_BAND_TARGET
+            * self.elevation.planetary_feature_scale
+            / self.grid.spacing0
+        )
         self.low_band_step = min(1 << max(0, round(math.log2(target))), self.grid.n0)
         points = np.array(self.elevation.continent_curve)
         self._continent_curve = Pchip(points[:, 0], points[:, 1])
@@ -472,12 +476,14 @@ class Planet:
         continent = continent - spec.sea_bias
         mask = fbm(q, e.mountain_mask_wavelength_m, 3, seed + _SEED_MASK)
         character = smoothstep(
-            -0.3, 0.3, fbm(q, e.character_wavelength_m, 2, seed + _SEED_CHARACTER)
+            -0.3,
+            0.3,
+            fbm(q, e.roughness_region_wavelength_m, 2, seed + _SEED_CHARACTER),
         )
         coast = smoothstep(
-            -0.25, 0.25, fbm(q, e.coast_wavelength_m, 2, seed + _SEED_COAST)
+            -0.25, 0.25, fbm(q, e.coast_style_wavelength_m, 2, seed + _SEED_COAST)
         )
-        cover = e.mountain_coverage
+        cover = e.mountain_coverage_bias
         # Massifs: a range's summit level rises and falls along it, so it is
         # a row of mountain groups with lower passes between.
         massif = ridged(q, 2.5 * e.mountain_wavelength_m, 2, seed + _SEED_MASSIF)
@@ -521,11 +527,11 @@ class Planet:
             0.0, 0.2, fbm(q, e.table_region_wavelength_m, 2, seed + _SEED_TABLES)
         )
         stage = smoothstep(
-            -0.3, 0.3, fbm(q, e.stage_wavelength_m, 2, seed + _SEED_STAGE)
+            -0.3, 0.3, fbm(q, e.erosion_stage_wavelength_m, 2, seed + _SEED_STAGE)
         )
-        low_stack, high_stack = e.stack_height_m
+        low_stack, high_stack = e.table_height_range_m
         stack = low_stack + (high_stack - low_stack) * smoothstep(
-            -0.3, 0.3, fbm(q, e.stage_wavelength_m, 2, seed + _SEED_STACK)
+            -0.3, 0.3, fbm(q, e.erosion_stage_wavelength_m, 2, seed + _SEED_STACK)
         )
         return np.column_stack(
             [
@@ -558,7 +564,7 @@ class Planet:
         continent = fbm(
             q, e.continent_wavelength_m, e.continent_octaves, seed + _SEED_CONTINENT
         )
-        if e.plates <= 0:
+        if e.tectonic_plate_count <= 0:
             return p, q, continent, None
         x = warp(
             q,
@@ -569,15 +575,15 @@ class Planet:
         )
         x /= np.linalg.norm(x, axis=1, keepdims=True)
         plates = plate_fields(
-            make_plates(seed + _SEED_PLATES, e.plates),
+            make_plates(seed + _SEED_PLATES, e.tectonic_plate_count),
             x,
             self.spec.radius_m,
-            e.belt_width_m,
+            e.mountain_belt_half_width_m,
         )
         continent = (
             continent
-            + e.plate_crust * plates.crust
-            + e.plate_uplift * plates.convergent
+            + e.plate_coast_pull * plates.crust
+            + e.convergent_edge_uplift * plates.convergent
         )
         return p, q, continent, plates
 
@@ -694,16 +700,16 @@ class Planet:
         seed = self.spec.seed * 1000
         elevation = elevation.copy()
         on = erg > 1e-3
-        if e.dunes and np.any(on):
+        if e.has_dunes and np.any(on):
             elevation[on] += erg[on] * landforms.dunes(
                 q[on],
-                e.dune_scale,
+                e.dune_size_factor,
                 e.dune_height_m,
                 seed + _SEED_DUNES,
                 min_wavelength,
             )
         on = tables > 1e-3
-        if e.tablelands and np.any(on):
+        if e.has_tablelands and np.any(on):
             elevation[on] += landforms.tablelands(
                 q[on],
                 elevation[on],
@@ -711,8 +717,8 @@ class Planet:
                 low[on, LOW_STAGE],
                 low[on, LOW_STACK],
                 self.strata,
-                e.table_cell_m,
-                e.spire_cell_m,
+                e.table_spacing_m,
+                e.spire_spacing_m,
                 e.table_top_relief_m,
                 seed + _SEED_TABLES,
                 min_wavelength,
@@ -828,7 +834,7 @@ class Planet:
         temperature = self.lapse(temperature, elevation)
         shape = (len(kb), len(ka))
         strata = None
-        if self.elevation.tablelands:
+        if self.elevation.has_tablelands:
             strata = self._tables(low, self._base(low)).reshape(shape)
         return GridSample(
             dirs=dirs,

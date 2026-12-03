@@ -38,7 +38,7 @@ The radius is the one knob (`PlanetSpec.radius_m`, the body's `radius_m` in a wo
 
 - **Planetary features scale with the radius.** The warp, continents, mountain
   ranges and climate bands are given for a 600 km planet and multiplied by
-  `feature_scale` (radius / 600 km unless set). An Earth-sized planet gets
+  `planetary_feature_scale` (radius / 600 km unless set). An Earth-sized planet gets
   ten-times-bigger continents rather than ten times as many.
 - **Mountain height** follows the square root of that scale, the factor
   kept within 2/4.8 to 7/4.8: 2 to 7 km for the default 4.8 km crests.
@@ -80,12 +80,12 @@ The elevation is built up in stages:
    from 31 to 66.75 °C, by the lapse rate). The ice planet is colder for it.
 8. Stamps.
 
-**Plates.** A planet has `ElevationParams.plates` of them (14; 0 for none,
+**Plates.** A planet has `ElevationParams.tectonic_plate_count` of them (14; 0 for none,
 as on the moon): the Voronoi cells of jittered Fibonacci points, their edges
 bent by a warp, each turning about its own Euler pole. Where two plates meet,
 their relative motion makes the boundary:
 
-- **closing**: a mountain belt (`belt_width_m` either side), lifting the
+- **closing**: a mountain belt (`mountain_belt_half_width_m` either side), lifting the
   continental field so it stands on land: coastal ranges and island arcs;
 - **opening**: a mid-ocean ridge at sea, a rift valley on land;
 - **sliding**: long, smooth coasts.
@@ -108,21 +108,21 @@ field) to rugged (islets and inlets).
 (`biomes.aridity`). Each landform is a toggle in `ElevationParams` and costs
 only where it is:
 
-- `dunes`: sand seas on every arid plain, at any height, but only on
+- `has_dunes`: sand seas on every arid plain, at any height, but only on
   otherwise flat ground: no range, no tablelands (the hills are
   flattened under them). On the desert planet they cover most plains. The
   dunes are those of the Sandastray game: nine stretched noise layers, 42 m
   to 1.4 km, combined in order by min (sharp crests), add and multiply, with
-  one grain; 100-150 m from trough to crest (`dune_scale`, `dune_height_m`).
+  one grain; 100-150 m from trough to crest (`dune_size_factor`, `dune_height_m`).
   The steepest crests turn to rock. Coarse chunks fade the layers finest
   first, keeping the mean height;
-- `tablelands`: in some regions of the arid uplands, a layered plateau cut
+- `has_tablelands`: in some regions of the arid uplands, a layered plateau cut
   up by erosion. The tables are the cells of a warped Voronoi noise (about
-  4 km, `table_cell_m`), 200-700 m above their valleys (`stack_height_m`), with
+  4 km, `table_spacing_m`), 200-700 m above their valleys (`table_height_range_m`), with
   gently hilly tops. A regional erosion stage widens the valleys: young
   country is narrow canyons between broad tables, old country is plains
   where whole tables have gone, leaving rounded mesas, and buttes and
-  spires (`spire_cell_m`) standing on the plain. The walls take their shape
+  spires (`spire_spacing_m`) standing on the plain. The walls take their shape
   from the planet's rock strata (`terrain.strata`): level layers 20-250 m
   thick, hard ones standing as 80° cliffs with a ledge on top (shedding
   outward at 8°), soft ones as 50° slopes, and a 30° talus at the foot.

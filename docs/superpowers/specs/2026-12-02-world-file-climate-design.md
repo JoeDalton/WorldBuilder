@@ -275,13 +275,25 @@ its unit and what null means (the existing style, kept for the new keys).
 - `cloud_bench` before and after, reported.
 - A few `terrain_shots` for the user to judge the genera look.
 
-## Proposed renames outside `climate` (for the user to choose)
+## Renames outside `climate` (done, 2026-12-03)
 
-The rest of the world file's keys that do not say what they are on their
-own, with a proposed name. Not done: each touches its part's code and
-shaders, and the names are the user's call.
+The rest of the world file's keys that did not say what they are on their
+own. The user approved the proposed names ("do all the other keys"); they
+are applied to the files, the code's fields and arguments of the same
+names, the docs and `scripts/migrate_world.py` (`RENAMES`, by the block
+holding the key). `config.RENAMED` refuses an old key with its new name.
+Shader uniforms keep their names.
 
-| Block | Now | Proposed |
+Where the result differs from the table below:
+
+- the starfield's `red` / `blue` are the shares of point stars tinted red
+  and blue (`make_stars`), not the nebula's: `red_star_share` /
+  `blue_star_share` (the files' comments were wrong too, and are fixed);
+- the field's `ambient` (the sky light on its rocks) is renamed too:
+  `rock_ambient_light`;
+- `DensityPaint.strength` gets the same name as `Paint`'s: `paint_opacity`.
+
+| Block | Was | Now |
 |---|---|---|
 | body | `ambient` | `ground_ambient_light` |
 | star | `gain_points` | `brightness_curve_points` |
@@ -321,9 +333,9 @@ shaders, and the names are the user's call.
 | prominences | `count` | `alive_count` |
 | prominences | `arch`, `arcade`, `hedgerow`, `erupt` | `single_loop_share`, `arcade_share`, `hedgerow_share`, `eruption_share` |
 | prominences | `thickness`, `threads`, `foot_glow` | `tube_radius_ratio`, `threads_per_tube`, `foot_brightening` |
-| sky stars | `stars`, `red`, `blue` | `star_count`, `nebula_red_share`, `nebula_blue_share` |
+| sky stars | `stars`, `red`, `blue` | `star_count`, `red_star_share`, `blue_star_share` |
 | sky | `star_intensity`, `star_brightness`, `star_adaptation` | `painted_map_radiance`, `procedural_star_flux`, `star_dimming_by_sky` |
-| field | `haze` | `draw_far_rocks_as_haze` |
+| field | `ambient`, `haze` | `rock_ambient_light`, `draw_far_rocks_as_haze` |
 | asteroid shapes | `lumps`, `ridges`, `bulges`, `warp`, `bend` | `lump_amplitude`, `ridge_amplitude`, `bulge_amplitude`, `direction_twist`, `bend_amount` |
 | asteroid shapes | `prototypes`, `round_prototypes`, `round_share`, `crooked_shares`, `facets` | `prototype_count`, `round_prototype_share`, `round_chance_by_size`, `crooked_kind_shares`, `fragment_facet_count` |
 | asteroid spin | `kappa`, `size_exponent`, `tumble.fraction`, `tumble.ratio` | `axis_concentration`, `spin_size_exponent`, `tumbling_share`, `precession_ratio` |
