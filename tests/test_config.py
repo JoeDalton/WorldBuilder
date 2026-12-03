@@ -12,6 +12,7 @@ import yaml
 from world_builder.asteroids.distributions import Distribution
 from world_builder.asteroids.spec import Annulus, FieldSpec
 from world_builder.atmosphere import AtmosphereParams
+from world_builder.climate import ClimateLook, SystemPin, WeatherLook
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.synoptic.presets import Preset, WeatherPin
 from world_builder.clouds.weather import WeatherSpec
@@ -25,7 +26,7 @@ from world_builder.config import (
     to_config,
 )
 from world_builder.terrain.stamps import Paint, Placement, Stamp
-from world_builder.world import CloudLook, OceanLook, SkyLook
+from world_builder.world import OceanLook, SkyLook
 from world_builder.world_file import load_field, load_planet
 
 #: Every planet and field file of the shipped worlds folder.
@@ -43,7 +44,6 @@ FIELD_FILES = ("asteroid_cube", "asteroid_icy_ball", "ring")
 PLANET = load_planet("earthlike")
 CUBE = load_field("asteroid_cube")
 ANNULUS = Annulus((1.0, 2.0), 3.0)
-CLOUDS = CloudLook()
 PLACE = {"lat_deg": 0, "lon_deg": 0, "width_m": 1, "height_m": 1}
 
 
@@ -75,7 +75,9 @@ def test_looks_round_trip(obj):
     assert through_yaml(type(obj), obj) == obj
 
 
-def test_clouds_with_weather_pins_and_genera_round_trip():
+def test_weather_and_genera_specs_round_trip_in_code_configs():
+    """The engine's specs still read and write (code-level configs): the
+    weather's planet and the genera's weather come from the context."""
     weather = WeatherSpec(
         PLANET,
         seed=4,
@@ -83,17 +85,20 @@ def test_clouds_with_weather_pins_and_genera_round_trip():
         zonal=((0.0, 0.5), (60.0, 0.2)),
     )
     ctx = Context(planet=PLANET)
-    for look in (
-        CloudLook(altitude_m=2200.0, cirrus=True, weather=weather),
-        CloudLook(genera=GeneraSpec(weather=WeatherSpec(PLANET, seed=11))),
-        CloudLook(
-            weather=weather, genera=GeneraSpec(weather=WeatherSpec(PLANET, seed=9))
-        ),
-    ):
-        config = to_config(look, ctx=Context(planet=PLANET))
-        assert "planet" not in str(config.get("weather", ""))
-        back = from_config(CloudLook, parse_yaml(dump_yaml(config)), ctx=ctx)
-        assert back == look
+    config = to_config(weather, ctx=Context(planet=PLANET))
+    assert "planet" not in config
+    assert from_config(WeatherSpec, parse_yaml(dump_yaml(config)), ctx=ctx) == weather
+    genera = GeneraSpec(weather=WeatherSpec(PLANET))
+    config = to_config(genera, ctx=Context(planet=PLANET))
+    assert "weather" not in config
+    assert from_config(GeneraSpec, parse_yaml(dump_yaml(config)), ctx=ctx) == genera
+
+
+def test_a_climate_round_trips():
+    climate = ClimateLook(
+        weather=WeatherLook(pins=(SystemPin(10.0, 20.0, Preset.HURRICANE, 30.0),))
+    )
+    assert through_yaml(ClimateLook, climate) == climate
 
 
 def test_stamps_and_paints_keep_their_images_relative_to_the_file(tmp_path):
@@ -140,7 +145,16 @@ def test_no_field_has_a_default_in_a_file():
         (Annulus, whole(ANNULUS, radius_m=[3.0, 2.0]), "radius_m"),
         (OceanLook, whole(OceanLook(), swell_amplitude_m="big"), "not a number"),
         (OceanLook, whole(OceanLook(), wind_dir=[1.0]), "needs 2 values"),
-        (CloudLook, whole(CLOUDS, cloud_type="plasma"), "not one of"),
+        (
+            SystemPin,
+            {
+                "lat_deg": 0,
+                "lon_deg": 0,
+                "preset": "plasma",
+                "long_axis_heading_deg": None,
+            },
+            "not one of",
+        ),
         (PLANET.__class__, whole(PLANET, sea_bias=1.0), "computed"),
         (
             Stamp,

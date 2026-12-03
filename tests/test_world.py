@@ -20,6 +20,12 @@ from world_builder.asteroids.distributions import Distribution
 from world_builder.asteroids.field import AsteroidField
 from world_builder.asteroids.spec import Annulus, Density, FieldSpec, ShapeSpec
 from world_builder.atmosphere import AtmosphereParams
+from world_builder.climate import (
+    ClimateLook,
+    CloudLightingLook,
+    CloudsLook,
+    WeatherLook,
+)
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import HIGH_SLAB
 from world_builder.clouds.planet import PlanetClouds
@@ -51,7 +57,6 @@ from world_builder.world import (
     AutoExposureLook,
     Body,
     BodyLook,
-    CloudLook,
     FieldLook,
     OceanLook,
     SkyLook,
@@ -90,10 +95,45 @@ def _same(a, b) -> bool:
         return a == b
 
 
+def test_cloud_light_looks_are_the_clouds_defaults():
+    """The clouds' light knobs default to PlanetClouds' own."""
+    defaults = _defaults(PlanetClouds.__init__)
+    light = CloudLightingLook()
+    assert light.cloud_sunlight_gain == defaults["sun_brightness"]
+    assert light.cloud_skylight_gain == defaults["sky_strength"]
+    assert light.cloud_base_skylight == defaults["sky_occlusion"]
+    assert CloudsLook().motion == defaults["wind"]
+
+
+def _climate(altitude_m: float, cirrus_base_m: float | None = None) -> ClimateLook:
+    """A climate whose convective clouds' base is *altitude_m* (and the
+    cirrus family's *cirrus_base_m*, None: its default)."""
+    clouds = CloudsLook(convective_base_altitude_m=altitude_m)
+    if cirrus_base_m is not None:
+        cirrus = replace(clouds.cirrus_family, base_altitude_m=cirrus_base_m)
+        clouds = replace(clouds, cirrus_family=cirrus)
+    return ClimateLook.of(EARTHLIKE, WeatherLook(clouds=clouds))
+
+
+def test_a_body_s_climate_is_its_terrain_s():
+    """The body's temperatures and humidity replace its spec's (a world
+    file gives them once, there); without a climate the spec keeps its own."""
+    climate = replace(
+        ClimateLook.of(EARTHLIKE),
+        temperature=replace(EARTHLIKE.climate.temperature, sea_level_mean_c=-20.0),
+    )
+    body = BodyLook("a", EARTHLIKE, climate=climate, mass_kg=1.0)
+    assert body.spec.climate == climate.terrain_climate
+    assert body.spec.climate.temperature.sea_level_mean_c == -20.0
+    assert replace(body.spec, climate=EARTHLIKE.climate) == EARTHLIKE
+    assert BodyLook("b", EARTHLIKE, mass_kg=1.0).spec is EARTHLIKE
+    same = BodyLook("c", EARTHLIKE, climate=ClimateLook.of(EARTHLIKE), mass_kg=1.0)
+    assert same.spec is EARTHLIKE  # nothing to replace
+
+
 @pytest.mark.parametrize(
     "look,part,own",
     [
-        (CloudLook, PlanetClouds.__init__, ()),
         (OceanLook, Sea.__init__, OceanLook.WORLD_FIELDS),
         (SkyLook, Sky.__init__, ("stars",)),
         (FieldLook, AsteroidField.__init__, ("name", "spec", "ambient")),
@@ -121,8 +161,8 @@ def test_looks_are_their_parts_arguments(look, part, own):
             "must differ",
         ),
         (
-            [BodyLook("a", EARTHLIKE, clouds=CloudLook(), mass_kg=1.0)],
-            "need an atmosphere",
+            [BodyLook("a", EARTHLIKE, climate=ClimateLook(), mass_kg=1.0)],
+            "needs an atmosphere",
         ),
         (
             [BodyLook("a", load_planet("desert"), ocean=OceanLook(), mass_kg=1.0)],
@@ -135,7 +175,7 @@ def test_looks_are_their_parts_arguments(look, part, own):
                     "a",
                     EARTHLIKE,
                     atmosphere=AtmosphereParams(),
-                    clouds=CloudLook(altitude_m=10800.0, cirrus=True),
+                    climate=_climate(10800.0),
                     mass_kg=1.0,
                 )
             ],
@@ -147,7 +187,7 @@ def test_looks_are_their_parts_arguments(look, part, own):
                     "a",
                     EARTHLIKE,
                     atmosphere=AtmosphereParams(height_m=8500.0),
-                    clouds=CloudLook(cirrus=True),
+                    climate=ClimateLook(),
                     mass_kg=1.0,
                 )
             ],
@@ -831,7 +871,7 @@ def test_temperature_is_the_climates_cooled_with_height():
     sea_level = planet.terrain.planet.low_band(direction[None, :])[0, LOW_TEMPERATURE]
 
     assert world.temperature_at(direction * R) == pytest.approx(sea_level)
-    lapse = EARTHLIKE.climate.lapse_rate_c_per_m
+    lapse = EARTHLIKE.climate.temperature.altitude_cooling_c_per_m
     assert world.temperature_at(direction * (R + 1000.0)) == pytest.approx(
         sea_level - 1000.0 * lapse
     )
@@ -971,7 +1011,7 @@ def test_a_whole_world(window, monkeypatch):
                 "planet",
                 EARTHLIKE,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude_m=2200.0, cirrus=True),
+                climate=_climate(2200.0, cirrus_base_m=12000.0),
                 ocean=OceanLook(),
                 mass_kg=5.97e24,
             ),
@@ -1024,8 +1064,18 @@ def test_a_whole_world(window, monkeypatch):
         ball.remove_node()
 
         assert planet.ocean.near == 1.0
-        # The cirrus is the march's high layer
-        assert planet.clouds.volume.high_genera == ["cirrus"]
+        # The low preset's cap: one cumulus field, no genera, under the
+        # weather's cirrus at the climate's slab
+        assert low.clouds.genera == "cumulus"
+        assert planet.clouds.genera is None
+        assert planet.clouds.volume.high_slab == (12000.0, 1500.0)
+        # The cirrus family is the march's high layer, as the weather has it
+        assert planet.clouds.volume.high_genera[0] == "cirrus"
+        assert set(planet.clouds.volume.high_genera) <= {
+            "cirrus",
+            "cirrostratus",
+            "cirrocumulus",
+        }
         # The sea's plane is the tangent plane at the camera's nadir (the
         # camera is wherever earlier tests left it, near render's origin)
         nadir = world.camera_world / np.linalg.norm(world.camera_world)
@@ -1582,7 +1632,7 @@ def test_the_world_gives_its_render_settings_to_the_depth_camera(window):
                 "planet",
                 EARTHLIKE,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude_m=2200.0),
+                climate=_climate(2200.0),
                 mass_kg=5.97e24,
             ),
             _sun(),

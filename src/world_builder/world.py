@@ -15,7 +15,8 @@ the air, the sky, the clouds, the lights and the sea's frame.
 Usage, for code that builds its world itself (``load_world`` does this from
 a file)::
 
-    from world_builder.world import BodyLook, CloudLook, OceanLook, StarLook, World
+    from world_builder.climate import ClimateLook
+    from world_builder.world import BodyLook, OceanLook, StarLook, World
 
     world = World(
         app,
@@ -24,7 +25,7 @@ a file)::
                 "planet",
                 spec,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude_m=2200.0),
+                climate=ClimateLook.of(spec),  # its temperatures, weather, clouds
                 ocean=OceanLook(),
                 mass_kg=5.97e24,
             ),
@@ -103,12 +104,18 @@ from world_builder.asteroids.field import AsteroidField
 from world_builder.asteroids.haze import ring_depth
 from world_builder.asteroids.spec import Annulus, FieldSpec, KeepOut
 from world_builder.atmosphere import AtmosphereParams, Atmospheres, in_shadow
-from world_builder.clouds.cloud import CloudType
+from world_builder.climate import (
+    ClimateLook,
+    CloudsLook,
+    clouds_seed,
+    genera_spec,
+    weather_spec,
+)
+from world_builder.clouds.cloud import CloudSettings, CloudType
 from world_builder.clouds.cover import TAG as COVER_TAG
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.light_volume import CloudLightVolumes
-from world_builder.clouds.motion import CloudWind
 from world_builder.clouds.planet import PlanetClouds, check_layers
 from world_builder.clouds.shadow_map import CloudShadowMaps
 from world_builder.clouds.weather import WeatherSpec
@@ -288,38 +295,6 @@ class SkyLook:
 
 
 @dataclass(frozen=True)
-class CloudLook:
-    """A body's planet clouds: :class:`PlanetClouds`' arguments of the same
-    names.
-
-    :ivar altitude_m: the low clouds' base above sea level, metres; None = the
-        cloud type's
-    :ivar cirrus: the weather's high cirrus above them, drawn by the march's
-        high layer (:attr:`genera.GeneraSpec.cirrus_weather`); False = none.
-        Its slab (:data:`genera.HIGH_SLAB`) must clear the low clouds', its
-        top stay in the air
-    :ivar genera: the low clouds by genus (stratus, cumulus to
-        cumulonimbus; :class:`GeneraSpec`, a placeholder for the weather);
-        None = one cloud type
-    :ivar wind: how they move with the game time (the world's clock): the
-        winds, the morph, the boiling (:class:`clouds.motion.CloudWind`);
-        None = they stand
-    """
-
-    altitude_m: float | None = None
-    cloud_type: CloudType = CloudType.CUMULUS
-    cirrus: bool = False
-    weather: WeatherSpec | None = None
-    seed: int = 7
-    sun_brightness: float = 2.8
-    sky_strength: float = 0.35
-    sky_occlusion: float = 0.55
-    exposure: float = 0.9
-    genera: GeneraSpec | None = None
-    wind: CloudWind | None = CloudWind()
-
-
-@dataclass(frozen=True)
 class OceanLook:
     """A body's sea, as :class:`world_builder.ocean.Sea` draws it near the
     camera: its arguments of the same names, plus how the world lights it.
@@ -365,9 +340,15 @@ class BodyLook:
     :ivar mass_kg: its mass, in the units of the gravity constant given to
         :meth:`World.gravity_field` (keyword only: it has no default)
     :ivar atmosphere: its air; None = airless (needs terrain)
-    :ivar clouds: its planet clouds; None = none (needs air)
-    :ivar ocean: its sea's near look; None = the terrain draws its sea as
-        flat water only (either needs ``spec.has_ocean``)
+    :ivar climate: its temperatures and humidity (given to its terrain:
+        they replace ``spec.climate``), weather, winds and clouds
+        (:class:`climate.ClimateLook`; :meth:`climate.ClimateLook.of` keeps
+        the spec's own); None = the spec's own climate, no weather. A
+        weather needs air
+    :ivar ocean: its sea's near look (needs ``spec.has_ocean``); None = the
+        terrain draws a code-built planet's sea as flat water only. A world
+        file has no such sea: its ``has_ocean`` is the body's ``ocean``
+        being given, so a body written without one reads back dry
     :ivar ambient: the sky light on its ground, linear: the sky's with air,
         next to nothing without
     :ivar exposure: its terrain's exposure (shared tonemap)
@@ -381,7 +362,7 @@ class BodyLook:
     spec: PlanetSpec | None
     position_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     atmosphere: AtmosphereParams | None = None
-    clouds: CloudLook | None = None
+    climate: ClimateLook | None = None
     ocean: OceanLook | None = None
     ambient: tuple[float, float, float] = (0.34, 0.44, 0.64)
     exposure: float = 0.9
@@ -395,7 +376,7 @@ class BodyLook:
                 raise ValueError(
                     f"{self.name}: a body without terrain needs a positive radius"
                 )
-            for part in ("atmosphere", "clouds", "ocean"):
+            for part in ("atmosphere", "climate", "ocean"):
                 if getattr(self, part) is not None:
                     raise ValueError(f"{self.name}: its {part} needs terrain")
         else:
@@ -408,6 +389,15 @@ class BodyLook:
                 )
             if self.star is not None:
                 raise ValueError(f"{self.name}: a star has no terrain")
+            if (
+                self.climate is not None
+                and self.spec.climate != self.climate.terrain_climate
+            ):
+                object.__setattr__(
+                    self,
+                    "spec",
+                    replace(self.spec, climate=self.climate.terrain_climate),
+                )
 
 
 @dataclass(frozen=True)
@@ -531,6 +521,22 @@ class Body:
 # ── the world ────────────────────────────────────────────────────────────────
 
 
+def _clouds_of(look: BodyLook) -> CloudsLook | None:
+    """:returns: a body's clouds (its climate's weather's), None without"""
+    if look.climate is None or look.climate.weather is None:
+        return None
+    return look.climate.weather.clouds
+
+
+def _cloud_specs(
+    look: BodyLook, settings: CloudSettings
+) -> tuple[WeatherSpec, GeneraSpec | None]:
+    """:returns: the engine's weather and genera of a body with clouds (no
+    genera under the cumulus cap: one cumulus field)"""
+    weather = weather_spec(look.climate, look.spec)
+    return weather, genera_spec(look.climate, weather, settings)
+
+
 class World:
     """Every WorldBuilder part around a game's camera: bodies, sky, sun and
     lights (see the module).
@@ -627,18 +633,21 @@ class World:
         if len(set(field_names)) != len(field_names):
             raise ValueError(f"field names must differ: {field_names}")
         for look in bodies:
-            if look.clouds is not None and look.atmosphere is None:
-                raise ValueError(f"{look.name}: clouds need an atmosphere")
-            if look.clouds is not None:
-                # Before anything is built (PlanetClouds checks it too)
-                cl = look.clouds
+            has_weather = look.climate is not None and look.climate.weather is not None
+            if has_weather and look.atmosphere is None:
+                raise ValueError(f"{look.name}: a weather needs an atmosphere")
+            if _clouds_of(look) is not None:
+                # Before anything is built (PlanetClouds checks it too), as
+                # the genera at every cap: a file runs at every quality
+                every = CloudSettings(genera="all")
+                _, genera = _cloud_specs(look, every)
                 try:
                     check_layers(
-                        cl.cloud_type,
-                        cl.altitude_m,
-                        cl.cirrus,
+                        CloudType.CONVECTIVE,
+                        _clouds_of(look).convective_base_altitude_m,
+                        True,
                         look.atmosphere.height_m,
-                        cl.genera,
+                        genera,
                     )
                 except ValueError as error:
                     raise ValueError(f"{look.name}: {error}") from None
@@ -817,7 +826,7 @@ class World:
             body.shadow_map.bind(terrain.root)
             if self.casters is not None:
                 self.casters.bind(terrain.root)
-            if look.clouds is not None:
+            if _clouds_of(look) is not None:
                 body.clouds = self._make_clouds(look, index, body)
                 body.clouds.bind_shadow_inputs(terrain.root)  # their shadow
                 # What hides the sun from them: other bodies, the rings, the
@@ -1029,7 +1038,9 @@ class World:
         return lighting
 
     def _make_clouds(self, look: BodyLook, atmosphere: int, body: Body) -> PlanetClouds:
-        cl = look.clouds
+        cl = _clouds_of(look)
+        weather, genera = _cloud_specs(look, self.settings.clouds)
+        light = cl.lighting
         clouds = PlanetClouds(
             self.app.render,
             look.spec.radius_m,
@@ -1037,19 +1048,21 @@ class World:
             position=look.position_m,
             atmospheres=self.atmospheres,
             atmosphere=atmosphere,
-            cloud_type=cl.cloud_type,
-            altitude_m=cl.altitude_m,
-            cirrus=cl.cirrus,
+            # Under the cumulus cap, one cumulus field (no genera, no towers)
+            cloud_type=CloudType.CUMULUS if genera is None else CloudType.CONVECTIVE,
+            altitude_m=cl.convective_base_altitude_m,
+            cirrus=True,
+            high_slab_m=cl.cirrus_family.slab_m,
             planet=look.spec,
-            weather=cl.weather,
-            seed=cl.seed,
+            weather=weather,
+            seed=clouds_seed(cl, look.spec),
             settings=self.settings.clouds,
-            sun_brightness=cl.sun_brightness,
-            sky_strength=cl.sky_strength,
-            sky_occlusion=cl.sky_occlusion,
-            exposure=cl.exposure,
-            genera=cl.genera,
-            wind=cl.wind,
+            sun_brightness=light.cloud_sunlight_gain,
+            sky_strength=light.cloud_skylight_gain,
+            sky_occlusion=light.cloud_base_skylight,
+            exposure=look.exposure,
+            genera=genera,
+            wind=cl.motion,
             clock=self._clock,
         )
         clouds.set_sun(body.sun_direction, sun_colour=(body.sun_gain,) * 3)
@@ -1290,9 +1303,9 @@ class World:
     def temperature_at(self, point_world: ArrayLike) -> float:
         """The air temperature at a point, degrees Celsius: the nearest
         body's climate at sea level under it (its terrain's
-        :class:`~world_builder.terrain.planet.ClimateParams`: mean, regional
-        patches, latitude), cooled by its lapse rate over the height above
-        sea level, not below absolute zero.
+        :class:`~world_builder.terrain.planet.TemperatureParams`: mean,
+        regional patches, latitude), cooled by its altitude cooling over the
+        height above sea level, not below absolute zero.
 
         Not modelled yet (0 until it is): open space, bodies without
         terrain (the star), day and night, seasons, the upper atmosphere.
@@ -1672,7 +1685,7 @@ class World:
             if body.models is not None:
                 body.models.set_exposure(exposure)
             if body.clouds is not None:
-                body.clouds.set_exposure(body.look.clouds.exposure * factor)
+                body.clouds.set_exposure(exposure)
         self.space_models.set_exposure(SPACE_MODEL_EXPOSURE * factor)
         for look, built in zip(self._field_looks, self.fields):
             built.set_exposure(look.exposure * factor)

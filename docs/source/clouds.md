@@ -254,8 +254,11 @@ field where it is and has no shells to crossfade.
 [`genera.py`](../../src/world_builder/clouds/genera.py) adds the low and
 middle genera (stratus, stratocumulus, nimbostratus, altostratus and
 altocumulus) and the convective continuum from fair-weather cumulus through
-congestus to cumulonimbus (`PlanetClouds(genera=GeneraSpec(...))`, `CloudLook.genera`,
-a world file's `clouds.genera`; opt-in in `cloud_bench.py --genera`). Its maps are
+congestus to cumulonimbus (`PlanetClouds(genera=GeneraSpec(...))`; a world's clouds always, from its
+`climate` (`climate.genera_spec`), the genera drawn capped by
+`CloudSettings.genera`: `cumulus` (no genera: one cumulus field, the
+cheapest), `stratiform`, `all`; opt-in in
+`cloud_bench.py --genera`). Its maps are
 the weather's (`weather.synoptic_cube`, see [the weather](atmosphere.md)): the
 convective coverage, depth and anvil shelf from its fronts, lows, highs and
 tropical cyclones, and two genera's coverage (`genera.WEATHER_GENERA`,
@@ -427,7 +430,7 @@ genera): a cloud's depth, which sets its top, changes over tens of metres, and
 read once a kilometre it showed as horizontal bands across every cloud seen
 level (a step in its sun depth and sky reach at each read). The fair-weather
 march kept the kilometre until the synoptic weather made its depth change as
-fast; the bands came back on the shipped worlds (`genera: null`).
+fast; the bands came back on the shipped worlds (then without genera).
 
 **The depth** (`DensityField.min_top`, `anvil`, `cell_weight`, all neutral
 by default):
@@ -1064,12 +1067,12 @@ Its poses stand under its near edge, 55 km north
 `genus_cirrus_overhead` (under its centre, straight up: its pattern
 top-down), `genus_cirrus_grazing` (10° up).
 
-**The weather's cirrus** (`CloudLook.cirrus`): the
+**The weather's cirrus**: the
 planet's cirrus, from `weather.cirrus_cover_map` and the upper wind, is
-the march's (`PlanetClouds(cirrus=True)`, `CloudLook(cirrus=True)`). With
+the march's (`PlanetClouds(cirrus=True)`; a world's clouds always). With
 the genera it sets `GeneraSpec.cirrus_weather`: the cover map fills cube
 B's channel 1, under the features, and compiles the high layer. Without
-genera (one cloud type: a `CloudLook` without `genera`, `cloud_bench.py`) the march takes a high layer of the weather's cirrus
+genera (one cloud type: `PlanetClouds` without `genera`, `cloud_bench.py`) the march takes a high layer of the weather's cirrus
 alone (`genera.weather_cirrus`: a `GeneraSpec` with no genus and no
 feature, only its high layer read), over its one type, on the clouds' own
 weather. It is left off in the showcase, which has a cirrus feature of its
@@ -1469,7 +1472,7 @@ is the morph and the boiling below, not the edges. A hand-placed feature (a
 cumulonimbus) stays where it is while its turrets drift through it.
 
 Three motions, each an offset in noise space, so none costs a texture fetch
-(`CloudWind`, world file `clouds.wind`; null: still):
+(`CloudWind`, world file `climate.weather.clouds.motion`; null: still):
 
 - **The wind**, the weather's own (`motion.weather_winds`, resolved once
   into `Winds`, `PlanetClouds.winds`): the low clouds' its geostrophic wind
@@ -1481,23 +1484,23 @@ Three motions, each an offset in noise space, so none costs a texture fetch
   (`noiseCoord`, `recipePosition`, `macroCover`; the cirrus's patterns at
   `uHighSpin * q`). A rotation keeps every cloud's height anywhere on the
   sphere (a flat offset would tilt out of the horizontal, 10 degrees at
-  100 km on a 600 km planet). The winds are read at `at_deg`, else the
-  planet's reference point (the genera's focus with genera), and blow so
+  100 km on a 600 km planet). The winds are read at the planet's origin,
+  lat 0 lon 0 (the genera's focus: a world's is the origin), and blow so
   over the whole planet (one rotation each): a calm there (a high's
   centre) is a calm everywhere.
-- **The morph** (`morph`): octave 2 drifts against octave 1, at
+- **The morph** (`morphing_rate_factor`): octave 2 drifts against octave 1, at
   `MORPH_SHARE` (0.1) of the wind, `MORPH_TURN_DEG` (60 degrees) off it. The
   shapes change instead of sliding rigidly, as in the two reference
   Shadertoys the user found (the base and the detail scrolled at different
   velocities). Octave 1 and the 8 km cell octave go with the wind alone.
-- **The boiling** (`boil`, a factor on `BOIL_MPS`, metres a second by
+- **The boiling** (`boiling_rate_factor`, a factor on `BOIL_MPS`, metres a second by
   genus or cloud type: cumulus 1.5, convective 2, cumulonimbus 3,
   stratocumulus and altocumulus 0.3, altostratus 0.1, stratus, nimbostratus
   and cirrus 0): octaves 3 and 4 and the march's billows rise through the
   cloud, each with a sideways churn of its own (`BOIL_PARTS`), so they slide
   past each other. The billows' curl stays with the cloud, so the lumps
   deform as they rise through its swirls. The boil's "up" is the vertical
-  at the winds' reference point: a fixed direction (one varying over the
+  where the winds are read: a fixed direction (one varying over the
   sphere would stretch the noise without bound); far from it the boil leans,
   adding at most its own speed of sideways drift.
 

@@ -76,7 +76,7 @@ def test_a_star_is_a_body_without_terrain():
         ({"radius_m": None}, "radius"),
         ({"radius_m": 0.0}, "radius"),
         ({"radius_m": R, "atmosphere": object()}, "atmosphere needs terrain"),
-        ({"radius_m": R, "clouds": object()}, "clouds needs terrain"),
+        ({"radius_m": R, "climate": object()}, "climate needs terrain"),
         ({"radius_m": R, "ocean": object()}, "ocean needs terrain"),
     ],
 )

@@ -34,8 +34,9 @@ def test_preview_maps_are_images(planet):
     assert globe.shape == (12, 24, 3)
     linear = preview.render_globe(planet, 12, linear=True)
     assert linear.dtype != np.uint8 and linear.max() <= 1.0 + 1e-6
-    # The reference point is marked in red.
-    assert np.any(np.all(globe == (255, 0, 0), axis=-1))
+    # Centred where asked: a different centre, a different map
+    other = preview.render_map(planet, 20e3, 24, (42.0, 10.0))
+    assert not np.array_equal(square, other)
 
 
 def test_preview_weather_shows_the_globe_its_genera_and_a_chart(planet):

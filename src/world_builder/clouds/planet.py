@@ -86,13 +86,14 @@ def check_layers(
     cirrus: bool = False,
     air_top: float | None = None,
     genera: GeneraSpec | None = None,
+    high_slab_m: tuple[float, float] = HIGH_SLAB,
 ) -> None:
     """Refuse layers the march or the air cannot hold: with genera, no more
     than :data:`noise.MAX_GENERA` of them, their slabs in no more than
     :data:`march.MAX_SKY_BANDS` bands of sky (:func:`march.sky_bands`; the
     genera's slabs may overlap: the march takes them as one); the high
     layer's slab (:attr:`genera.GeneraSpec.high_slab_m`, without genera
-    :data:`genera.HIGH_SLAB`), where it has a genus or the weather's cirrus,
+    *high_slab_m*), where it has a genus or the weather's cirrus,
     must clear the union of the slabs, its top stay under the air's.
 
     :param cloud_type: the volume's type (the convective one with genera)
@@ -100,6 +101,8 @@ def check_layers(
     :param cirrus: the march draws the weather's cirrus (its high layer)
     :param air_top: the air's top above sea level, metres; None = unchecked
     :param genera: the genera (:mod:`genera`); None = one type
+    :param high_slab_m: the high layer's slab without genera, (base,
+        thickness) above sea level, metres
     :raises ValueError: for layers that do not fit
     """
     if genera is not None and len(genera.genera) > MAX_GENERA:
@@ -118,7 +121,7 @@ def check_layers(
     if cirrus or (genera is not None and genera.high):
         # The high layer: a band of its own above the union (its crossings
         # come before and after the bands'), inside the air
-        base, thickness = genera.high_slab_m if genera is not None else HIGH_SLAB
+        base, thickness = genera.high_slab_m if genera is not None else high_slab_m
         if base <= top:
             raise ValueError(
                 f"the high layer's base ({base:g} m) must be above the "
@@ -178,6 +181,7 @@ class PlanetClouds:
         genera: GeneraSpec | None = None,
         wind: CloudWind | None = CloudWind(),
         clock: Callable[[], float] | None = None,
+        high_slab_m: tuple[float, float] = HIGH_SLAB,
     ):
         """
         :param parent: usually ``render``
@@ -219,13 +223,16 @@ class PlanetClouds:
             *clock* they stand at time 0 either way)
         :param clock: the game time, seconds (``load_world``'s *clock*: a
             pure function of it); None = time 0
+        :param high_slab_m: without *genera*, the high layer's slab (the
+            weather's cirrus, with *cirrus*), (base, thickness) above sea
+            level, metres; the genera's own otherwise
         :raises ValueError: a high layer not above the volume or not inside
             the air, too many genera or bands of sky (:func:`check_layers`)
         """
         air_top = None
         if atmospheres is not None and atmosphere is not None:
             air_top = atmospheres.params(atmosphere).height_m
-        check_layers(cloud_type, altitude_m, cirrus, air_top, genera)
+        check_layers(cloud_type, altitude_m, cirrus, air_top, genera, high_slab_m)
         settings = settings or CloudSettings()
         self.genera = genera
         if genera is not None:
@@ -258,15 +265,14 @@ class PlanetClouds:
         if genera is not None:
             self._volume_args.update(genera=genera)
         if cirrus:
-            self._volume_args.update(cirrus=True)
+            self._volume_args.update(cirrus=True, high_slab_m=tuple(high_slab_m))
         self._camera: tuple[Any, ReversedDepthCamera] | None = None
         # The motion (set_wind, update): its winds, their reference frame
         # (where they blow as given), the game clock.
         if genera is not None:
             self._reference = tuple(genera.focus_deg)
-        else:
-            spec = weather.planet
-            self._reference = (spec.reference_lat_deg, spec.reference_lon_deg)
+        else:  # the planet's origin
+            self._reference = (0.0, 0.0)
         self._clock = clock
         self._wind: CloudWind | None = None
         #: The winds the clouds move with: the weather's own at the
@@ -523,7 +529,7 @@ class PlanetClouds:
         if wind is None:
             self.winds = self._wind_frame = None
             return
-        self._wind_frame = wind_frame(wind, self._reference)
+        self._wind_frame = wind_frame(self._reference)
         self.winds = weather_winds(wind, self.weather, self._wind_frame)
 
     def set_wind(self, wind: CloudWind | None) -> None:

@@ -326,8 +326,8 @@ Its shader shows:
 
 ## Planet clouds
 
-A planet's clouds are one part, `clouds.planet.PlanetClouds` (`CloudLook` in
-a `World`): the **volume** (`clouds.march.CloudMarch`), the low clouds,
+A planet's clouds are one part, `clouds.planet.PlanetClouds` (a
+`ClimateLook`'s clouds in a `World`): the **volume** (`clouds.march.CloudMarch`), the low clouds,
 cumulus by default (any cloud type, or the [genera](clouds.md#genera)),
 raymarched from the ground to orbit ([the raymarch](clouds.md#the-raymarch)),
 with a deck sphere (`clouds.deck`) for the sea's reflection, and optionally
@@ -378,7 +378,7 @@ equation are in
 | Pressure and wind (`synoptic.fields`) | A zonal climatology plus a kernel per system (Holland's profile for tropical cyclones); geostrophic wind, the gradient wind in a tropical cyclone, friction at the surface, the trades near the equator. |
 | Fronts (`synoptic.fronts`) | Warm, cold and occluded fronts per low, shaped by its stage. |
 | Genera (`synoptic.rules`) | What each zone holds: the warm front's Ci → Cs → As → Ns shield, the cold front's Cb line, the warm sector's St/Sc, the comma head, the dry slot, the cold air's open cells, a high's clear core and its Sc deck over cold sea, a tropical cyclone's eye, eyewall and bands, air-mass convection. Stable air (under a shield, in a warm sector) calms the fair-weather cumulus. |
-| Background | Fair-weather cumulus by latitude (the wet tropics, the storm tracks, the clear subtropics between: `synoptic.rules.zonal_cover`), scaled by the planet's humidity, hot dry land cleared, the sea adding a little, slopes facing the systems' surface wind lifting cloud (their lee losing it); a mesoscale texture curled round the systems, which also breaks up their decks and shields. The sum goes through a contrast (`weather.contrast`: a smooth step at `CLOUD_EDGE`), so the sky is clear or cloudy, with the texture drawing the boundaries, not a thin cover everywhere. **Tunables:** `WeatherSpec.cloud_amount` (a bias: +0.1 is about 10 points more cloud, -0.1 less), `cloud_contrast` (the step's half-width: larger, softer and more uniform), `cirrus_amount` (the cirrus's bias). On Earth the drawn low cloud covers 0.41-0.43 of the planet, 37-39 % clear, 32-35 % overcast, 70-73 % of the subtropics clear (`scripts/weather_report.py`'s bands). |
+| Background | Fair-weather cumulus by latitude (the wet tropics, the storm tracks, the clear subtropics between: `synoptic.rules.zonal_cover`), scaled by the planet's humidity, hot dry land cleared, the sea adding a little, slopes facing the systems' surface wind lifting cloud (their lee losing it); a mesoscale texture curled round the systems, which also breaks up their decks and shields. The sum goes through a contrast (`weather.contrast`: a smooth step at `CLOUD_EDGE`), so the sky is clear or cloudy, with the texture drawing the boundaries, not a thin cover everywhere. **Tunables** (a world file's `climate.weather.clouds.cover` and `cirrus_family`): `background_bias` (`WeatherSpec.cloud_amount`: +0.1 is about 10 points more cloud, -0.1 less), `edge_softness` (`cloud_contrast`: the step's half-width: larger, softer and more uniform), the cirrus family's `background_bias` (`cirrus_amount`). On Earth the drawn low cloud covers 0.41-0.43 of the planet, 37-39 % clear, 32-35 % overcast, 70-73 % of the subtropics clear (`scripts/weather_report.py`'s bands). |
 | Presets (`synoptic.presets`) | `WeatherSpec.pins`: a fair high, a warm front approaching, a cold front, a squall line, overcast and drizzle, a hurricane or thunderstorms pinned at a coordinate. Each is a role relative to a system, placed so; the jets bend round it and the free systems form round it. A pin the planet cannot hold raises with the reason. |
 
 `weather.synoptic_cube` (6 × 256² × 11, ~3.7 km a texel on a 600 km planet)
@@ -402,7 +402,7 @@ PRESET ...]` draws each shipped planet's weather three ways, for tuning: the
 globe under all its cloud, the genera by colour, and a surface chart
 (isobars every 4 hPa, fronts with their symbols, the jets' axes, the
 systems' centres). A world file gives the weather's time and pins
-(`clouds.weather.time_s`, `pins`: [World files](world_file.md)).
+(`climate.weather.snapshot_time_s`, `pins`: [World files](world_file.md)).
 
 ### Near: the raymarch
 
@@ -555,8 +555,8 @@ misses the other air costs a sphere test; the home clouds are unchanged.
 
 ### Cirrus
 
-High cirrus over the cumulus (`PlanetClouds(cirrus=True)`, or
-`CloudLook(cirrus=True)` in a `World`) is drawn by the march's **high
+High cirrus over the cumulus (`PlanetClouds(cirrus=True)`, always in a
+`World` with clouds) is drawn by the march's **high
 layer** ([clouds.md, "The high layer"](clouds.md#the-high-layer)): thin ice
 cloud in a slab of its own, 11-12.5 km up (`genera.HIGH_SLAB`), crossed in
 one read per crossing, not in steps, as flow streaks along the upper wind

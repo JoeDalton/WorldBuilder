@@ -33,7 +33,7 @@ paths, reporting frame times and where the main thread spends them::
     --<part>-quality one part's preset over it: terrain, atmosphere, sky,
                      clouds, ocean
 
-Flights (boosted, from the first body's reference point, heading west):
+Flights (boosted, from the home point (world_file.SHIPPED_STARTS), heading west):
     low      camera level, 300 m above the ground, ~1,500 m/s
     cruise   camera level, 3 km up, ~15 km/s
     descent  nose straight down from 3 planet radii, until 400 m above the
@@ -183,7 +183,7 @@ TURN_SUN: tuple = (210.0, 35.0)
 def _start(demo: WorldDemo, flight: str) -> None:
     """Put the camera at a flight's start, boosted, its keys held."""
     spec = demo.home.look.spec
-    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
+    lat, lon = demo.home_point
     if flight == "turn":
         # Turning on the spot (A held: yaw at the demo's rate), no move.
         pose = TURN_POSE or (lat, lon, 3000.0, 0.0, 0.0)

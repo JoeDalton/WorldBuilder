@@ -26,7 +26,7 @@ sky and the clouds, so the clouds are most of the frame.
     --no-cirrus        no cirrus (the march's high layer: the weather's)
     --cloud-debug      PlanetClouds.set_debug bits (cloud.frag's uCloudDebug)
     --genera           the low clouds by genus (clouds.genera's placeholder
-                       maps around the reference point: cumulonimbus,
+                       maps around the home point: cumulonimbus,
                        congestus, stratus) and their poses (below)
     --move             fly the camera (and the probe) along the view at M
                        metres a frame while timing: reprojection under motion
@@ -57,7 +57,7 @@ clouds shown, then hidden; the difference is the clouds' cost.
 On WSL, Mesa picks its CPU rasteriser (llvmpipe) unless told to use the
 GPU: run with ``GALLIUM_DRIVER=d3d12``. The renderer is printed first.
 
-Poses, over the planet's reference point, with the clouds' base at 2.2 km and
+Poses, over the home point, with the clouds' base at 2.2 km and
 the sun at azimuth 210, elevation 35: below (300 m, the horizon), start
 (1.3 km, looking a little up), inside (2.7 km, in the slab), above (4.5 km,
 looking down at the deck), high (20 km), orbit (3 radii up, looking down),
@@ -152,7 +152,7 @@ from world_builder.settings import WorldSettings  # noqa: E402
 from world_builder.sky import Sky, Starfield  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.terrain.workers import ChunkExecutor  # noqa: E402
-from world_builder.world_file import parse_world  # noqa: E402
+from world_builder.world_file import parse_world, shipped_start  # noqa: E402
 
 CLOUD_SKY_LIGHT = 0.35  # the clouds' sky-light share
 CLOUD_BASE = 2200.0  # metres above sea level
@@ -183,7 +183,7 @@ def sun_lighting(azimuth: float, elevation: float) -> tuple[np.ndarray, tuple, t
     return direction, tuple(sun), tuple(sky)
 
 
-#: name -> (altitude, heading, pitch), over the planet's reference point
+#: name -> (altitude, heading, pitch), over the home point
 POSES = {
     "below": (300.0, 0.0, 5.0),
     "start": (1300.0, 0.0, 10.0),
@@ -318,6 +318,8 @@ class CloudBench(ShowBase):
         self.settings = settings
 
         self.spec = parse_world(tools.DEFAULT_WORLD).home_body().spec
+        #: Where the poses are (lat, lon degrees)
+        self.point = shipped_start(tools.DEFAULT_WORLD)
         self.radius = float(self.spec.radius_m)
         self.cam_world = np.array([0.0, 0.0, self.radius + 1000.0])
         self._orientation = LQuaternionf()
@@ -341,7 +343,7 @@ class CloudBench(ShowBase):
         if genera:
             spec = GeneraSpec(
                 weather or WeatherSpec(self.spec),
-                focus_deg=(self.spec.reference_lat_deg, self.spec.reference_lon_deg),
+                focus_deg=self.point,
             )
         self.clouds = PlanetClouds(
             self.render,
@@ -386,13 +388,11 @@ class CloudBench(ShowBase):
         east: float = 0.0,
         north: float = 0.0,
     ) -> None:
-        """Over the planet's reference point (moved *east* and *north*
+        """Over :attr:`point` (moved *east* and *north*
         metres along the ground): *altitude* metres up, heading and pitch in
         the local frame (degrees), the sun at (azimuth, elevation) as seen
         there."""
-        frame = TangentFrame.at(
-            self.spec.reference_lat_deg, self.spec.reference_lon_deg
-        )
+        frame = TangentFrame.at(*self.point)
         up = frame.up
         distance = math.hypot(east, north)
         if distance > 0.0:
@@ -434,15 +434,13 @@ class CloudBench(ShowBase):
         )
 
     def probe_at_cloud(self) -> bool:
-        """The model_in_cloud pose: from 2.7 km over the reference point,
+        """The model_in_cloud pose: from 2.7 km over the home point,
         the probe half into the nearest dense cloud ahead (turning until
         one is in reach), the camera :data:`PROBE_VIEW` behind it.
 
         :returns: whether a cloud was found
         """
-        frame = TangentFrame.at(
-            self.spec.reference_lat_deg, self.spec.reference_lon_deg
-        )
+        frame = TangentFrame.at(*self.point)
         start = frame.up * (self.radius + POSES["model_in_cloud"][0])
         reach = np.arange(PROBE_VIEW + 50.0, 4000.0, 10.0)
         for heading in range(0, 360, 15):

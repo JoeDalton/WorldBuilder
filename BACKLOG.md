@@ -41,46 +41,67 @@ Raised after the clouds' motion
   - the period trades the shear (short) against the visible crossfade
     pulsing (long); the cyclone's bands must read as a spiral, which a
     period of tens of minutes against a rotation of hours may give.
+  - **CPU spike (2026-12-02)**, top-down, a hurricane pinned at 15 N 150 E
+    on the 600 km earthlike planet (radius 101 km), 2 hours, periods of 10
+    and 60 minutes. What it showed:
+    - the histogram-preserving blend holds the coverage (0.595-0.599
+      across the frames; the linear blend dipped to 0.542 from 0.547);
+    - advecting along a straight line `p - v tau` fails inside the vortex:
+      at the eyewall's speed the noise is read 100+ km upstream across the
+      flow's curve and smears into a false spiral. Turning the noise about
+      the eye by `omega(r) tau` (the wind's part round it), the rest
+      straight, follows the circles exactly; the shear between radii still
+      stretches the clouds at the eyewall within a long period;
+    - **the weather's coverage has no hurricane in it**: no eye, no spiral
+      bands, no central dense overcast round the pinned cyclone. The noise
+      moving cannot make that structure: the cover map must carry it (and
+      turn with the storm for the bands to read as a spiral);
+    - **the weather's eyewall wind is 193 m/s** (a strong category 5 is
+      about 80): the gradient wind of the cyclone scaled to a 600 km planet
+      (`synoptic.fields.wind`, `TC_MAX_WIND`), to check.
 - **The demo's ocean waves** take a fixed `ocean.wind_dir` / `wind_strength`;
   the local wind should drive them too.
-- **`has_ocean`** (the planet spec) duplicates the body's optional `ocean`
-  key: remove it, the sea being there when `ocean` is.
-- **The world file's weather syntax, to refactor:**
-  - `climate` a top-level key holding `weather`, which holds `wind` and
-    `clouds`;
-  - remove `cloud_type` and `cirrus` (the weather decides the genera and the
-    cirrus);
-  - `genera` disappears: its children go straight into `clouds`;
-  - **pins and features** do overlapping jobs. Pins (`weather.pins`) are
-    synoptic: a preset (hurricane, cold front, thunderstorms...) at lat/lon
-    round which the weather's systems, pressure, winds and coverage are
-    solved. Features (`genera.features`) are paint: a disc of one genus,
-    metres east and north of `focus_deg`, stamped into the genera's coverage
-    and depth maps, knowing nothing of the weather round it (they predate the
-    synoptic weather). Merge them: presets that place their own towers
-    (`thunderstorms` its cumulonimbus), at lat/lon, one mechanism;
-  - **no "reference point"**: the origin is lat 0, lon 0 (`focus_deg`,
-    `CloudWind.at_deg` and the planet's `reference_lat_deg` /
-    `reference_lon_deg` as origins go);
-  - also illogical, found in the same review (to decide):
-    - four winds that never meet: `ocean.wind_dir` / `wind_strength`,
-      `genera.wind` (the anvils'), `clouds.wind` (the motion), and the
-      weather's own synoptic winds;
-    - three angle conventions: a pin's `heading_deg` (from east toward
-      north), the wind's `toward_deg` (a compass bearing, clockwise from
-      north), the camera's heading (counter-clockwise from north);
-    - three seeds: the planet's, the weather's `seed`, the clouds' noise
-      `seed`;
-    - two times: the weather is frozen at `weather.time_s` while the clouds
-      move with the game's clock; `season_deg` is set by hand rather than
-      following the sun;
-    - the cirrus in four places: `cirrus`, the weather's `cirrus_*` keys,
-      `genera.high`, `genera.cirrus_weather`;
-    - cloud heights in two places: `altitude_m` and
-      `genera.stratus_altitude_m`, the other genera's slabs in code presets;
-    - rendering knobs inside the definition: `sun_brightness`,
-      `sky_strength`, `sky_occlusion`, `exposure` beside the weather (the
-      file is "a definition, nothing else").
+- **Done (2026-12-02, [design](docs/superpowers/specs/2026-12-02-world-file-climate-design.md))**:
+  `has_ocean` gone from the file, the `climate` / `weather` / `pins` /
+  `wind` / `clouds` layout, `cloud_type`, `cirrus` and `genera` gone (the
+  weather decides, `CloudSettings.genera` caps), pins and features one list,
+  no reference point (lat 0, lon 0), the cirrus in one place
+  (`cirrus_family`), compass headings, seeds derived from the planet's, the
+  anvils' wind override gone, the light knobs in `clouds.look` with explicit
+  names, one exposure. Then (2026-12-03): one `climate` key (the terrain's
+  temperatures and humidity moved into the body's), every key of the block
+  renamed to say what it is, and the `cumulus` cap (LOW, MID). Left:
+  - **the genera march's cost**: with the same weather, drawing the
+    weather's genera costs more than the one cumulus field at 2560 x 1440
+    (three_planets, HIGH, old seeds, frame_profile 120 frames, median ms,
+    2026-12-03: cumulus cap / genera ground 10.2 / 10.3, in_clouds
+    9.8 / 10.3, clouds_low 8.3 / 9.7, high 7.3 / 9.0; the clouds' own
+    1.5-1.8 -> 2.6 at clouds_low, 2.35 -> 3.7 at high; a first run on
+    2026-12-02 gave +1.2-2.9 ms), and
+    capping them at the convective genus barely helps (the march itself,
+    not the genera count). HIGH and ULTRA pay it; LOW and MID draw the one
+    field (`CloudSettings.genera: cumulus`). Profile the genera march
+    (`cloud_bench.py --genera`, `frame_profile.py`) and bring HIGH back
+    under the 160 FPS budget;
+  - **the rest of the world file's vague names** (outside `climate`: the
+    atmosphere's, the ocean's, the elevation's, the star's, the sky's, the
+    asteroids'): proposed names in the design's last section, for the user
+    to choose before the sweep;
+  - **presets that place their own towers** (`thunderstorms` its
+    cumulonimbus, `squall_line` its line, `cold_front` its towers): today a
+    tower is a `tower_pin` placed by hand beside the preset;
+  - **SpaceFlight's levels** are placed in chart metres from the old
+    reference point (20.91 N, 30.4 E): they must be moved by that offset,
+    and its world files migrated (`scripts/migrate_world.py`; six of its
+    files also still use `color` / `colors`, renamed `colour` earlier);
+  - two winds that never meet: `ocean.wind_dir` / `wind_strength` (the
+    waves) and the weather's own (see the waves above);
+  - two times: the weather is frozen at `weather.snapshot_time_s` while the
+    clouds move with the game's clock; `thermal_equator_lat_deg` is set by
+    hand rather than following the sun (and moves only the weather's belts,
+    not the terrain's temperatures);
+  - cloud heights in two places: the clouds' `convective_base_altitude_m` /
+    `stratus_base_altitude_m`, the other genera's slabs in code presets.
 
 ## Sun (#61)
 

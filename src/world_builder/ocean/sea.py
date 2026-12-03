@@ -229,12 +229,9 @@ class Sea:
         self._swell_drift = float(swell_drift_per_s)
         self._swell_shallow = float(swell_depth_m[0])
         self._swell_deep = float(swell_depth_m[1])
-        # The layers drift as the wind blows at the planet's reference point:
-        # one axis for the whole planet, whatever the camera.
-        spec = terrain.spec
-        self._swell_frame = TangentFrame.at(
-            spec.reference_lat_deg, spec.reference_lon_deg
-        )
+        # The layers drift as the wind blows at the planet's origin (lat 0,
+        # lon 0): one axis for the whole planet, whatever the camera.
+        self._swell_frame = TangentFrame.at(0.0, 0.0)
         frame = self._swell_frame
         self._drift = SwellDrift(
             frame.up,

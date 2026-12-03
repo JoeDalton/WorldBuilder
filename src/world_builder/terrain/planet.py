@@ -26,10 +26,11 @@ Elevation, in metres above sea level, sums these layers at the sample point
 6. **stamps**: hand-made heightmaps, in list order
 
 Planet scale: the radius is the one knob. :class:`ElevationParams` and
-:class:`ClimateParams` hold the planetary-scale lengths (warp, continents,
-mountains, climate) for a :data:`REFERENCE_RADIUS_M` planet; :class:`Planet`
-multiplies them by ``feature_scale`` (radius / reference unless set), so a
-bigger planet gets bigger continents. Ground-level character (hills, detail,
+:class:`ClimateParams` (its temperature's and humidity's) hold the
+planetary-scale lengths (warp, continents, mountains, climate) for a
+:data:`REFERENCE_RADIUS_M` planet; :class:`Planet` multiplies them by
+``feature_scale`` (radius / reference unless set), so a bigger planet gets
+bigger continents. Ground-level character (hills, detail,
 local climate patches) stays in absolute metres at every radius.
 
 Fields with no wavelength below ~10 km (warp, continents, plates, the range
@@ -225,31 +226,62 @@ class ElevationParams:
 
 
 @dataclass(frozen=True)
-class ClimateParams:
-    """Climate bias. Temperatures in degrees Celsius, humidity in [0, 1].
+class TemperatureParams:
+    """The planet's temperatures, degrees Celsius: what puts snow, ice,
+    deserts and forests where they are.
 
-    :ivar temperature_mean_c: sea-level temperature, planet mean
-    :ivar temperature_spread_c: amplitude of the regional variation
-    :ivar temperature_latitude_c: equator-to-pole contrast
-    :ivar lapse_rate_c_per_m: cooling per metre of altitude (6.5 C/km on Earth); this
-        alone is what puts snow on peaks
-    :ivar humidity_mean: planet mean humidity
-    :ivar humidity_spread: amplitude of the regional variation
-    :ivar temperature_wavelength_m: size of the regional temperature patches,
-        metres (scaled with the radius, as the elevation's planetary lengths)
-    :ivar humidity_wavelength_m: same for humidity
+    :ivar sea_level_mean_c: the planet's mean temperature at sea level
+    :ivar regional_variation_c: the amplitude of its regional patches, plus
+        or minus
+    :ivar equator_to_pole_difference_c: how much colder the poles are than
+        the equator
+    :ivar altitude_cooling_c_per_m: the cooling per metre of altitude (the
+        lapse rate: 0.0065, 6.5 C a km, on Earth); this alone is what puts
+        snow on peaks
+    :ivar regional_wavelength_m: the regional patches' size, metres (scaled
+        with the radius, as the elevation's planetary lengths)
+    :ivar regional_octaves: their fractal detail (fbm octaves)
     """
 
-    temperature_mean_c: float = 14.0
-    temperature_spread_c: float = 9.0
-    temperature_latitude_c: float = 40.0
-    lapse_rate_c_per_m: float = 0.0065
-    humidity_mean: float = 0.5
-    humidity_spread: float = 0.35
-    temperature_wavelength_m: float = 140e3
-    temperature_octaves: int = 4
-    humidity_wavelength_m: float = 105e3
-    humidity_octaves: int = 4
+    sea_level_mean_c: float = 14.0
+    regional_variation_c: float = 9.0
+    equator_to_pole_difference_c: float = 40.0
+    altitude_cooling_c_per_m: float = 0.0065
+    regional_wavelength_m: float = 140e3
+    regional_octaves: int = 4
+
+
+@dataclass(frozen=True)
+class HumidityParams:
+    """The planet's humidity, in [0, 1]: wet forests to dry deserts, and the
+    weather's cloud cover over land.
+
+    :ivar planet_mean: the planet's mean humidity (0: airless, no weather)
+    :ivar regional_variation: the amplitude of its regional patches, plus or
+        minus
+    :ivar regional_wavelength_m: the regional patches' size, metres (scaled
+        with the radius)
+    :ivar regional_octaves: their fractal detail (fbm octaves)
+    """
+
+    planet_mean: float = 0.5
+    regional_variation: float = 0.35
+    regional_wavelength_m: float = 105e3
+    regional_octaves: int = 4
+
+
+@dataclass(frozen=True)
+class ClimateParams:
+    """The terrain's climate: its temperatures and humidity. A world file
+    gives them in the body's ``climate`` (beside its weather), not in the
+    terrain.
+
+    :ivar temperature: the temperatures
+    :ivar humidity: the humidity
+    """
+
+    temperature: TemperatureParams = field(default_factory=TemperatureParams)
+    humidity: HumidityParams = field(default_factory=HumidityParams)
 
 
 @dataclass(frozen=True)
@@ -260,12 +292,10 @@ class PlanetSpec:
     :ivar seed: noise seed; each seed is a different planet
     :ivar radius_m: sea-level radius, metres; the planetary-scale features
         follow it (see the module docstring)
-    :ivar reference_lat_deg: latitude of the reference point (where the world
-        files' hand-made content is placed), degrees
-    :ivar reference_lon_deg: its longitude, degrees
     :ivar has_ocean: whether sea level holds water: beaches, a drawn sea
         surface, and the sea counted as solid by queries. Without one the
-        lowlands are dry basins
+        lowlands are dry basins. Not in a world file: a body has a sea when
+        it has an ``ocean``
     :ivar has_vegetation: False for a barren world (no grass, no forest)
     :ivar day_length_h: sidereal rotation period, hours: with the radius it
         sets the weather's scales (:class:`clouds.synoptic.Scales`)
@@ -281,8 +311,6 @@ class PlanetSpec:
     name: str
     seed: int = 1
     radius_m: float = TERRAIN_RADIUS_M
-    reference_lat_deg: float = 42.0
-    reference_lon_deg: float = 10.0
     has_ocean: bool = True
     has_vegetation: bool = True
     day_length_h: float = 6.0
@@ -348,10 +376,12 @@ def scaled_params(spec: PlanetSpec) -> tuple[ElevationParams, ClimateParams]:
         mountain_height_m=e.mountain_height_m * min(max(s**0.5, lo), hi),
         feature_scale=s,
     )
-    c = replace(
-        c,
-        temperature_wavelength_m=c.temperature_wavelength_m * s,
-        humidity_wavelength_m=c.humidity_wavelength_m * s,
+    c = ClimateParams(
+        replace(
+            c.temperature,
+            regional_wavelength_m=c.temperature.regional_wavelength_m * s,
+        ),
+        replace(c.humidity, regional_wavelength_m=c.humidity.regional_wavelength_m * s),
     )
     return e, c
 
@@ -467,20 +497,18 @@ class Planet:
             coast = coast * (1.0 - plates.transform)
         ranges = ranges * (0.45 + 0.55 * massif)
         lat, _ = latlon(dirs)
+        t, h = c.temperature, c.humidity
         temperature = (
-            c.temperature_mean_c
-            + c.temperature_spread_c
+            t.sea_level_mean_c
+            + t.regional_variation_c
             * 2.0
             * fbm(
-                p,
-                c.temperature_wavelength_m,
-                c.temperature_octaves,
-                seed + _SEED_TEMPERATURE,
+                p, t.regional_wavelength_m, t.regional_octaves, seed + _SEED_TEMPERATURE
             )
-            + c.temperature_latitude_c * (np.cos(np.radians(lat)) ** 2 - 0.66)
+            + t.equator_to_pole_difference_c * (np.cos(np.radians(lat)) ** 2 - 0.66)
         )
-        humidity = c.humidity_mean + c.humidity_spread * 2.0 * fbm(
-            p, c.humidity_wavelength_m, c.humidity_octaves, seed + _SEED_HUMIDITY
+        humidity = h.planet_mean + h.regional_variation * 2.0 * fbm(
+            p, h.regional_wavelength_m, h.regional_octaves, seed + _SEED_HUMIDITY
         )
         # Arid land, from the climate at sea level (the altitude's cooling
         # would make the shape depend on itself), and its sand seas: on every
@@ -737,8 +765,10 @@ class Planet:
 
     def lapse(self, temperature: np.ndarray, elevation: np.ndarray) -> np.ndarray:
         """:returns: *temperature* cooled by altitude above sea level"""
-        return temperature - self.spec.climate.lapse_rate_c_per_m * np.maximum(
-            elevation, 0.0
+        return (
+            temperature
+            - self.spec.climate.temperature.altitude_cooling_c_per_m
+            * np.maximum(elevation, 0.0)
         )
 
     def sample_dirs(

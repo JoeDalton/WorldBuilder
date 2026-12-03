@@ -252,6 +252,12 @@ class CloudSettings(QualitySettings):
         stratus thickening into it, genera.GeneraSpec.weather_nimbostratus):
         off under the high preset, where a front's rain clouds cost 2-6 ms.
         Restart
+    :ivar genera: the genera a world file's clouds draw (the weather decides
+        where; ``climate.GENERA_CAPS``): ``"cumulus"`` (no genera: one
+        cumulus field on the weather's cover, the cheapest, without the
+        tower pins), ``"stratiform"`` (the convective clouds and the stratus
+        family), ``"all"``; the weather's cirrus above each. Each genus drawn
+        costs as a full one wherever it is. Restart
     """
 
     march_steps: int = knob(
@@ -347,6 +353,20 @@ class CloudSettings(QualitySettings):
         "rain cloud up to 2 km over fronts and lows (2-6 ms where they are in "
         "view). Applies when the clouds are next built.",
     )
+    genera: str = knob(
+        "stratiform",
+        "Cloud genera",
+        RESTART,
+        choices={
+            "Cumulus only": "cumulus",
+            "Convective and stratus": "stratiform",
+            "All": "all",
+        },
+        help="Which genera a world's clouds draw, the weather deciding where: "
+        "each costs as a full one wherever it is. Cumulus only draws one "
+        "cumulus field (the cheapest, no towers). Applies when the world is "
+        "next built.",
+    )
 
     LABEL: ClassVar = "Clouds"
     # Saved by label: "Quarter", "Half" and "Full" keep their blocks.
@@ -361,6 +381,7 @@ class CloudSettings(QualitySettings):
             "march_block": (4, 4),
             "weather_nimbostratus": False,
             "light_refresh_growth": 2.0,
+            "genera": "cumulus",
         },
         QualityLevel.MID: {
             "march_scale": 2.0 / 3.0,
@@ -369,6 +390,7 @@ class CloudSettings(QualitySettings):
             "march_block": (4, 4),
             "weather_nimbostratus": False,
             "light_refresh_growth": 1.6,
+            "genera": "cumulus",
         },
         QualityLevel.ULTRA: {
             "march_scale": 1.5,
@@ -376,6 +398,7 @@ class CloudSettings(QualitySettings):
             "march_steps": 96,
             "march_block": (2, 2),
             "light_refresh_growth": 1.25,
+            "genera": "all",
         },
     }
 

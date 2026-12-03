@@ -181,7 +181,6 @@ def test_plants_stand_on_the_ground():
 
 def test_a_barren_planet_grows_nothing():
     grid, key, dirs, elevation, weights, centre, spec = _chunk(FOREST)
-    from dataclasses import replace
 
     plants, far = forest.chunk_forest(
         grid, key, dirs, elevation, weights, centre, replace(spec, has_vegetation=False)
@@ -194,9 +193,7 @@ def test_a_chunk_carries_the_far_forest_in_its_vertices():
     from world_builder.world_file import load_planet
 
     assert VERTEX_DTYPE.itemsize == 40
-    spec = replace(
-        load_planet("tiny"), reference_lat_deg=33.3, reference_lon_deg=-147.0
-    ).resolved()
+    spec = load_planet("tiny").resolved()
     grid = grid_for(spec.radius_m)
     from world_builder.terrain.chart import dirs_from_latlon
 

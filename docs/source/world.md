@@ -29,7 +29,7 @@ world = World(
             "planet",
             spec,
             atmosphere=AtmosphereParams(),
-            clouds=CloudLook(altitude_m=2200.0),
+            climate=ClimateLook(),  # world_builder.climate: its weather and clouds
             ocean=OceanLook(swell_amplitude_m=20.0),
             mass_kg=5.97e24,
         ),
@@ -88,17 +88,26 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
     most; a star has no terrain). A world file writes `is_star: true` and
     the `StarLook`'s keys flat on the body.
   - `atmosphere`: `AtmosphereParams`, or None for an airless body.
-  - `clouds`: a `CloudLook`, or None. Clouds need air.
-  - `ocean`: an `OceanLook`, or None. An ocean needs `spec.has_ocean`.
-    Without one, the terrain still draws its sea, as flat water only.
+  - `climate`: a `ClimateLook` (`world_builder.climate`: the climate, its
+    weather, the weather's pins, upper wind and clouds), or None. It needs
+    air. See [World files, "Climate"](world_file.md#climate).
+  - `ocean`: an `OceanLook`, or None. An ocean needs `spec.has_ocean` (a
+    world file sets it from the body's `ocean`). Without a look, the
+    terrain still draws a code-built planet's sea, as flat water only.
   - `ambient` and `exposure`: the terrain's sky light and tonemap.
-- **`CloudLook`**: `PlanetClouds`' arguments: `altitude_m`, cloud type,
-  `cirrus` (True: the weather's high cirrus above the low clouds, drawn by
-  the march's high layer; default False), weather, seeds, shading,
-  `genera`. Its `exposure` (0.9) feeds the sky's tonemap, as the sky's and
-  the terrain's do; keep them equal, or hazed clouds stop matching the sky
-  behind them. The cirrus's slab (11-12.5 km) must clear the low clouds'
-  and stay inside the air, or the world refuses it.
+- **The clouds** (`ClimateLook.weather.clouds`, a `CloudsLook`): the world
+  builds `PlanetClouds` with the weather's genera (capped by
+  `CloudSettings.genera`; the `cumulus` cap of the low and mid presets
+  draws one cumulus field instead, without genera), the cirrus family above
+  them, the clouds' light gains, and the body's `exposure` (the sky's
+  tonemap: one exposure, so hazed clouds match the sky behind them). The
+  cirrus's slab (`cirrus_family.base_altitude_m` and `thickness_m`,
+  11-12.5 km) must clear the convective clouds' and stay inside the air, or
+  the world refuses it.
+- **The terrain's climate** (`ClimateLook.temperature` and `humidity`):
+  given, they replace the spec's own (`PlanetSpec.climate`), so a world file
+  gives them once, at the body; `ClimateLook.of(spec, weather)` keeps the
+  spec's.
 - **`OceanLook`**: `Sea`'s arguments: water colour, wind, swell, foam,
   `near_band_m` (the altitudes over which the near look fades into the far
   one) and `anchor_range_m` (how far the waves stay anchored before
@@ -380,7 +389,7 @@ shader) is tracked once, as one node.
     level and below), 0 above the top, over airless bodies and in open space.
   - `temperature_at(point)`: degrees Celsius, the terrain's climate at sea
     level under the point (mean, regional patches, latitude) cooled by its
-    `lapse_rate_c_per_m`, not below absolute zero (`ABSOLUTE_ZERO_C`). 0 in
+    `altitude_cooling_c_per_m`, not below absolute zero (`ABSOLUTE_ZERO_C`). 0 in
     open space and near a body without terrain; no day and night, seasons or
     upper atmosphere yet. About 0.35 ms a call.
   - `wind_at(point)`: the air's velocity, m/s: zeros for now.

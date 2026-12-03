@@ -23,7 +23,7 @@ noise's tile, so the precision holds for hours. No extra texture fetch: the
 shader adds them to the constant octave offsets (``uGenusMotion``) and turns
 the point (``uCloudSpin``).
 
-The boil's "up" is the vertical at the wind's reference point (a fixed
+The boil's "up" is the vertical where the winds are read (a fixed
 direction: one varying over the sphere would stretch the noise without bound
 over time); far from it the boil leans, adding at most its own speed of
 sideways drift.
@@ -84,23 +84,20 @@ MOTION_ROWS = 4
 @dataclass(frozen=True)
 class CloudWind:
     """How the clouds move with the game time: their winds are the weather's
-    own (:func:`weather_winds`), this says how much they morph and boil and
-    where the winds are read.
+    own (:func:`weather_winds`, read at the planet's origin), this says how
+    much they morph and boil.
 
-    :ivar boil: a factor on every genus's boiling rate (:data:`BOIL_MPS`;
-        0: none)
-    :ivar morph: a factor on octave 2's drift (:data:`MORPH_SHARE`; 0: none)
-    :ivar at_deg: (lat, lon) where the weather's winds are read (they blow
-        so over the whole planet); None = the planet's reference point (the
-        genera's focus with genera)
+    :ivar boiling_rate_factor: a factor on every genus's boiling rate
+        (:data:`BOIL_MPS`; 0: none)
+    :ivar morphing_rate_factor: a factor on the slow drift of octave 2
+        against octave 1 that morphs the shapes (:data:`MORPH_SHARE`; 0: none)
     """
 
-    boil: float = 1.0
-    morph: float = 1.0
-    at_deg: tuple[float, float] | None = None
+    boiling_rate_factor: float = 1.0
+    morphing_rate_factor: float = 1.0
 
     def __post_init__(self) -> None:
-        for name in ("boil", "morph"):
+        for name in ("boiling_rate_factor", "morphing_rate_factor"):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"CloudWind.{name} is >= 0")
 
@@ -115,8 +112,8 @@ class Winds:
         clockwise from north (90: toward the east)
     :ivar high_speed_mps: the high layer's (the cirrus's)
     :ivar high_toward_deg: its direction
-    :ivar boil: :attr:`CloudWind.boil`
-    :ivar morph: :attr:`CloudWind.morph`
+    :ivar boil: :attr:`CloudWind.boiling_rate_factor`
+    :ivar morph: :attr:`CloudWind.morphing_rate_factor`
     """
 
     speed_mps: float
@@ -161,7 +158,14 @@ def weather_winds(wind: CloudWind, weather: Any, frame: TangentFrame) -> Winds:
     jet = max((j.speed for j in state.jets), default=0.0)
     high = upper_wind_at(weather, up) * jet
     high_speed, high_toward = _toward(float(high[0]), float(high[1]))
-    return Winds(speed, toward, high_speed, high_toward, wind.boil, wind.morph)
+    return Winds(
+        speed,
+        toward,
+        high_speed,
+        high_toward,
+        wind.boiling_rate_factor,
+        wind.morphing_rate_factor,
+    )
 
 
 def rotation(axis: ArrayLike, angle: float) -> np.ndarray:
@@ -207,7 +211,7 @@ class CloudMotion:
 
     :ivar time_s: the game time, seconds
     :ivar wind: the winds
-    :ivar frame: the wind's reference point's local frame (planet frame)
+    :ivar frame: the local frame where the winds are read (planet frame)
     :ivar spin: the low clouds' noise turn (3 x 3; noise read at ``spin @ p``)
     :ivar high_spin: the high layer's
     """
@@ -331,7 +335,7 @@ def motion_at(
 ) -> CloudMotion:
     """The clouds' motion at *time_s*: a pure function of it.
 
-    :param frame: the wind's reference point's frame (:func:`wind_frame`)
+    :param frame: the frame where the winds are read (:func:`wind_frame`)
     :param radius: the planet's sea-level radius, metres
     """
     t = float(time_s)
@@ -342,10 +346,10 @@ def motion_at(
     return CloudMotion(t, wind, frame, spin, high)
 
 
-def wind_frame(wind: CloudWind, reference_deg: tuple[float, float]) -> TangentFrame:
-    """:returns: the frame where *wind* blows as given: its own point, or the
-    planet's *reference_deg* (lat, lon)"""
-    lat, lon = wind.at_deg if wind.at_deg is not None else reference_deg
+def wind_frame(reference_deg: tuple[float, float]) -> TangentFrame:
+    """:returns: the frame where the winds are read and blow as given: the
+    planet's *reference_deg* (lat, lon; its origin, or the genera's focus)"""
+    lat, lon = reference_deg
     return TangentFrame.at(float(lat), float(lon))
 
 

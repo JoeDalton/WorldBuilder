@@ -49,7 +49,7 @@ LOD pass and the median frame time.
 
 Poses (the lat/lon ones are those of the home planet of the shipped worlds):
 ground (the start), ground_up (the same,
-11 degrees up), coast (2 km up over the reference point), high (20 km up),
+11 degrees up), coast (2 km up over the home point), high (20 km up),
 swell / sea_surface (13 and 17 km up, inside the sea's 12-18 km fade from its
 near look to its flat far one), stratosphere (200 km up), orbit (3 radii up,
 looking down), corner (over a cube corner, where three faces meet), lod (the
@@ -65,7 +65,7 @@ cumulus has gone grey: the sun 2 degrees down), night_orbit (1.5 radii up,
 looking down at the terminator: the sun 60 degrees below the nadir's horizon),
 night_sea (3 m over the sea, the sun 8 degrees down: the sky's reflection must
 be as dark as the sky), beach (40 m up, 300 m off the coast nearest the
-reference point, looking at it: the sea's foam, colour by depth and swell),
+home point, looking at it: the sea's foam, colour by depth and swell),
 open_sea (150 m over open water, looking along it: the swell and how it
 flattens with distance).
 
@@ -142,7 +142,7 @@ class AimedSun:
 @dataclass(frozen=True)
 class SunView:
     """A pose toward a sun with a position (SUN_PLAN.md part I), placed once
-    the sun is (at 210, 35 from the reference point): *radii* of its radii
+    the sun is (at 210, 35 from the home point): *radii* of its radii
     from its centre, on a line 20 degrees off the one to the home planet
     (``tools.sun_view_pose``: no planet in the way), looking at it (None:
     400 km over the point under it, looking up); *eclipse*: in the moon's shadow
@@ -194,11 +194,10 @@ def _poses(demo: WorldDemo) -> dict:
     body index)"""
     start = demo.start
     home = demo.home
-    spec = home.look.spec
-    lat0 = start.get("lat", spec.reference_lat_deg)
-    lon0 = start.get("lon", spec.reference_lon_deg)
+    ref_lat, ref_lon = demo.home_point
+    lat0 = start.get("lat", ref_lat)
+    lon0 = start.get("lon", ref_lon)
     ground_alt = start.get("alt", 800.0)
-    ref_lat, ref_lon = spec.reference_lat_deg, spec.reference_lon_deg
     corner_lat, corner_lon = (float(v[0]) for v in latlon(CORNER[None, :]))
     radius = home.radius
     poses = {
@@ -283,7 +282,7 @@ def _poses(demo: WorldDemo) -> dict:
     # The open sea by day, 150 m up, looking out over it: the swell, and
     # where it fades out with the terrain's LOD (4-7 km away).
     poses["open_sea"] = (-6.272, -52.0456, 150.0, -115.0, -4.0, 0, 0)
-    beach = _beach_pose(home)
+    beach = _beach_pose(home, (ref_lat, ref_lon))
     if beach is not None:
         poses["beach"] = beach
     # The sun with a position (SunView: placed from it, in main)
@@ -368,16 +367,13 @@ def _sun_view(demo: WorldDemo, view: SunView) -> tuple | None:
     return (*tools.sun_view_pose(demo, view.radii), 0, 0)
 
 
-def _beach_pose(home) -> tuple | None:
+def _beach_pose(home, point: tuple[float, float]) -> tuple | None:
     """The ocean's shoreline up close: 40 m up, 300 m off the coast nearest
-    the reference point, looking at it (its foam, colour by depth and swell).
+    *point* (lat, lon), looking at it (its foam, colour by depth and swell).
 
     :returns: a pose (see :func:`_poses`), or None without a coast in 10 km
     """
-    spec = home.look.spec
-    chart = AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, home.radius
-    )
+    chart = AzimuthalEquidistantChart(*point, home.radius)
     angles = np.radians(np.arange(0.0, 360.0, 10.0))
     reach = np.arange(0.0, 10000.0, 20.0)
     x = np.outer(np.sin(angles), reach)  # east

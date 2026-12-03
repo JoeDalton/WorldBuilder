@@ -20,7 +20,7 @@ Options: ``--quality`` (and ``--terrain-quality`` etc.: a preset per part),
 screen (``--render-scale``, ``--msaa``, ``--fxaa``, ``--fsr``,
 ``--sharpness``), the game clock (``--cloud-time T`` seconds to start at,
 ``--time-scale S``, default 1: real time). The camera starts above the
-first body's reference point (or at the first asteroid field's clear corridor
+home point, world_file.SHIPPED_STARTS (or at the first asteroid field's clear corridor
 or edge); place it elsewhere with ``--body NAME --lat LAT --lon LON --alt M
 [--heading DEG --pitch DEG]`` or ``--position X Y Z [--heading --pitch]`` (world
 frame, metres). ``--frames N [--shot FILE.png]`` quits after N frames, saving
@@ -102,6 +102,7 @@ from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
 from world_builder.sky.corona import CoronaField  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
+from world_builder.world_file import shipped_start  # noqa: E402
 
 DEFAULT_WORLD = tools.DEFAULT_WORLD
 SPEED = 300.0  # metres/second at low altitude
@@ -242,6 +243,8 @@ class WorldDemo(ShowBase):
         # The one line: lens, bodies, fields, sky, sun, lights, depth camera.
         #: The game clock (the clouds move with it: [ ] O BACKSPACE)
         self.game_clock = clock or RealTimeClock()
+        #: Where the demo starts on its home body (lat, lon degrees)
+        self.home_point = shipped_start(path)
         self.world = load_world(
             self,
             path,
@@ -281,19 +284,17 @@ class WorldDemo(ShowBase):
     # ── start ──────────────────────────────────────────────────────────────
 
     def default_start(self) -> dict:
-        """:returns: a start: over the home body's reference point; else at
+        """:returns: a start: over :attr:`home_point`; else at
         the first field's first keep-out (a corridor to fly along), else at
         the field's edge looking at it; else the origin"""
         if self.home is not None:
             spec = self.home.look.spec
+            lat, lon = self.home_point
             return {
                 "body": self.home.name,
-                "lat": spec.reference_lat_deg,
-                "lon": spec.reference_lon_deg,
-                "alt": tools.ground_height(
-                    spec, spec.reference_lat_deg, spec.reference_lon_deg
-                )
-                + tools.START_CLEARANCE,
+                "lat": lat,
+                "lon": lon,
+                "alt": tools.ground_height(spec, lat, lon) + tools.START_CLEARANCE,
                 "heading": 0.0,
                 "pitch": -8.0,
             }

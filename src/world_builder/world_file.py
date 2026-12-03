@@ -24,10 +24,14 @@ rules, and ``docs/source/world_file.md`` for the keys)::
         position_m: [x, y, z]
         density_kg_m3: 5514           # or mass_kg
         radius_m: 6.0e5               # its terrain's too
-        terrain: {...}                # PlanetSpec: every field but its radius
+        terrain: {...}                # PlanetSpec: every field but its radius,
+                                      # sea and climate (the body's)
         atmosphere: {...}             # AtmosphereParams, or null for airless
-        clouds: {..., weather: {...}, genera: {...}}   # CloudLook, or null
-        ocean: {...}                  # OceanLook, or null
+        climate:                      # ClimateLook (needed with terrain)
+          temperature: {...}          # the terrain's temperatures
+          humidity: {...}             # its humidity
+          weather: {pins, upper_wind, clouds}  # WeatherLook, or null
+        ocean: {...}                  # OceanLook, or null: no sea
         ambient: [r, g, b]
         exposure: ..
       - name: sun                     # the star: no terrain
@@ -43,7 +47,7 @@ rules, and ``docs/source/world_file.md`` for the keys)::
         corona: {...}
         prominences: {...}
         chromosphere: {...}
-        atmosphere: null, clouds: null, ocean: null, ambient: .., exposure: ..
+        atmosphere: null, climate: null, ocean: null, ambient: .., exposure: ..
     fields:
       - name: ring
         position_m: [x, y, z]
@@ -69,7 +73,10 @@ from typing import Any
 import numpy as np
 
 from world_builder.asteroids.spec import FieldSpec, KeepOut
+from world_builder.climate import ClimateLook
 from world_builder.config import (
+    _MOVED,
+    MIGRATE,
     ConfigError,
     Context,
     build,
@@ -100,6 +107,7 @@ LOADING_PAUSE_S = 0.005
 __all__ = [
     "SHIPPED_FIELDS",
     "SHIPPED_PLANETS",
+    "SHIPPED_STARTS",
     "WORLDS_PATH",
     "GameWorld",
     "WorldSpec",
@@ -107,6 +115,7 @@ __all__ = [
     "load_planet",
     "load_world",
     "parse_world",
+    "shipped_start",
     "with_keep_outs",
     "world_to_yaml",
 ]
@@ -117,6 +126,17 @@ WORLDS_PATH = Path(__file__).parent / "worlds"
 SHIPPED_PLANETS = ("planet", "earth", "desert", "forest", "moon", "ice")
 #: The shipped field files, for tools that draw one field.
 SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
+
+#: Where the demos and tools start on the shipped worlds (lat, lon degrees),
+#: by file name: the files place nothing there (their origin is lat 0, lon 0),
+#: it is a good place to look from (:func:`shipped_start`).
+SHIPPED_STARTS = {
+    **dict.fromkeys(("planet", "three_planets", "near_sun"), (20.91, 30.4)),
+    **dict.fromkeys(("tiny", "tiny_world"), (33.3, -147.0)),
+    **dict.fromkeys(
+        ("earthlike", "earth", "forest", "desert", "ice", "moon"), (42.0, 10.0)
+    ),
+}
 
 _TOP = {"home", "auto_exposure", "sky", "space_ambient", "bodies", "fields"}
 
@@ -156,22 +176,14 @@ class WorldSpec:
 
     def chart(self, body_name: str) -> BodyChart:
         """The chart of a body of the world, placed where the file puts it
-        (no window needed): levels write positions in chart metres. A body
-        without terrain is charted from latitude 0, longitude 0.
+        (no window needed): levels write positions in chart metres. Every body
+        is charted from latitude 0, longitude 0.
 
         :raises KeyError: for a name that is not a body's
         """
         for body in self.bodies:
             if body.name == body_name:
-                spec = body.spec
-                if spec is None:  # no terrain: charted from (0, 0)
-                    return BodyChart(0.0, 0.0, body.radius_m, body.position_m)
-                return BodyChart(
-                    spec.reference_lat_deg,
-                    spec.reference_lon_deg,
-                    spec.radius_m,
-                    body.position_m,
-                )
+                return BodyChart(0.0, 0.0, body.radius_m, body.position_m)
         raise KeyError(body_name)
 
 
@@ -238,6 +250,12 @@ def parse_world(source: Path | str | dict) -> WorldSpec:
     )
 
 
+def shipped_start(source: Path | str) -> tuple[float, float]:
+    """:returns: where tools start on a world file or body file (its
+    :data:`SHIPPED_STARTS` entry by file name), else lat 0, lon 0"""
+    return SHIPPED_STARTS.get(Path(source).stem, (0.0, 0.0))
+
+
 def load_planet(source: Path | str) -> PlanetSpec:
     """The planet of a body file (``terrain:`` block) or of a world file's
     first body (no window needed). Read once per file version: the specs are
@@ -278,7 +296,26 @@ def _planet(path: str, mtime: int) -> PlanetSpec:
     if "terrain" not in data:
         raise ConfigError(f"{path}: has no terrain")
     planet = _planet_data(data, "")
-    return build(PlanetSpec, planet, Context(Path(path).parent), "terrain")
+    ctx = Context(Path(path).parent, has_ocean=data.get("ocean") is not None)
+    _read_climate(data, ctx, "")
+    return build(PlanetSpec, planet, ctx, "terrain")
+
+
+def _read_climate(data: dict, ctx: Context, path: str) -> None:
+    """Put a body's temperatures and humidity in *ctx*, for its terrain.
+
+    :raises ConfigError: a body with terrain and no climate
+    """
+    where = f"{path}." if path else ""
+    climate = data.get("climate")
+    if isinstance(data.get("terrain"), dict) and climate is None:
+        raise ConfigError(
+            f"{where}climate: a body with terrain needs one: its temperature "
+            "and humidity (weather: null for no weather)"
+        )
+    if climate is not None:
+        look = build(ClimateLook, climate, ctx, f"{where}climate")
+        ctx.climate = look.terrain_climate
 
 
 def _planet_data(data: dict, path: str) -> Any:
@@ -322,7 +359,7 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
     if not isinstance(data, dict):
         raise ConfigError(f"{path}: needs a mapping")
     data = dict(data)
-    ctx = Context(base)
+    ctx = Context(base, has_ocean=data.get("ocean") is not None)
     if "star" in data:
         raise ConfigError(
             f"{path}.star: is now is_star: true, the star's keys (colour, "
@@ -332,11 +369,16 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
     # Unknown keys first: a body's keys wrapped in one of their own (a linked
     # file's) would otherwise read as its first required key missing; a
     # star's keys are a star's only
+    for key in sorted(data):
+        moved = _MOVED.get(("BodyLook", key))
+        if moved is not None:
+            raise ConfigError(f"{path}.{key}: {moved} ({MIGRATE})")
     unknown = set(data) - _BODY_KEYS - (_STAR_KEYS if is_star else set())
     if unknown:
         raise ConfigError(f"{path}: unknown keys {sorted(unknown)}")
     if "terrain" not in data:
         raise ConfigError(f"{path}.terrain: is required (null: none)")
+    _read_climate(data, ctx, path)
     planet = build(PlanetSpec | None, _planet_data(data, path), ctx, f"{path}.terrain")
     data.pop("terrain")
     ctx.planet = planet
@@ -407,6 +449,9 @@ def world_to_yaml(spec: WorldSpec) -> str:
     out |= {"bodies": [], "fields": []}
     for body in spec.bodies:
         ctx = Context(planet=body.spec)
+        if body.spec is not None and body.climate is None:
+            # The terrain's climate is written as the body's, without weather
+            body = replace(body, climate=ClimateLook.of(body.spec, None))
         dumped = to_config(body, ctx=ctx)
         planet = dumped.pop("spec")
         if isinstance(planet, dict):

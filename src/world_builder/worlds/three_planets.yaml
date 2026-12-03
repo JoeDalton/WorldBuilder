@@ -19,10 +19,10 @@ bodies:                           # the planets, moons and the star
     terrain: null                 # no terrain: a star
     radius_m: 695700000.0         # its radius, metres (its terrain's too)
     atmosphere: null              # its air; null = airless (needs terrain)
-    clouds: null                  # its planet clouds; null = none (needs air)
-    ocean: null                   # its sea's near look; null = the terrain draws its sea as flat water only
+    climate: null                 # its temperatures, humidity and weather (ClimateLook); null: none (no terrain)
+    ocean: null                   # its sea's near look; null: no sea (none at sea level)
     ambient: [0.0, 0.0, 0.0]      # the sky light on its ground, linear: the sky's with air, next to nothing without
-    exposure: 0.9                 # its terrain's exposure (shared tonemap)
+    exposure: 0.9                 # its terrain's, sea's and clouds' exposure (shared tonemap)
     is_star: true                 # the world's sun: its light, disc, corona and prominences are the keys below
     colour: [2.6, 2.5, 2.35]       # sunlight above any air, linear (may exceed 1), at the reference distance
     reference_distance_m: null    # the distance *colour* (and every other tuned brightness) is meant at, metres

@@ -41,18 +41,13 @@ def planet():
     spec = replace(
         load_planet("earthlike"),
         seed=19,
-        reference_lat_deg=REFERENCE[0],
-        reference_lon_deg=REFERENCE[1],
     )
     return Planet(spec)
 
 
 @pytest.fixture(scope="module")
 def chart(planet):
-    spec = planet.spec
-    return AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    return AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
 
 
 @pytest.fixture(scope="module")
@@ -402,8 +397,7 @@ def test_rotated_stamp(planet, tmp_path):
     path = tmp_path / "bar.png"
     write_png(path, image)
     placement = Placement(
-        planet.spec.reference_lat_deg,
-        planet.spec.reference_lon_deg,
+        *REFERENCE,
         1000.0,
         250.0,
         rotation_deg=90.0,
@@ -419,9 +413,7 @@ def test_paint_forces_biomes(planet, tmp_path):
     image[:, :16] = (128, 128, 128)  # west half: rock
     path = tmp_path / "paint.png"
     write_png(path, image)
-    placement = Placement(
-        planet.spec.reference_lat_deg, planet.spec.reference_lon_deg, 1000.0, 1000.0
-    )
+    placement = Placement(*REFERENCE, 1000.0, 1000.0)
     paint = Paint(str(path), placement, colours=(("#808080", "rock"),))
     chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
     dirs = chart.to_dirs(np.array([-300.0, 300.0]), np.array([0.0, 0.0]))
@@ -456,9 +448,7 @@ def test_cliff_lake():
     """Water at sea level, deep up to a near-vertical cliff on the north shore."""
     spec = home_spec()
     query = TerrainQuery(Planet(spec), include_ocean=False)
-    chart = AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    chart = AzimuthalEquidistantChart(*REFERENCE, spec.radius_m)
     y = np.arange(2000.0, 3600.0, 2.0)
     line = at(chart, np.full_like(y, -4500.0), y, 1000.0)
     h = query.ground_height_at(line)

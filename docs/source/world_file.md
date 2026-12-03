@@ -31,7 +31,7 @@ game's loading animation, and returns True, or False if `timeout_s` ran out
 workers' results get through.
 `GameWorld.chart(name)` (`WorldSpec.chart(name)` reads it from a file, no window)
 is the body's `BodyChart`: levels write positions in chart metres (x east, y
-north of the planet's reference point, z above sea level), and
+north of the planet's origin, lat 0 lon 0, z above sea level), and
 `position(x, y, z)` turns them into world positions on the sphere, wherever the
 file puts the planet (a planet is never rotated: its east, north and up are not
 the world's axes); `vector`, `up_at` and `orientation(position, toward)` (a
@@ -105,11 +105,13 @@ bodies:
                                     # exactly one. The gravity constant is the game's
     radius_m: 6.0e5                 # the body's, its terrain's too (given once: not
                                     # inside terrain)
-    terrain: {...}                  # PlanetSpec: every field but its radius, elevation,
-                                    # climate, stamps, ...
+    terrain: {...}                  # PlanetSpec: every field but its radius
+                                    # and climate: elevation, stamps, ...
     atmosphere: {...}               # AtmosphereParams (composition, heights), or null: airless
-    clouds: {...}                   # CloudLook, or null (clouds need air)
-    ocean: {...}                    # OceanLook, or null (needs terrain.has_ocean)
+    climate: {...}                  # ClimateLook: its temperatures, humidity
+                                    # and weather (needs air), winds and clouds;
+                                    # needed with terrain: see "Climate" below
+    ocean: {...}                    # OceanLook, or null: no sea
     ambient: [r, g, b]
     exposure: 0.9
                                     # is_star: false by default: a planet says nothing of it
@@ -119,7 +121,7 @@ bodies:
     terrain: null                   # no terrain: no atmosphere, clouds nor ocean
     radius_m: 6.957e8               # its disc is asin(radius / distance)
     atmosphere: null
-    clouds: null
+    climate: null
     ocean: null
     ambient: [0, 0, 0]
     exposure: 0.9
@@ -216,16 +218,12 @@ Conventions of the few types that are not plain mappings of fields:
 - **Distribution**: `{kind: power_law, q: 3.0, range: [50, 2000]}`, the
   factory of that name with its arguments (its `lo` and `hi` as `range`) (`uniform`, `normal`, `lognormal`,
   `power_law`, `u_shaped`, `table`).
-- **Enums** are their values (`cloud_type: cumulus`, a pin's `preset:
-  hurricane`).
-- **Global and pinned weather**: `clouds.weather` is a `WeatherSpec` (seed,
-  time, systems, season, zonal cover, jets, cirrus, ...) with its `pins`:
-  `{lat_deg, lon_deg, preset, heading_deg}`. Its planet is the body's, never written
-  in the file. `clouds.genera` has the genera and their `features`; its weather
-  is the cloud's own unless it gives one.
-- **Wind**: `clouds.wind` is a `CloudWind` (`boil`, `morph`, `at_deg`: where
-  the weather's own winds are read), how the clouds move with the game's clock
-  ([Motion](clouds.md#motion)); null: they stand.
+- **Enums** are their values (a pin's `preset: hurricane`).
+- **Places and angles**: a planet's origin is lat 0, lon 0 (no reference
+  point); everything weather-like is placed by latitude and longitude, and
+  every angle is a compass bearing (degrees clockwise from north).
+- **A sea** is there when the body has an `ocean` (the terrain's `has_ocean`
+  is the body's, not a file key).
 - **Stamps and paints** (`terrain.stamps`, `paints`, `density_paints`) place
   an image by latitude, longitude and size in metres (`placement: {lat_deg,
   lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's
@@ -235,6 +233,79 @@ Conventions of the few types that are not plain mappings of fields:
   colours or a palette name (`violet`, `emerald`, ...).
 - Numbers: PyYAML reads `1e6` as text (it wants `1.0e+6`); the loader accepts
   both. Quote hex colours (`"#808080"`).
+
+### Climate
+
+A body's `climate` holds its temperatures and humidity (its terrain's: they
+put the snow, the deserts and the forests where they are, so a body with
+terrain needs a climate) and its `weather`; in the weather its `pins`, its
+`upper_wind` and its `clouds` (`world_builder.climate`). Every key says what
+it is, and every key of the shipped files has a comment:
+
+```yaml
+climate:                          # ClimateLook; null: none (a body without terrain)
+  temperature:                    # TemperatureParams, degrees C
+    sea_level_mean_c: 14.0        # the planet's mean at sea level
+    regional_variation_c: 9.0     # its regional patches, plus or minus
+    equator_to_pole_difference_c: 40.0
+    altitude_cooling_c_per_m: 0.0065  # the lapse rate: snow on the peaks
+    regional_wavelength_m: 140000.0   # the patches' size (scaled with the radius)
+    regional_octaves: 4
+  humidity:                       # HumidityParams, in [0, 1]
+    planet_mean: 0.5              # 0: airless, no weather
+    regional_variation: 0.35
+    regional_wavelength_m: 105000.0
+    regional_octaves: 4
+  weather:                        # WeatherLook; null: no weather (and no clouds)
+    seed: null                    # null: from the planet's seed
+    snapshot_time_s: 0.0          # the moment the systems are taken at
+    pressure_systems: true        # false: no lows, highs or tropical cyclones
+    thermal_equator_lat_deg: 0.0  # where the belts are centred: the seasons move it
+    pins:                         # one list, at lat/lon
+    - type: system_pin            # a synoptic preset: the systems form round it
+      lat_deg: 15.0
+      lon_deg: 150.0
+      preset: hurricane
+      long_axis_heading_deg: null # compass; null: 90, the westerlies'
+    - type: tower_pin             # one genus's disc, painted over the weather
+      lat_deg: 42.3
+      lon_deg: 10.0
+      genus: cumulonimbus
+      radius_m: 6000.0
+      core_coverage: 1.0
+    upper_wind:                   # UpperWindLook: blows the cirrus and the anvils
+      jet_stream_by_latitude: null      # null: the planet's own jets
+      pressure_system_wind_ratio: 0.8
+    clouds:                       # CloudsLook; null: a clear sky
+      noise_seed: null            # null: from the planet's
+      convective_base_altitude_m: 2200.0
+      stratus_base_altitude_m: 900.0
+      cover:                      # CloudCoverLook: how much, and where
+        background_by_latitude, background_bias, edge_softness,
+        dry_air_factor, hot_desert_loss, over_sea_gain,
+        windward_slope_gain, windward_slope_scale,
+        terrain_smoothing_wavelength_m, mesoscale_wavelength_m, mesoscale_strength
+      cirrus_family:              # CirrusFamilyLook
+        base_altitude_m, thickness_m, background_by_latitude,
+        background_bias, pressure_system_share, mesoscale_strength
+      motion: {boiling_rate_factor, morphing_rate_factor}  # null: they stand
+      lighting: {cloud_sunlight_gain, cloud_skylight_gain, cloud_base_skylight}
+```
+
+The weather decides the genera (stratus to cumulonimbus, the cirrus family
+above) and where each is; `CloudSettings.genera` caps which are drawn at all:
+`cumulus` (the low and mid presets: one cumulus field on the weather's
+cover, no genera and no tower pins, the cheapest), `stratiform` (high: the
+convective clouds and the stratus family), `all` (ultra). The weather's
+cirrus is drawn under every cap, at `cirrus_family`'s slab. The clouds take
+the body's `exposure`, and move with the game's clock ([Motion](clouds.md#motion)),
+on the weather's winds read at lat 0, lon 0.
+
+Files in the old syntax (a body's `clouds` with `cloud_type`, `cirrus`,
+`genera`; `terrain.climate`, `terrain.has_ocean`, `reference_lat_deg`,
+`reference_lon_deg`) are refused with where each key went; `python scripts/migrate_world.py FILE...`
+rewrites them in place, keeping every other line and comment, and reports
+what changed meaning.
 
 ## Links between files
 
@@ -258,8 +329,8 @@ Links nest; a circle is an error.
 
 - `sky.yaml` (the sky, linked by both worlds), `stamps/` (the images
   `planet.yaml` places).
-- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, cumulus
-  and cirrus, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
+- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, the
+  weather's genera and cirrus family, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
   and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
   to 10,000 km, tilted, around the ice planet) and the Sun, 1 AU away.

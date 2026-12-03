@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import functools
 import math
+import zlib
 from dataclasses import dataclass
 
 import numpy as np
@@ -85,6 +86,17 @@ STREAM_TABLE_SIZE = 1024
 
 _SEED_MESO = 401
 _SEED_CIRRUS = 419
+
+
+def derived_seed(planet_seed: int, part: str) -> int:
+    """A part's seed (the weather's, the clouds' noise) from its planet's, when
+    a world file leaves it null: one seed makes a different planet, its
+    weather and clouds with it.
+
+    :param part: ``"weather"`` or ``"clouds"`` (any text: a different seed)
+    :returns: a non-negative 31-bit seed
+    """
+    return zlib.crc32(f"{planet_seed}:{part}".encode()) & 0x7FFFFFFF
 
 
 @dataclass(frozen=True)

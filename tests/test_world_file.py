@@ -6,6 +6,7 @@ on an offscreen window.
 
 import math
 import os
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -55,7 +56,7 @@ def test_the_home_planet_is_the_600_km_demo_planet_with_its_stamps(three):
     planet = body(three, "planet")
     spec = planet.spec
     assert (spec.name, spec.seed, spec.radius_m) == ("earthlike", 19, 600e3)
-    assert (spec.reference_lat_deg, spec.reference_lon_deg) == (20.91, 30.4)
+    assert not hasattr(spec, "reference_lat_deg")  # the origin is lat 0, lon 0
     assert [s.blend for s in spec.stamps] == ["add", "max", "flatten", "replace"]
     assert len(spec.paints) == 3
     # The images sit beside the world files, and exist
@@ -63,14 +64,17 @@ def test_the_home_planet_is_the_600_km_demo_planet_with_its_stamps(three):
         assert Path(image).parent == WORLDS / "stamps" and Path(image).exists()
     assert planet.mass_kg == 5.97e24
     assert planet.atmosphere is not None and planet.ocean is not None
-    assert planet.clouds.altitude_m == 2200.0 and planet.clouds.cirrus
+    clouds = planet.climate.weather.clouds
+    assert clouds.convective_base_altitude_m == 2200.0
+    assert clouds.noise_seed is None and planet.climate.weather.seed is None
 
 
 def test_the_moon_is_airless_21000_km_out(three):
     moon = body(three, "moon")
     assert (moon.spec.seed, moon.spec.radius_m) == (7, 200e3)
     assert not moon.spec.has_ocean and not moon.spec.has_vegetation
-    assert moon.atmosphere is None and moon.clouds is None and moon.ocean is None
+    assert moon.atmosphere is None and moon.ocean is None
+    assert moon.climate.weather is None  # its temperatures alone
     home = body(three, "planet")
     assert math.dist(moon.position_m, home.position_m) == pytest.approx(
         21.0e6, rel=1e-6
@@ -80,10 +84,10 @@ def test_the_moon_is_airless_21000_km_out(three):
 def test_the_ice_planet_is_3000_km_across_with_air_and_no_sea(three):
     ice = body(three, "ice")
     assert ice.spec.radius_m * 2 == 3.0e6
-    assert ice.spec.seed == 3 and ice.spec.climate.temperature_mean_c < 0.0
+    assert ice.spec.seed == 3 and ice.spec.climate.temperature.sea_level_mean_c < 0.0
     assert ice.spec == load_planet("ice")  # linked, not copied
     assert not ice.spec.has_ocean and ice.ocean is None
-    assert ice.atmosphere is not None and ice.clouds is not None
+    assert ice.atmosphere is not None and ice.climate is not None
     assert ice.mass_kg == pytest.approx(5.97e24 * 2.5**3)  # the home planet's density
 
 
@@ -256,6 +260,54 @@ def moon_world(**body):
     return {"bodies": [moon_body(**body)]}
 
 
+def test_has_ocean_follows_the_ocean_key():
+    """A body has a sea when it has an ``ocean``: the terrain's flag is the
+    body's, never written in the file."""
+    ocean = load_yaml(WORLDS / "planet.yaml")["ocean"]
+    assert parse_world(moon_world(mass_kg=1.0)).bodies[0].spec.has_ocean is False
+    wet = parse_world(moon_world(mass_kg=1.0, ocean=ocean)).bodies[0]
+    assert wet.spec.has_ocean is True
+    terrain = load_yaml(WORLDS / "moon.yaml")["terrain"] | {"has_ocean": True}
+    with pytest.raises(ConfigError, match="has_ocean.*ocean"):
+        parse_world(moon_world(mass_kg=1.0, terrain=terrain))
+    wet_world = parse_world(moon_world(mass_kg=1.0, ocean=ocean))
+    written = parse_yaml(world_to_yaml(wet_world))["bodies"][0]
+    assert "has_ocean" not in written["terrain"]
+    assert parse_world({"bodies": [written]}).bodies[0].spec.has_ocean
+
+
+def test_the_terrain_s_climate_is_the_body_s():
+    """A body's temperatures and humidity are in its ``climate``, given to its
+    terrain: never in the terrain, needed with one, written back there."""
+    climate = load_yaml(WORLDS / "moon.yaml")["climate"]
+    climate["temperature"]["sea_level_mean_c"] = -42.0
+    moon = parse_world(moon_world(mass_kg=1.0, climate=climate)).bodies[0]
+    assert moon.spec.climate.temperature.sea_level_mean_c == -42.0
+    assert moon.spec.climate == moon.climate.terrain_climate
+    with pytest.raises(ConfigError, match="climate: a body with terrain needs one"):
+        parse_world(moon_world(mass_kg=1.0, climate=None))
+    written = parse_yaml(world_to_yaml(parse_world(moon_world(mass_kg=1.0))))
+    body = written["bodies"][0]
+    assert "climate" not in body["terrain"]
+    assert body["climate"]["weather"] is None
+    # A code-built body without a climate writes its terrain's
+    spec = replace(load_planet("moon"), name="bare")
+    bare = WorldSpec(bodies=(BodyLook("m", spec, mass_kg=1.0),))
+    body = parse_yaml(world_to_yaml(bare))["bodies"][0]
+    assert body["climate"]["temperature"] == to_config(spec.climate.temperature)
+    assert parse_world({"bodies": [body]}).bodies[0].spec == spec
+
+
+def test_body_chart_is_from_lat_0_lon_0(three):
+    chart = three.chart("planet")
+    at_origin = chart.position(0.0, 0.0, 0.0)
+    planet = body(three, "planet")
+    expected = (
+        np.asarray(planet.position_m) + np.array([1.0, 0.0, 0.0]) * planet.radius_m
+    )
+    assert np.allclose(at_origin, expected, atol=1e-3)
+
+
 def test_a_body_has_a_mass_or_a_density():
     radius = 2e5
     by_density = parse_world(moon_world(density_kg_m3=3000.0)).bodies[0]
@@ -288,7 +340,7 @@ def star_body(**star):
         "radius_m": 7e8,
         "density_kg_m3": 1408.0,
         "atmosphere": None,
-        "clouds": None,
+        "climate": None,
         "ocean": None,
         "ambient": [0.0, 0.0, 0.0],
         "exposure": 0.9,
@@ -390,11 +442,11 @@ def test_a_bad_world_says_what_and_where(world, message):
 
 
 def test_clouds_need_air_in_a_file_as_in_a_world(tmp_path):
-    clouds = load_yaml(WORLDS / "planet.yaml")["clouds"]
-    text = moon_world(mass_kg=1.0, clouds=clouds)
+    climate = load_yaml(WORLDS / "planet.yaml")["climate"]
+    text = moon_world(mass_kg=1.0, climate=climate)
     # Parsing accepts it; the world refuses it when built (World's own check)
     world = parse_world(text)
-    assert world.bodies[0].atmosphere is None and world.bodies[0].clouds is not None
+    assert world.bodies[0].atmosphere is None and world.bodies[0].climate is not None
 
 
 def test_a_game_keeps_its_world_anywhere(tmp_path):
@@ -687,3 +739,38 @@ def test_a_key_given_twice_is_refused(tmp_path):
     world.write_text("bodies: [{file: body.yaml}]\nfields: []\n")
     with pytest.raises(ConfigError, match=r"body\.yaml.*'x'.*line 1"):
         parse_world(world)
+
+
+@pytest.mark.parametrize("path", sorted(WORLDS.glob("*.yaml")), ids=lambda p: p.stem)
+def test_every_shipped_world_s_cloud_layers_fit(path, monkeypatch):
+    """The weather's genera (at every cap) and the cirrus family fit
+    between the ground and the air's top, in every shipped world: the world
+    refuses them otherwise (World's own check, before anything is built)."""
+    from world_builder.clouds.cloud import CloudSettings, CloudType
+    from world_builder.clouds.planet import check_layers
+    from world_builder.quality import QualityLevel
+    from world_builder.world import _cloud_specs, _clouds_of
+
+    data = load_yaml(path)
+    if isinstance(data, dict) and "terrain" in data:  # a body file
+        link = {"name": "b", "file": path.name, "position_m": [0, 0, 0]}
+        monkeypatch.chdir(path.parent)  # a mapping's links are looked for here
+        world = parse_world({"bodies": [link]})
+    elif isinstance(data, dict) and "bodies" in data:
+        world = parse_world(path)
+    else:
+        return
+    for look in world.bodies:
+        clouds = _clouds_of(look)
+        if clouds is None:
+            continue
+        for level in QualityLevel:
+            _, genera = _cloud_specs(look, CloudSettings.preset(level))
+            check_layers(  # as World._make_clouds draws them
+                CloudType.CUMULUS if genera is None else CloudType.CONVECTIVE,
+                clouds.convective_base_altitude_m,
+                True,
+                look.atmosphere.height_m,
+                genera,
+                clouds.cirrus_family.slab_m,
+            )

@@ -9,7 +9,7 @@ docs/source/frame_profile.md)::
         [--scene bench-sea|bench-dry]
 
 The poses are over the world file's first body (default: the home planet of
-three_planets.yaml), at its reference point.
+three_planets.yaml), at its home point (world_file.SHIPPED_STARTS).
 
 At each pose (POSES below), settled, GPU-synced frames (a one-pixel
 read back after each step, as terrain_shots.py times them):
@@ -115,9 +115,8 @@ SUN_VIEWS = {"sun_10r": 10.0, "sun_3r": 3.0, "sun_1_2r": 1.2}
 
 def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, body index), over
-    the first body's reference point"""
-    spec = demo.home.look.spec
-    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
+    the demo's home point"""
+    lat, lon = demo.home_point
     radius = demo.home.radius
     return {
         "ground": (lat, lon, 800.0, 0.0, 0.0, 0),

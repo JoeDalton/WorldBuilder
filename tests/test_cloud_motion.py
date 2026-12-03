@@ -145,18 +145,16 @@ def test_genus_rows_fill_each_slot_and_the_deck_with_the_first():
     assert not np.any(rows[2 * MOTION_ROWS : 10 * MOTION_ROWS])
 
 
-def test_wind_frame_defaults_to_the_reference_point():
-    assert np.allclose(wind_frame(CloudWind(), (20.0, 30.0)).up, FRAME.up)
-    assert np.allclose(
-        wind_frame(CloudWind(at_deg=(0.0, 0.0)), (20.0, 30.0)).up, [1, 0, 0]
-    )
+def test_wind_frame_is_at_the_reference():
+    assert np.allclose(wind_frame((20.0, 30.0)).up, FRAME.up)
+    assert np.allclose(wind_frame((0.0, 0.0)).up, [1, 0, 0])
 
 
 def test_negative_speed_is_refused():
     with pytest.raises(ValueError):
         Winds(-1.0, 90.0, 0.0, 90.0)
     with pytest.raises(ValueError):
-        CloudWind(boil=-1.0)
+        CloudWind(boiling_rate_factor=-1.0)
 
 
 def test_billow_turn_matches_the_shader():
@@ -233,7 +231,9 @@ def test_the_winds_are_the_weathers_own():
     state = synoptic_state(weather)
     for lat, lon in ((42.0, 10.0), (-30.0, 120.0), (60.0, -40.0)):
         frame = TangentFrame.at(lat, lon)
-        winds = weather_winds(CloudWind(boil=0.5, morph=2.0), weather, frame)
+        winds = weather_winds(
+            CloudWind(boiling_rate_factor=0.5, morphing_rate_factor=2.0), weather, frame
+        )
         east, north = wind(frame.up[None], state.systems, state.scales, state.t, False)[
             0
         ]

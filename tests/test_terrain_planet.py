@@ -223,8 +223,11 @@ def test_planetary_features_scale_with_the_radius():
     assert earth.continent_wavelength_m == pytest.approx(
         base.elevation.continent_wavelength_m * factor
     )
-    assert earth_climate.temperature_wavelength_m == pytest.approx(
-        c600.temperature_wavelength_m * factor
+    assert earth_climate.temperature.regional_wavelength_m == pytest.approx(
+        c600.temperature.regional_wavelength_m * factor
+    )
+    assert earth_climate.humidity.regional_wavelength_m == pytest.approx(
+        c600.humidity.regional_wavelength_m * factor
     )
     # Ground-level character does not scale.
     assert earth.hills_wavelength_m == base.elevation.hills_wavelength_m

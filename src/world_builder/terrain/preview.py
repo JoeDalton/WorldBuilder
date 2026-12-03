@@ -2,9 +2,10 @@
 Top-down terrain maps, rendered offline to PNG: tune the look with no 3D.
 
 Each planet gets one row: the whole planet (equirectangular, twice as wide as
-tall, the reference point marked), then maps centred on the planet's
-reference point at three scales: 100 km, 20 km and 1 km. The maps are biome
-colour times hillshade, with water drawn blue on planets with an ocean.
+tall), then maps centred on the planet's start
+(:data:`world_file.SHIPPED_STARTS`; else lat 0, lon 0) at three scales:
+100 km, 20 km and 1 km. The maps are biome colour times hillshade, with water
+drawn blue on planets with an ocean.
 
 With --weather, each row is instead three maps of the planet's weather
 (clouds.weather, its seed --seed, at --time seconds, with --pin presets): the
@@ -76,8 +77,13 @@ def _to_image(colour: np.ndarray) -> np.ndarray:
     return (srgb[::-1] * 255.0 + 0.5).astype(np.uint8)
 
 
-def render_map(planet: Planet, extent: float, size: int) -> np.ndarray:
-    """One square map centred on the reference point.
+def render_map(
+    planet: Planet,
+    extent: float,
+    size: int,
+    centre_deg: tuple[float, float] = (0.0, 0.0),
+) -> np.ndarray:
+    """One square map centred on *centre_deg* (lat, lon).
 
     :param planet: the planet
     :param extent: side of the square, metres
@@ -91,9 +97,7 @@ def render_map(planet: Planet, extent: float, size: int) -> np.ndarray:
     n = size + 2 * border
     coords = spacing * (np.arange(n) - border) - extent / 2.0
     gx, gy = np.meshgrid(coords, coords)
-    chart = AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    chart = AzimuthalEquidistantChart(*centre_deg, spec.radius_m)
     dirs = chart.to_dirs(gx, gy)
     elevation, temperature, humidity = planet.sample_dirs(
         dirs, 4.0 * spacing, apply_stamps=True
@@ -125,8 +129,8 @@ def render_globe(planet: Planet, height: int, linear: bool = False) -> np.ndarra
     :param planet: the planet
     :param height: pixels pole to pole; the map is twice as wide
     :param linear: return the linear colour (southmost row first) instead
-    :returns: (height, 2 * height, 3) uint8, north up, with the reference
-        point marked; float linear colour, south up, if *linear*
+    :returns: (height, 2 * height, 3) uint8, north up; float linear colour,
+        south up, if *linear*
     """
     spec = planet.spec
     dirs = _globe_dirs(height)
@@ -144,9 +148,6 @@ def render_globe(planet: Planet, height: int, linear: bool = False) -> np.ndarra
         spacing,
         1,
     )
-    row = int(round((spec.reference_lat_deg + 90.0) / 180.0 * (height - 1)))
-    col = int(round((spec.reference_lon_deg + 180.0) / 360.0 * (2 * height - 1)))
-    colour[max(row - 2, 0) : row + 3, max(col - 2, 0) : col + 3] = (1.0, 0.0, 0.0)
     return colour if linear else _to_image(colour)
 
 
@@ -193,15 +194,21 @@ def render_weather(
     return np.hstack([_to_image(under), pad, _to_image(genera), pad, chart_image])
 
 
-def render_sheet(specs: list[PlanetSpec], size: int) -> np.ndarray:
-    """:returns: one row per spec: globe, then one map per scale, 4 px gutters"""
+def render_sheet(
+    specs: list[PlanetSpec],
+    size: int,
+    centres: list[tuple[float, float]] | None = None,
+) -> np.ndarray:
+    """:returns: one row per spec: globe, then one map per scale centred on
+    its *centres* entry (lat, lon; None: lat 0, lon 0), 4 px gutters"""
     gutter = 4
     rows = []
-    for spec in specs:
+    centres = centres or [(0.0, 0.0)] * len(specs)
+    for spec, centre in zip(specs, centres, strict=True):
         start = time.perf_counter()
         planet = Planet(spec)
         maps = [render_globe(planet, size)]
-        maps += [render_map(planet, extent, size) for extent in SCALES_M]
+        maps += [render_map(planet, extent, size, centre) for extent in SCALES_M]
         print(
             f"  {spec.name:<10} seed {spec.seed}: {time.perf_counter() - start:.1f} s"
         )
@@ -249,7 +256,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--radius", type=float, default=None, help="metres")
     parser.add_argument("--size", type=int, default=320)
-    from world_builder.world_file import SHIPPED_PLANETS, load_planet
+    from world_builder.world_file import SHIPPED_PLANETS, load_planet, shipped_start
 
     parser.add_argument("--planet", nargs="*", default=list(SHIPPED_PLANETS))
     parser.add_argument("--out", type=Path, default=Path("terrain_preview"))
@@ -269,7 +276,7 @@ def main() -> None:
     if args.weather:
         rows = []
         for spec in specs:
-            if spec.climate.humidity_mean <= 0.0:
+            if spec.climate.humidity.planet_mean <= 0.0:
                 continue  # airless: no weather
             start = time.perf_counter()
             rows.append(
@@ -281,7 +288,7 @@ def main() -> None:
         print(f"wrote {path}  (columns: globe under the weather, genera, chart)")
         return
     print(f"rendering {len(specs)} presets at {args.size} px ...")
-    sheet = render_sheet(specs, args.size)
+    sheet = render_sheet(specs, args.size, [shipped_start(n) for n in args.planet])
     radius_km = specs[0].radius_m / 1e3
     path = args.out / f"preview_seed{args.seed}_r{radius_km:g}km.png"
     write_png(path, sheet)

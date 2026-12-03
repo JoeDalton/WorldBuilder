@@ -2113,6 +2113,7 @@ class CloudMarch:
         exposure: float = 0.9,
         genera: GeneraSpec | None = None,
         cirrus: bool = False,
+        high_slab_m: tuple[float, float] = HIGH_SLAB,
     ):
         """As :class:`planet.PlanetClouds`' arguments of the same names.
         With *genera* it marches every genus of
@@ -2191,7 +2192,7 @@ class CloudMarch:
         self._high_spec = (
             genera
             if genera is not None
-            else (weather_cirrus(weather) if cirrus else None)
+            else (weather_cirrus(weather, high_slab_m) if cirrus else None)
         )
         #: The high genera drawn (genera.high_genera, those a feature covers
         #: and the weather's cirrus: none, no high layer compiled) and their

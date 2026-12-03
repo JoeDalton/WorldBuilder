@@ -3,9 +3,6 @@ radius_m: 200000.0                # its radius, metres (its terrain's too)
 terrain:                          # its terrain (PlanetSpec); null: none (a star)
   name: moon                      # preset name, for display
   seed: 7                         # noise seed; each seed is a different planet
-  reference_lat_deg: 42.0         # latitude of the reference point (where the world files' hand-made content is placed)
-  reference_lon_deg: 10.0         # its longitude, degrees
-  has_ocean: false                # whether sea level holds water: beaches, a drawn sea surface
   has_vegetation: false           # false for a barren world (no grass, no forest)
   day_length_h: 6.0               # sidereal rotation period, hours: with the radius it sets the weather's scales (Scales)
   stratification_mps: 100.0       # buoyancy frequency times tropopause height N*H, m/s (100 on Earth)
@@ -57,23 +54,25 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     detail_octaves: 8             # its fractal detail (fbm octaves)
     detail_height_m: 30.0         # its height, metres
     feature_scale: null           # multiplier of the planetary-scale lengths; null = radius / REFERENCE_RADIUS_M
-  climate:                        # the climate's bias (ClimateParams): temperatures in C, humidity in [0, 1]
-    temperature_mean_c: 30.0      # sea-level temperature, planet mean
-    temperature_spread_c: 0.0     # amplitude of the regional variation
-    temperature_latitude_c: 0.0   # equator-to-pole contrast
-    lapse_rate_c_per_m: 0.0       # cooling per metre of altitude (6.5 C/km on Earth); this alone is what puts snow on peaks
-    humidity_mean: 0.0            # planet mean humidity
-    humidity_spread: 0.0          # amplitude of the regional variation
-    temperature_wavelength_m: 140000.0  # size of the regional temperature patches, metres
-    temperature_octaves: 4        # the temperature field's detail (fbm octaves)
-    humidity_wavelength_m: 105000.0  # same for humidity
-    humidity_octaves: 4           # the humidity field's detail (fbm octaves)
   stamps: []                      # hand-made heightmaps (Stamp), in order
   paints: []                      # biome paint masks (Paint), in order
   density_paints: []              # vegetation density paint masks (DensityPaint), in order, over the procedural density
 mass_kg: 7.35e+22                 # kg (or density)
 atmosphere: null                  # its air; null = airless (needs terrain)
-clouds: null                      # its planet clouds; null = none (needs air)
-ocean: null                       # its sea's near look; null = the terrain draws its sea as flat water only
+climate:                          # its temperatures, humidity and weather (ClimateLook); null: none (no terrain)
+  temperature:                    # the terrain's temperatures, degrees C (TemperatureParams)
+    sea_level_mean_c: 30.0        # the planet's mean temperature at sea level
+    regional_variation_c: 0.0     # the amplitude of its regional patches, plus or minus
+    equator_to_pole_difference_c: 0.0  # how much colder the poles are than the equator
+    altitude_cooling_c_per_m: 0.0  # cooling per metre of altitude (6.5 C/km on Earth): what puts snow on peaks
+    regional_wavelength_m: 140000.0  # the regional patches' size, metres (scaled with the radius)
+    regional_octaves: 4           # their fractal detail (fbm octaves)
+  humidity:                       # the terrain's humidity, in [0, 1] (HumidityParams)
+    planet_mean: 0.0              # the planet's mean humidity (0: airless, no weather)
+    regional_variation: 0.0       # the amplitude of its regional patches, plus or minus
+    regional_wavelength_m: 105000.0  # the regional patches' size, metres (scaled with the radius)
+    regional_octaves: 4           # their fractal detail (fbm octaves)
+  weather: null                   # what moves (WeatherLook); null: no weather (and no clouds)
+ocean: null                       # its sea's near look; null: no sea (none at sea level)
 ambient: [0.025, 0.025, 0.03]     # the sky light on its ground, linear: the sky's with air, next to nothing without
-exposure: 0.9                     # its terrain's exposure (shared tonemap)
+exposure: 0.9                     # its terrain's, sea's and clouds' exposure (shared tonemap)
