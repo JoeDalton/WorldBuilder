@@ -22,6 +22,7 @@ from panda3d.core import (
     loadPrcFileData,
 )
 
+from world_builder.climate import GENERA_CAPS
 from world_builder.clock import RealTimeClock
 from world_builder.post import FSR1
 from world_builder.quality import QualityLevel
@@ -138,6 +139,12 @@ def add_quality_arguments(parser: argparse.ArgumentParser) -> None:
         "--workers", type=int, default=None, help="generation processes"
     )
     parser.add_argument(
+        "--genera",
+        default=None,
+        choices=sorted(GENERA_CAPS),
+        help="the clouds' genera cap, over the preset's (CloudSettings.genera)",
+    )
+    parser.add_argument(
         "--frame-cap",
         type=int,
         default=None,
@@ -174,6 +181,8 @@ def settings_from_args(args: argparse.Namespace) -> WorldSettings:
             settings = settings.with_section_level(section, level)
     if args.workers is not None:
         settings = settings.with_value("terrain", "workers", args.workers)
+    if getattr(args, "genera", None) is not None:
+        settings = settings.with_value("clouds", "genera", args.genera)
     if args.frame_cap is not None:
         settings = settings.with_value("display", "frame_cap", args.frame_cap)
     render = {
@@ -283,7 +292,7 @@ def prominence_view_pose(demo, radii: float | None) -> tuple | None:
     """
     world = demo.world.world
     disc = world.star_disc
-    if disc is None or disc.prominences is None or disc.prominences.count == 0:
+    if disc is None or disc.prominences is None or disc.prominences.alive_count == 0:
         return None
     from world_builder.sky.prominences import instances
 

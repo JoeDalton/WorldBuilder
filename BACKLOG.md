@@ -71,18 +71,18 @@ Raised after the clouds' motion
   names, one exposure. Then (2026-12-03): one `climate` key (the terrain's
   temperatures and humidity moved into the body's), every key of the block
   renamed to say what it is, and the `cumulus` cap (LOW, MID). Left:
-  - **the genera march's cost**: with the same weather, drawing the
-    weather's genera costs more than the one cumulus field at 2560 x 1440
-    (three_planets, HIGH, old seeds, frame_profile 120 frames, median ms,
-    2026-12-03: cumulus cap / genera ground 10.2 / 10.3, in_clouds
-    9.8 / 10.3, clouds_low 8.3 / 9.7, high 7.3 / 9.0; the clouds' own
-    1.5-1.8 -> 2.6 at clouds_low, 2.35 -> 3.7 at high; a first run on
-    2026-12-02 gave +1.2-2.9 ms), and
-    capping them at the convective genus barely helps (the march itself,
-    not the genera count). HIGH and ULTRA pay it; LOW and MID draw the one
-    field (`CloudSettings.genera: cumulus`). Profile the genera march
-    (`cloud_bench.py --genera`, `frame_profile.py`) and bring HIGH back
-    under the 160 FPS budget;
+  - **the genera's remaining cost**: profiled and mostly fixed on
+    2026-12-03 (clouds.md, "Empty-space skipping"): the march stepped
+    through the convective band's 8.3 km of clear air above fair-weather
+    cumulus and under no cover (95 % of its steps), and the ground's
+    shadow marched for ground above the stratus's 600 m base. At 2560 x 1440
+    (three_planets, HIGH, 120 frames, median ms, genera / cumulus cap) the
+    frames are now ground 10.00 / 9.59, in_clouds 8.77 / 8.40, clouds_low
+    10.28 / 10.84, high 8.15 / 7.58 (were +0.5, +0.5, +1.3, +2.2 ms). Left,
+    0.2-0.5 ms: the march from 20 km up (1.95 / 1.48: the skip stops where
+    the far mean starts), the per-genus loops of the ground's shadow (four
+    genera against two), and a share of the frame outside the clouds' own
+    passes not yet found;
   - **presets that place their own towers** (`thunderstorms` its
     cumulonimbus, `squall_line` its line, `cold_front` its towers): today a
     tower is a `tower_pin` placed by hand beside the preset;

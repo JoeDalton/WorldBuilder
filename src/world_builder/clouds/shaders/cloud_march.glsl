@@ -74,6 +74,12 @@ uniform sampler3D uCurlNoise;
 uniform float uCurlStrength;
 uniform float uCurlFrequency;
 uniform ivec2 uBlock;            // view pixels per march pixel, across and up
+// The clouds' highest top over each texel and its neighbours, metres above
+// sea level, a channel a sky band (march.cloud_top_cube; nearest), 0 where
+// no genus of the band has coverage; and how far along the ground a texel's
+// value holds (march.cloud_top_skip), metres.
+uniform samplerCube uCloudTops;
+uniform float uCloudTopSkip;
 uniform ivec2 uOffset;           // the pixel traced in each block this frame
 uniform vec2  uViewSize;         // the view, pixels
 
@@ -851,6 +857,55 @@ float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
     return density;
 }
 
+// How far along a ray a band's genera (a bit each) all keep their shapes
+// (genusDensity's shading 1: a pixel under 0.15 of the feature): beyond, a
+// genus's far mean fills its whole slab, which emptySkip must not cut (a far
+// convective field's mean packed under its local top instead aliased into
+// blocks seen from orbit, the march's long far steps hitting or missing it).
+float nearReach(int genera) {
+    float reach = 1e30;
+    for (int g = 0; g < MAX_GENERA; ++g) {
+        if (((genera >> g) & 1) == 0) {
+            continue;
+        }
+        Field f = getField(g * DETAIL_LEVELS);  // its levels share the scale
+        float feature = NOISE_FEATURE_UNITS / (f.noiseScale.x * f.octaveScales.x);
+#ifdef CLOUD_RECIPES
+        if ((f.recipe & RECIPE_WORLEY) != 0) {
+            feature = min(feature, f.cellSize);
+        }
+#endif
+        reach = min(reach, 0.15 * feature / uPixelAngle);
+    }
+    return reach;
+}
+
+// Clear air (empty-space skipping): a sample above its band's highest
+// cloud top there (uCloudTops) has no cloud, and neither has the sky within
+// uCloudTopSkip of it along the ground and above that top. Returns how far
+// along the ray (unit dir) from p that holds, 0 where p may hold a cloud:
+// rising, the ground's reach; sinking, until the ray could come down to the
+// top (a straight line's height stays above its tangent's, on the safe
+// side). The march's steps through a convective band's 8 km above
+// fair-weather cumulus, or where its weather has no coverage, were most of
+// the genera's cost (95 % of their steps; clouds.md, "Empty-space
+// skipping").
+float emptySkip(vec3 p, vec3 dir, int band) {
+    if ((uCloudDebug & 32768) != 0) {
+        return 0.0;  // no skipping (comparisons)
+    }
+    float above = heightOf(p) - texture(uCloudTops, p)[band];
+    if (above <= 0.0) {
+        return 0.0;
+    }
+    float mu = dot(dir, normalize(p));
+    float skip = uCloudTopSkip / sqrt(max(1.0 - mu * mu, 1e-6));
+    if (mu < 0.0) {
+        skip = min(skip, above / -mu);
+    }
+    return skip;
+}
+
 // Whether the light taken litAt metres along the ray is stale at t
 // (uLightRefresh): t past growth x litAt and past litAt + the least distance.
 bool lightStale(float t, float litAt) {
@@ -1050,6 +1105,7 @@ void main() {
         // a test of the band per sample, cost 0.1-0.6 ms more between the
         // towers (cloud_bench --genera, 2560 x 1440).
         bool alone = (genera & (genera - 1)) == 0;
+        float skipReach = nearReach(genera);  // emptySkip's
         int only = 0;  // its genus
         while (only < MAX_GENERA - 1 && ((genera >> only) & 1) == 0) {
             ++only;
@@ -1063,8 +1119,14 @@ void main() {
             }
             float t = a + dt * jitter;
             steps++;
-            int level = layerAt(t);
             vec3 p = camPos + dir * t;
+            float skip = t < skipReach ? emptySkip(p, dir, bandOf[s]) : 0.0;
+            if (skip > 0.0) {
+                a = max(a + dt, t + skip);
+                ++emptySteps;
+                continue;
+            }
+            int level = layerAt(t);
             float shading, farCoverage;
             int layer = only * DETAIL_LEVELS + level;
             if (layer != current) {
@@ -1120,8 +1182,14 @@ void main() {
             }
             float t = a + dt * jitter;
             steps++;
-            int level = layerAt(t);
             vec3 p = camPos + dir * t;
+            float skip = t < skipReach ? emptySkip(p, dir, bandOf[s]) : 0.0;
+            if (skip > 0.0) {
+                a = max(a + dt, t + skip);
+                ++emptySteps;
+                continue;
+            }
+            int level = layerAt(t);
             float shading, farCoverage;
             float height = heightOf(p);
             float sigma = 0.0;

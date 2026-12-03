@@ -770,7 +770,7 @@ class WorldDemo(ShowBase):
         disc = self.world.world.star_disc
         if disc is None or disc.corona is None:
             return "none"
-        return disc.corona.field.value
+        return disc.corona.magnetic_field_shape.value
 
     def _cycle_corona(self) -> None:
         """The star's corona: its file's field, the other one, none, and
@@ -783,8 +783,8 @@ class WorldDemo(ShowBase):
         own = star.corona
         other = replace(
             own,
-            field=CoronaField.RAYS
-            if own.field is CoronaField.DIPOLE
+            magnetic_field_shape=CoronaField.RAYS
+            if own.magnetic_field_shape is CoronaField.DIPOLE
             else CoronaField.DIPOLE,
         )
         cycle = [own, other, None]

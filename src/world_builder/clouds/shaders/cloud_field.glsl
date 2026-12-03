@@ -1739,7 +1739,15 @@ float planetCloudShadow(vec3 p, vec3 dir, int maxSteps, float footprint) {
                                 texel)) {
         depth = texel.r;
     } else {
-        depth = skyShadowDepth(p, dir, maxSteps);
+        // Ground in the bands' shell (above the lowest base: with the genera,
+        // the stratus's 600 m): the maps' levels past p (cloudMapLevelsAt, as
+        // the clouds' own lighting), the march where they do not hold it.
+        float before, beyond, total;
+        float held = cloudMapLevelsAt(p, dir, 0.0, 0.0, before, beyond, total);
+        depth = max(total - before, 0.0);
+        if (held < 1.0) {
+            depth = mix(skyShadowDepth(p, dir, maxSteps), depth, held);
+        }
     }
     return mix(exp2(-depth), mean, far);
 }

@@ -1261,6 +1261,34 @@ cloud). Here each pixel steps along its own ray:
   maximum somewhere in any 500 m, so no bound on it falls under the
   threshold (the exact bound, from the texels each octave's filter
   touches, did in 0.004 % of the cells).
+- **Empty-space skipping** (`emptySkip`; `march.cloud_top_cube`): what *can*
+  be proven clear is the sky the weather leaves empty, where a genus has no
+  coverage, and above a convective field's local top (its convective depth's,
+  `noise.top_fraction`; the slab's where an anvil spreads). A coarse cube map
+  (`uCloudTops`, 64 texels a face, about 14 km on a 600 km planet) holds, for
+  each sky band, the highest its genera reach over each texel *and its
+  neighbours* (pooled from the weather, then dilated a texel all round,
+  across the faces' seams). A sample above it is in clear air, and so is
+  everything within `cloud_top_skip` of it along the ground at that height
+  (a texel's narrowest span, less a margin): the march jumps that far along
+  the ray (or down to the map's top, for a descending ray), one texture read
+  instead of the field's. The steps' grid is unchanged where it samples: a
+  skipped stretch only moves the next sample to the first step past it. The
+  test (`test_clouds_top_map.py`) checks that no point within the skip reads
+  a higher top than the sample's texel. It is built once with the weather.
+  It skips only out to where the band's genera keep their shapes
+  (`nearReach`: genusDensity's shading still 1): farther, a genus's far mean
+  fills its whole slab as a homogeneous haze, which the skip must not cut.
+  (Packing that mean under the local top instead aliased into blocks seen
+  from orbit, the far steps hitting or missing a thin layer.)
+  Why it matters: the march's cost follows its steps through the bands'
+  volume, not the cloud's. The genera's convective band is 8.3 km tall
+  (2,200-10,500 m, for the towers) against the cumulus cap's 1 km, and the
+  stratus adds a second band; at the same weather 95 % of the genera's
+  steps were in clear air, 77-88 % of them above the local top seen from
+  above, 92 % under no cover seen from the ground. With the skip the genera's
+  march costs about what the cumulus cap's does (see "What it costs").
+  `uCloudDebug` bit 32768 turns it off, for comparisons.
 - **The field** with the octaves of its distance band
   (`CloudSettings.shell_octaves` over the `octave_bands` bands of
   `field_setup.octave_bands`, each twice as far as the last; a band's
@@ -1437,6 +1465,10 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
 (`_GroundShadow`, `ground_shadow.frag`): from the same depth (the view's,
 last frame's), at half the view's resolution, the clouds' shadow at each texel's scene point (all the
 genera's: `planetCloudShadow`, as the terrain's per pixel), and the distance there.
+Ground under the bands reads the shadow maps; ground inside the bands' shell
+(above the lowest base: 600 m with the stratus) reads their levels past it
+(`cloudMapLevelsAt`, as the clouds' own lighting), and marches only where the
+maps do not hold it: marching there cost the genera 0.4 ms at `clouds_low`.
 The terrain and the sea read it back by their distance (`groundShadowAt`) and
 shade it per pixel only where no texel agrees, and in the sea's reflection
 (shadows.md, "The clouds' shadow on the view's ground"; performance.md §33).
@@ -1448,7 +1480,13 @@ in pixels.
 
 **What it costs** (performance §20, §23, §32, §35): measured against the
 billboards while they lived, 1.3-2 times their cost over open sky on a weak
-GPU, the same inside the slab, two-fifths in a dense cloud.
+GPU, the same inside the slab, two-fifths in a dense cloud. The weather's
+genera (HIGH) against the cumulus cap (LOW, MID), same weather, 2560 x 1440,
+three_planets, median of 120 frames, 2026-12-03: the march 1.73 / 1.49 ms
+from the ground, 0.99 / 0.80 in the clouds, 2.04 / 2.70 at `clouds_low`,
+1.95 / 1.48 from 20 km up (3.4 and 3.5 ms at the last two before the
+empty-space skipping), and the frames 10.00 / 9.59, 8.77 / 8.40,
+10.28 / 10.84, 8.15 / 7.58.
 
 ## Motion
 

@@ -46,6 +46,10 @@ _FACES = np.array(
 )
 
 
+#: The faces' axes (:data:`_FACES`), for the other cube maps' builders
+CUBE_FACES = _FACES
+
+
 def cube_directions(size: int) -> np.ndarray:
     """:returns: (6, size, size, 3) unit directions of every texel centre,
     [face, row (t), column (s)]"""
