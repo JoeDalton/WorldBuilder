@@ -73,6 +73,7 @@ from world_builder.clouds.weather import (
     shift_table,
     synoptic_channels,
     synoptic_cube,
+    texel_footprint,
 )
 from world_builder.clouds.weather import (
     upper_stream as weather_upper_stream,
@@ -879,7 +880,8 @@ def _weather_channels(
 ) -> np.ndarray:
     """The weather's genus channels *names* (:data:`weather.SYNOPTIC_CHANNELS`)
     at the cube's directions, smooth, upsampled from its own map (evaluated
-    directly round a tropical cyclone: :func:`weather.synoptic_channels`);
+    directly round a tropical cyclone, averaged over a texel:
+    :func:`weather.synoptic_channels`);
     zeros unless *on*.
 
     :returns: (6 * size * size, len(names)) float64
@@ -887,7 +889,8 @@ def _weather_channels(
     if not on:
         return np.zeros((6 * size * size, len(names)))
     dirs = cube_directions(size).reshape(-1, 3)
-    return synoptic_channels(spec.weather, dirs, tuple(names))
+    # the storm's pattern averaged over a texel (no staircase in the lookup)
+    return synoptic_channels(spec.weather, dirs, tuple(names), texel_footprint(size))
 
 
 @functools.cache
@@ -950,7 +953,9 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
         :func:`sky.starfield.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
-    convective = synoptic_channels(spec.weather, dirs, ("convective",))[:, 0]
+    convective = synoptic_channels(
+        spec.weather, dirs, ("convective",), texel_footprint(size)
+    )[:, 0]
     if not spec.background:
         convective = np.zeros(len(dirs))
     weather = _weather_channels(spec, ("depth", "shelf"), size, spec.background)

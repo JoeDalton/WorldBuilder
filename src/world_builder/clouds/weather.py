@@ -46,6 +46,7 @@ import functools
 import math
 import zlib
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from panda3d.core import SamplerState, Texture
@@ -651,9 +652,17 @@ def synoptic_cube(spec: WeatherSpec, size: int = WEATHER_SIZE) -> np.ndarray:
 def _synoptic_cube(spec: WeatherSpec, size: int) -> np.ndarray:
     planet = Planet(spec.planet)
     dirs = cube_directions(size).reshape(-1, 3)
-    out = genus_fields(spec, dirs, planet, _climate_gridded(spec, planet))
+    climate = _climate_gridded(spec, planet)
+    out = genus_fields(spec, dirs, planet, climate)
     channels = [out.convective, out.depth, out.shelf] + [out.layers[g] for g in LAYERS]
-    cube = np.stack(channels, axis=-1).reshape(6, size, size, len(channels))
+    values = np.stack(channels, axis=-1)
+    # A tropical cyclone's pattern prefiltered to the texels (synoptic_channels)
+    idx = storm_texels(spec, dirs)
+    if len(idx):
+        values[idx] = _storm_channels(
+            spec, dirs[idx], SYNOPTIC_CHANNELS, texel_footprint(size), planet, climate
+        )
+    cube = values.reshape(6, size, size, len(channels))
     return cube.astype(np.float32)
 
 
@@ -681,12 +690,80 @@ def storm_texels(spec: WeatherSpec, dirs: np.ndarray) -> np.ndarray:
     return np.nonzero(near)[0]
 
 
-def synoptic_channels(spec: WeatherSpec, dirs: np.ndarray, names: tuple) -> np.ndarray:
+def texel_footprint(size: int) -> float:
+    """A cube map's widest texel, radians: at a face's centre (2 / size; a
+    face's corner's are a third as wide). :func:`synoptic_channels`'s
+    footprint for maps of *size* texels a face edge."""
+    return 2.0 / size
+
+
+#: The prefilter of a tropical cyclone's pattern (synoptic_channels): a
+#: Gaussian of one texel's deviation, sampled STORM_TAPS x STORM_TAPS at
+#: half a texel's spacing in the tangent plane.
+STORM_TAPS = 5
+
+
+def _storm_stencil(dirs: np.ndarray, footprint: float) -> tuple:
+    """Each of *dirs* and the points round it the prefilter averages.
+
+    :returns: ((N * STORM_TAPS**2, 3) unit directions, point by point;
+        (STORM_TAPS**2,) weights summing to 1)
+    """
+    k = np.arange(STORM_TAPS) - (STORM_TAPS - 1) / 2.0
+    a, b = (v.ravel() * 0.5 for v in np.meshgrid(k, k))  # texels
+    weights = np.exp(-0.5 * (a * a + b * b))
+    weights /= weights.sum()
+    east = np.cross([0.0, 0.0, 1.0], dirs)
+    polar = np.linalg.norm(east, axis=1) < 1e-9
+    east[polar] = np.cross([1.0, 0.0, 0.0], dirs[polar])
+    east /= np.linalg.norm(east, axis=1, keepdims=True)
+    north = np.cross(dirs, east)
+    out = dirs[:, None, :] + footprint * (
+        a[None, :, None] * east[:, None, :] + b[None, :, None] * north[:, None, :]
+    )
+    out /= np.linalg.norm(out, axis=2, keepdims=True)
+    return out.reshape(-1, 3), weights
+
+
+def _storm_channels(
+    spec: WeatherSpec,
+    dirs: np.ndarray,
+    names: tuple,
+    footprint: float,
+    planet: Any,
+    climate: Any,
+) -> np.ndarray:
+    """The channels *names* evaluated at *dirs* (:func:`genus_fields`),
+    averaged over *footprint* (:func:`_storm_stencil`; 0: at each).
+
+    :returns: (N, len(names)) float64
+    """
+    points, weights = (
+        _storm_stencil(dirs, footprint) if footprint > 0.0 else (dirs, np.ones(1))
+    )
+    fields = genus_fields(spec, points, planet, climate)
+    channels = {
+        "convective": fields.convective,
+        "depth": fields.depth,
+        "shelf": fields.shelf,
+        **fields.layers,
+    }
+    values = np.stack([channels[n] for n in names], axis=-1)
+    return np.einsum("ntc,t->nc", values.reshape(len(dirs), len(weights), -1), weights)
+
+
+def synoptic_channels(
+    spec: WeatherSpec, dirs: np.ndarray, names: tuple, footprint: float = 0.0
+) -> np.ndarray:
     """The weather's genus channels *names* (:data:`SYNOPTIC_CHANNELS`) at
     *dirs*: bilinear from :func:`synoptic_cube`, but evaluated directly
     within a tropical cyclone's pattern (:func:`storm_texels`), whose eye
     and bands are finer than the cube's texels.
 
+    :param footprint: the texels' width the channels are for, radians: the
+        pattern averaged over it first (:func:`_storm_stencil`; its edges
+        are sharper than a texel, and a bilinear lookup draws an edge that
+        sharp as a staircase along the texels). 0: at each point
     :returns: (N, len(names)) float64
     """
     dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
@@ -694,14 +771,9 @@ def synoptic_channels(spec: WeatherSpec, dirs: np.ndarray, names: tuple) -> np.n
     out = sample_cube(synoptic_cube(spec)[..., picks], dirs).astype(np.float64)
     idx = storm_texels(spec, dirs)
     if len(idx):
-        fields = genus_fields(spec, dirs[idx], None, _gridded_climate(spec))
-        channels = {
-            "convective": fields.convective,
-            "depth": fields.depth,
-            "shelf": fields.shelf,
-            **fields.layers,
-        }
-        out[idx] = np.stack([channels[n] for n in names], axis=-1)
+        out[idx] = _storm_channels(
+            spec, dirs[idx], names, footprint, None, _gridded_climate(spec)
+        )
     return out
 
 

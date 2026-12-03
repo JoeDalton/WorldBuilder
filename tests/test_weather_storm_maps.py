@@ -20,6 +20,7 @@ from world_builder.clouds.weather import (
     storm_texels,
     synoptic_channels,
     synoptic_cube,
+    texel_footprint,
 )
 from world_builder.sky.starfield import padded_cube_directions
 from world_builder.terrain.chart import dirs_from_latlon
@@ -84,3 +85,45 @@ def test_storm_texels_evaluated_directly(stormy):
     )
     eye = synoptic_channels(stormy, dirs_from_latlon(*STORM), ("convective",))
     assert eye[0, 0] < 0.1
+
+
+def _texel_error(values: np.ndarray, per_texel: int) -> np.ndarray:
+    """The most a lookup interpolating between texel-spaced samples of
+    *values* (each column a channel along a line, *per_texel* samples a
+    texel) misses them by, over the texel grid's every phase."""
+    x = np.arange(len(values), dtype=np.float64)
+    worst = np.zeros(values.shape[1])
+    for phase in range(per_texel):
+        knots = np.arange(phase, len(values), per_texel)
+        span = slice(knots[0], knots[-1])
+        for c in range(values.shape[1]):
+            rebuilt = np.interp(x, x[knots], values[knots, c])
+            worst[c] = max(worst[c], np.abs(rebuilt - values[:, c])[span].max())
+    return worst
+
+
+def test_storm_texels_are_prefiltered_to_the_maps_texels(stormy):
+    """Evaluated for a cube of texels *footprint* wide, the storm's pattern
+    is averaged over a texel's footprint first: interpolated between its
+    texels it is what it is between them (no detail finer than they hold:
+    a bilinear lookup draws an edge sharper than a texel as a staircase
+    along them, the storm's edges from orbit); the eye stays clear."""
+    from world_builder.clouds.genera import GENUS_SIZE
+
+    radius = stormy.planet.radius_m
+    texel = texel_footprint(GENUS_SIZE)
+    centre = dirs_from_latlon(*STORM)[0]
+    east = np.cross([0.0, 0.0, 1.0], centre)
+    east /= np.linalg.norm(east)
+    north = np.cross(centre, east)
+    s = np.arange(-60e3, 60e3, 0.1 * texel * radius) / radius
+    names = ("convective", "depth", "cirrostratus")
+    for axis in (east, north, (east + north) / np.sqrt(2.0)):
+        d = centre + s[:, None] * axis
+        d /= np.linalg.norm(d, axis=1, keepdims=True)
+        sharp = synoptic_channels(stormy, d, names)
+        got = synoptic_channels(stormy, d, names, footprint=texel)
+        assert np.all(_texel_error(got, 10) < 0.12), _texel_error(got, 10)
+        assert _texel_error(sharp, 10)[0] > 0.3  # unfiltered: the staircase
+        eye = np.abs(s) < 1e3 / radius
+        assert got[eye, 0].max() < 0.1
