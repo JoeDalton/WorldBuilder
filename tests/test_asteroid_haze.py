@@ -322,6 +322,9 @@ def test_the_haze_starts_at_the_near_plane(window, ring, reversed_view):
         pytest.skip("standard depth with clip control: no camera draws so")
     view = None
     if reversed_view:
+        # The view's scene buffer takes the window's clear colour when made:
+        # _shoot's black, not Panda's grey (alone, or first on a worker)
+        window.set_background_color(0, 0, 0, 1)
         view = ReversedDepthCamera(window, near=10.0)
         ring.haze.set_depth_mode(view.mode)
     try:

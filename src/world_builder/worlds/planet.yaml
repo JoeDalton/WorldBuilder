@@ -183,7 +183,7 @@ climate:                          # its temperatures, humidity and weather (Clim
       preset: hurricane
       long_axis_heading_deg: null # compass; null: 90, the westerlies'
     - type: tower_pin             # one genus's disc, painted over the weather
-      lat_deg: 15.0               # 120 km east of the hurricane's eye, past its outflow arms
+      lat_deg: 15.0               # 330 km east of the hurricane's eye, well clear of it
       lon_deg: 83.0
       genus: cumulonimbus
       radius_m: 6000.0            # fades out over its outer third
