@@ -81,8 +81,35 @@ Raised after the clouds' motion
     10.28 / 10.84, high 8.15 / 7.58 (were +0.5, +0.5, +1.3, +2.2 ms). Left,
     0.2-0.5 ms: the march from 20 km up (1.95 / 1.48: the skip stops where
     the far mean starts), the per-genus loops of the ground's shadow (four
-    genera against two), and a share of the frame outside the clouds' own
-    passes not yet found;
+    genera against two), and the sea's reflection's terrain shading the
+    clouds' shadow per pixel over the four (0.05-0.14 ms). frame_profile
+    (120 frames) puts the rest in the clouds' part (+0.17 to +0.36 ms), the
+    CPU's step equal; the parts' remainder is the runs' noise;
+  - **what is left to cut in the clouds at the same image** (profiled
+    2026-12-03, HIGH, the weather's genera, three_planets, 2560 x 1440,
+    120 frames, median ms, ground / in_clouds / clouds_low / high; the
+    scratch probe toggled each pass or `uCloudDebug` bit against the frame):
+    the march 1.74 / 0.98 / 2.05 / 1.96 (its lighting 0.27 / 0.34 / 0.68 /
+    0.45, the sun depth 0.11-0.29 of that, the billows 0.07-0.25), the
+    ground-shadow pass 0.55 / 0.47 / 0.88 / 0.67, the bakes (shadow maps,
+    light volume) 0.10-0.13, the resolve and composite about 0.2-0.3.
+    - **The ground-shadow pass is the one exact saving left** (0.5-0.9 ms
+      for a half-resolution pass that mostly reads a map texel):
+      `planetCloudShadow` loops over every genus (four on HIGH: a chord, a
+      weather read, the far fade, the far table) before it reads the map.
+      Profile inside it, then read the map first and make the per-genus
+      work conditional: perhaps 0.3-0.6 ms.
+    - **The march's stepping** (about 1.3-1.5 ms less its lighting) has
+      little exact headroom: each sample already stops early where the
+      octaves to come cannot reach the threshold, the empty-space skip takes
+      the sky the weather proves empty, and the steps left in clear air are
+      the noise's gaps inside covered areas (no bound proves them clear:
+      "No longer steps in clear air"); a finer top map would not help, the
+      coverage being positive across a broken cumulus field.
+    - **Savings that change the look slightly**: skipping the far mean's
+      haze (an analytic integral of it, past where the skip stops, which
+      costs the view from 20 km up 0.5 ms against the cumulus cap), the
+      light refreshed less often along a ray, fewer sun-depth steps;
   - **presets that place their own towers** (`thunderstorms` its
     cumulonimbus, `squall_line` its line, `cold_front` its towers): today a
     tower is a `tower_pin` placed by hand beside the preset;

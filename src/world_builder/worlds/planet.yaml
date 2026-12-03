@@ -176,7 +176,12 @@ climate:                          # its temperatures, humidity and weather (Clim
     snapshot_time_s: 0.0          # the moment the weather is taken at, seconds (the systems stand; the clouds drift)
     pressure_systems: true        # false for a weather without lows, highs or tropical cyclones
     thermal_equator_lat_deg: 0.0  # latitude the weather's belts are centred on, degrees north (0: equinox; the seasons move it)
-    pins: []                      # presets and towers placed at lat/lon, the systems formed round them
+    pins:                         # presets and towers placed at lat/lon, the systems formed round them
+    - type: system_pin            # a synoptic preset: the systems form round it
+      lat_deg: 15.0               # open, 30 C sea, mid cyclone band (5-25 here)
+      lon_deg: 51.0
+      preset: hurricane
+      long_axis_heading_deg: null # compass; null: 90, the westerlies'
     upper_wind:                   # the wind near the tropopause, blowing the cirrus and the anvils (UpperWindLook)
       jet_stream_by_latitude: null  # (|latitude| degrees, eastward wind) control points of a steady wind replacing the jets; null: the planet's own
       pressure_system_wind_ratio: 0.8  # the lows' and highs' upper wind at its fastest, relative to the fastest jet's
