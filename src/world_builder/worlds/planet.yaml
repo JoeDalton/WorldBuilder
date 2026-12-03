@@ -182,6 +182,12 @@ climate:                          # its temperatures, humidity and weather (Clim
       lon_deg: 51.0
       preset: hurricane
       long_axis_heading_deg: null # compass; null: 90, the westerlies'
+    - type: tower_pin             # one genus's disc, painted over the weather
+      lat_deg: 15.0               # 120 km east of the hurricane's eye, past its outflow arms
+      lon_deg: 83.0
+      genus: cumulonimbus
+      radius_m: 6000.0            # fades out over its outer third
+      core_coverage: 1.0          # every column at its core holds cloud
     upper_wind:                   # the wind near the tropopause, blowing the cirrus and the anvils (UpperWindLook)
       jet_stream_by_latitude: null  # (|latitude| degrees, eastward wind) control points of a steady wind replacing the jets; null: the planet's own
       pressure_system_wind_ratio: 0.8  # the lows' and highs' upper wind at its fastest, relative to the fastest jet's
