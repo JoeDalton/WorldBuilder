@@ -23,6 +23,7 @@ clouds".
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import numpy as np
@@ -32,6 +33,7 @@ from panda3d.core import NodePath
 from world_builder.atmosphere import Atmospheres
 from world_builder.clouds.cloud import PRESETS, CloudSettings, CloudType
 from world_builder.clouds.genera import HIGH_SLAB, GeneraSpec, genus_specs
+from world_builder.clouds.lightning import LightningScheduler, storm_sites
 from world_builder.clouds.march import MAX_SKY_BANDS, CloudMarch, sky_bands
 from world_builder.clouds.motion import (
     STILL,
@@ -44,6 +46,12 @@ from world_builder.clouds.motion import (
 )
 from world_builder.clouds.noise import MAX_GENERA, DensityField
 from world_builder.clouds.weather import WeatherSpec
+from world_builder.lightning_light import (
+    BoltLight,
+    clear_lightning_light,
+    set_lightning_light,
+)
+from world_builder.plasma import BoltShape, PlasmaBolts
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import PlanetSpec
 
@@ -295,6 +303,20 @@ class PlanetClouds:
         # volume.
         self._shadow_nodes: list[NodePath] = []
         self.volume = self._make_volume(settings)
+        # Lightning (clouds.lightning): the storms' scheduler, made with the
+        # genera; its bolts (plasma.PlasmaBolts) once there is a view.
+        self.lightning: LightningScheduler | None = None
+        self.bolts: PlasmaBolts | None = None
+        self._bolt_shape = BoltShape()
+        self._struck: set[tuple[int, int, int]] = set()
+        self._still_motion = None  # the clouds at time 0 (lightning's carry)
+        self.lightning_on = bool(settings.lightning)
+        self._lit_scene = False  # this planet's lightning lights the scene
+        if genera is not None:
+            base, thickness = self.volume.genus_slab(0)
+            sites = storm_sites(genera, base, base + thickness)
+            if sites:
+                self.lightning = LightningScheduler(sites, self.radius)
 
     def _make_volume(self, settings: CloudSettings) -> CloudMarch:
         volume = CloudMarch(self.root, settings=settings, **self._volume_args)
@@ -315,8 +337,16 @@ class PlanetClouds:
 
         :param settings: the new settings
         """
+        old = self._settings
         self._settings = settings
-        self.volume.set_settings(settings)
+        self.set_lightning(settings.lightning)
+        # Lightning alone is the clouds' own to switch: the march repacks
+        # on any change it is given.
+        lightning = {"lightning", "lightning_light", "lightning_flashes"}
+        if set(old.changes(settings)) - lightning:
+            self.volume.set_settings(settings)
+        else:
+            self.volume.set_flash_mode(settings.lightning_flashes)
 
     def bind_maps(self, bind: Callable[[NodePath], None]) -> None:
         """Have a raymarched volume read a body's cloud shadow maps for its own
@@ -445,6 +475,8 @@ class PlanetClouds:
         times the look's own), kept for a new volume."""
         self._volume_args["exposure"] = float(exposure)
         self.volume.set_exposure(exposure)
+        if self.bolts is not None:
+            self.bolts.set_exposure(exposure)
 
     def set_sky_light(self, strength: float) -> None:
         """The sky's (ambient) light on the clouds, as ``sky_strength``."""
@@ -459,6 +491,8 @@ class PlanetClouds:
         :param volume_scale: the volume's pixels over the view's
         """
         self.volume.set_pixel_angle(radians * volume_scale)
+        if self.bolts is not None:
+            self.bolts.set_pixel_angle(radians)
 
     def set_debug(self, flags: int) -> None:
         """Profiling switches (cloud_field.glsl's ``uCloudDebug`` bits).
@@ -495,6 +529,11 @@ class PlanetClouds:
         else:
             self.root.hide()
         self.volume.set_visible(visible)
+        if self.bolts is not None:
+            if visible:
+                self.bolts.root.show()
+            else:
+                self.bolts.root.hide()
 
     def use_depth_camera(self, app: Any, depth: ReversedDepthCamera) -> None:
         """The game's depth camera, which a raymarched volume draws its
@@ -505,6 +544,11 @@ class PlanetClouds:
         """
         self._camera = (app, depth)
         self.volume.attach(app, depth)
+        if self.lightning is not None:
+            if self.bolts is None:
+                self.bolts = PlasmaBolts(app.render, name="lightning")
+                self.bolts.set_exposure(self._volume_args.get("exposure", 0.9))
+            self.bolts.set_depth_mode(depth.mode)
 
     def update(
         self, camera_world: ArrayLike, camera_render: ArrayLike = (0.0, 0.0, 0.0)
@@ -515,10 +559,103 @@ class PlanetClouds:
         :param camera_render: camera in the render frame (the origin when
             the scene is drawn camera-relative)
         """
+        time_s = float(self._clock()) if self._clock is not None else 0.0
         if self._wind is not None:
-            time_s = float(self._clock()) if self._clock is not None else 0.0
             self.set_time(time_s)
+        self._update_lightning(time_s, camera_world, camera_render)
         self.volume.update(camera_world, camera_render)
+
+    def set_lightning(self, on: bool) -> None:
+        """Lightning in the storms on or off (none without storms)."""
+        self.lightning_on = bool(on)
+        if not on:
+            self.volume.set_flashes([])
+            if self._lit_scene:
+                clear_lightning_light()
+                self._lit_scene = False
+            if self.bolts is not None:
+                self.bolts.clear()
+            self._struck.clear()
+
+    def _light_scene(self, time_s, camera, lit, flashes) -> None:
+        """The lit bolts as line lights on the scene, the flashes as its sky
+        light brightened (lightning_light.glsl), with
+        ``CloudSettings.lightning_light``."""
+        if not self._settings.lightning_light:
+            if self._lit_scene:
+                clear_lightning_light()
+                self._lit_scene = False
+            return
+        rates = self.lightning.rates
+        colour = np.asarray(rates.colour)
+        bolts = []
+        for strike in lit:
+            _, _, brightness = self.lightning.timeline.at(time_s - strike.start_s)
+            if brightness <= 0.0:
+                continue
+            a, b = strike.top - camera, strike.bottom - camera
+            ab = b - a
+            t = np.clip(-(a @ ab) / max(ab @ ab, 1e-9), 0.0, 1.0)
+            bolts.append(
+                (
+                    float(np.linalg.norm(a + ab * t)),
+                    BoltLight(a, b, rates.bolt_light * brightness * colour),
+                )
+            )
+        bolts.sort(key=lambda pair: pair[0])
+        ambient = np.zeros(3)
+        for flash in flashes:
+            d2 = float(np.sum((flash.position - camera) ** 2))
+            reach2 = rates.flash_ambient_reach_m**2
+            ambient += (
+                rates.flash_ambient * np.asarray(flash.light) * reach2 / (reach2 + d2)
+            )
+        set_lightning_light([light for _, light in bolts], ambient)
+        self._lit_scene = True
+
+    def _carry(self):
+        """:returns: a point at time 0 to where the wind has carried the
+        clouds now, None while they stand"""
+        motion = self.volume.motion
+        if self._wind is None or motion is None:
+            return None
+        if self._still_motion is None or self._still_motion.wind is not self.winds:
+            self._still_motion = motion_at(
+                self.winds, 0.0, self._wind_frame, self.radius
+            )
+        still = self._still_motion
+        return lambda point: motion.carried(still, point)
+
+    def _update_lightning(
+        self, time_s: float, camera_world: ArrayLike, camera_render: ArrayLike
+    ) -> None:
+        """Per frame: the storms' flashes in the clouds, their new bolts
+        struck, the lit ones animated."""
+        if self.lightning is None or not self.lightning_on:
+            return
+        camera = np.asarray(camera_world, dtype=np.float64) - self.volume.position
+        carry = self._carry()
+        flashes = self.lightning.flashes(time_s, camera, carry)
+        self.volume.set_flashes([(f.position, f.size, f.light) for f in flashes])
+        lit = self.lightning.strikes(time_s)
+        if carry is not None:  # where the wind has taken their clouds
+            lit = [replace(s, top=carry(s.top), bottom=carry(s.bottom)) for s in lit]
+        self._light_scene(time_s, camera, lit, flashes)
+        if self.bolts is None:
+            return
+        for strike in lit:
+            if strike.key in self._struck:
+                continue
+            self._struck.add(strike.key)
+            self.bolts.strike(
+                strike.branches(self._bolt_shape),
+                strike.start_s,
+                anchor=strike.top,
+                timeline=self.lightning.timeline,
+            )
+        self._struck &= {strike.key for strike in lit}
+        origin = np.asarray(camera_render, dtype=np.float64) - camera
+        self.bolts.update(time_s, origin)
 
     @property
     def wind(self) -> CloudWind | None:
@@ -575,4 +712,10 @@ class PlanetClouds:
     def remove(self) -> None:
         """Take the clouds off the scene and drop the volume's queued tiles."""
         self.volume.remove()
+        if self._lit_scene:
+            clear_lightning_light()
+            self._lit_scene = False
+        if self.bolts is not None:
+            self.bolts.destroy()
+            self.bolts = None
         self.root.remove_node()

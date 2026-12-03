@@ -324,6 +324,8 @@ class CloudBench(ShowBase):
         self.cam_world = np.array([0.0, 0.0, self.radius + 1000.0])
         self._orientation = LQuaternionf()
         self.sun = np.array([0.0, 0.0, 1.0])
+        #: (azimuth, elevation) over every pose's sun (--sun), or None
+        self.sun_override: tuple[float, float] | None = None
 
         world = WorldSettings()
         self.executor = ChunkExecutor(backend="process")
@@ -416,7 +418,8 @@ class CloudBench(ShowBase):
         altitude, heading, pitch, *offset = {**POSES, **GENERA_POSES}[name]
         if altitude is None:
             altitude = 2.0 * self.radius
-        self.place(altitude, heading, pitch, SUNS.get(name, (210.0, 35.0)), *offset)
+        sun = self.sun_override or SUNS.get(name, (210.0, 35.0))
+        self.place(altitude, heading, pitch, sun, *offset)
         return heading, pitch
 
     def look(self, position: np.ndarray, heading: float, pitch: float) -> None:
@@ -749,6 +752,27 @@ def main() -> None:
         action="store_true",
         help="the raymarch's steadiness, still and moving, against full resolution",
     )
+    parser.add_argument(
+        "--no-lightning",
+        action="store_true",
+        help="no lightning in the storms (--genera's cumulonimbus hold it; "
+        "--cloud-time picks the moment: a frozen clock, a repeatable strike)",
+    )
+    parser.add_argument(
+        "--sun",
+        type=float,
+        nargs=2,
+        default=None,
+        metavar=("AZIMUTH", "ELEVATION"),
+        help="the sun over every pose's, degrees (below 0: night, for lightning)",
+    )
+    parser.add_argument(
+        "--lightning-flashes",
+        choices=["depth", "marched"],
+        default=None,
+        help="how the flashes light the clouds (CloudSettings.lightning_flashes), "
+        "over the preset's",
+    )
     tools.add_clock_arguments(parser)  # the clouds frozen at 0 unless asked
     args = parser.parse_args()
 
@@ -756,6 +780,10 @@ def main() -> None:
     settings = CloudSettings.preset(QualityLevel(args.quality))
     if args.march_block is not None:
         settings = replace(settings, march_block=args.march_block)
+    if args.no_lightning:
+        settings = replace(settings, lightning=False)
+    if args.lightning_flashes is not None:
+        settings = replace(settings, lightning_flashes=args.lightning_flashes)
     bench = CloudBench(
         settings,
         cirrus=not args.no_cirrus,
@@ -764,6 +792,8 @@ def main() -> None:
         genera=args.genera,
         clock=tools.clock_from_args(args),
     )
+    if args.sun is not None:
+        bench.sun_override = tuple(args.sun)
     gsg = bench.win.get_gsg()
     renderer = gsg.get_driver_renderer()
     coverage = args.uniform_coverage
@@ -809,6 +839,7 @@ def bench_poses(bench: CloudBench, args: argparse.Namespace) -> None:
         header += f" {'spread':>7} {'p99':>6} {'grid':>6}"
     if steps:
         header += f" {'steps':>6}"
+    header += f" {'flashes':>7}"
     print(header)
     for name in args.pose or list(GENERA_POSES if args.genera else POSES):
         bench.place_pose(name)
@@ -856,6 +887,8 @@ def bench_poses(bench: CloudBench, args: argparse.Namespace) -> None:
             red = lit[..., 0].astype(np.float64)[mask] / 255.0
             mean_steps = red.mean() * bench.settings.march_steps if red.size else 0.0
             line += f" {mean_steps:>6.1f}"
+        # Lightning's flashes lit (the flash pass drawn while any is)
+        line += f" {bench.clouds.volume.flash_count:>7}"
         print(line + ("" if settled else "  TIMEOUT"))
 
 

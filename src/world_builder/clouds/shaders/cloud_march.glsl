@@ -939,6 +939,7 @@ bool lightStale(float t, float litAt) {
         && t > max(uLightRefresh.y * litAt, litAt + uLightRefresh.x);
 }
 
+#ifndef CLOUD_FLASH_PASS  // cloud_flash_pass.glsl has a main of its own
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy) * uBlock + uOffset;
     if (any(greaterThanEqual(vec2(pixel), uViewSize))) {
@@ -1329,3 +1330,4 @@ void main() {
     fragColour = vec4(colour * alpha, alpha);  // premultiplied "over"
     fragDistance = vec4(weightedDistance / covered / KM, sceneKm, 0.0, 1.0);
 }
+#endif  // CLOUD_FLASH_PASS

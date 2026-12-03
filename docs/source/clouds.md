@@ -1623,6 +1623,112 @@ at the tops) needs two phases crossfaded with a histogram-preserving blend
 cyclones swirl); a lean of the towers
 downwind.
 
+## Lightning
+
+[`lightning.py`](../../src/world_builder/clouds/lightning.py) puts lightning
+in the storms whose places are known: a `GeneraSpec`'s cumulonimbus features
+(their core) and the weather's THUNDERSTORMS pins (a cluster
+`THUNDERSTORM_RADIUS` cyclone radii wide), `storm_sites`. It follows al-ro's
+"ray marched lightning with a volumetric cloud" (Shadertoy), which has two
+kinds:
+
+- **Bolts**, cloud to ground: a channel from 0.9 of the cloud base down to
+  sea level, its foot straying up to a third of its height from under its
+  top, drawn by the reusable [plasma bolts](plasma.md). The reference's
+  three series of bolts are three channels per storm, a slot each
+  `strike_period` (1.6 s), struck with `strike_chance` (0.12): about 0.2
+  bolts a second a storm.
+- **Internal flashes**: a light jumping about the storm's core five times a
+  second, its size pulsing as `sin(45 t)`, on in half the seconds; and a glow
+  where each lit bolt leaves the cloud (the reference's three at
+  `0.9 * CLOUD_START`), its brightness the bolt's.
+
+Both are a pure function of the game time (`LightningScheduler`: each slot's
+hash), so a frozen clock (`--cloud-time`) holds one strike for shots and
+benchmarks. The clouds' wind carries both (`CloudMotion.carried` from time
+0).
+
+**The flashes light the clouds in a pass of their own, after the march.**
+The reference adds its flashes to each sample's ambient light. Here that
+light would go through the resolve's history (at least 3 % fresh a frame: a
+flash smeared over ~30 frames and dimmed) and, at a 4 x 4 block, reach one
+pixel of 16 a frame. Instead a **flash pass**
+([`cloud_flash_pass.glsl`](../../src/world_builder/clouds/shaders/cloud_flash_pass.glsl):
+`cloud_march.glsl`'s fields and density without its `main`,
+`CLOUD_FLASH_PASS`) draws only while a flash is lit, at an eighth of the
+view's resolution (`march.FLASH_BLOCK`, 8 x 8), with no history: each texel
+takes the cloud its block's middle pixel shows (the resolved distance written
+this frame) and the light of up to `MAX_FLASHES` (4) flashes, the nearest,
+reaching it. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
+core, half a size away), dimmed by the cloud on the way: Beer's law for the
+direct light, and for the light scattered on through the cloud the
+two-stream diffusion's `1 / (1 + 3/4 tau (1 - g))` (g ~0.85), a power of the
+optical depth rather than an exponential, so a thick tower glows through
+where Beer's law alone left it black. `CloudSettings.lightning_flashes`
+picks how (live):
+
+- `"depth"` (LOW to HIGH): the point the pixel shows lit by each flash
+  through five density samples toward it. A flash behind a dense lobe comes
+  out dimmer, one near the surface bright, the thin parts let it through.
+- `"marched"` (ULTRA): twelve samples along the view ray through 1.5 km
+  either side of that point, each lit by the two nearest flashes through
+  five samples toward them, the cloud in front dimming what lies behind:
+  self-shadowed flashes, the edges lit from behind.
+
+The composite (`cloud_flash.glsl`) upsamples the pass by a Gaussian over its
+4 x 4 texels about the pixel, each weighed by how near its cloud's distance
+is to the pixel's (a dark cloud in front of a lit one keeps its own along
+their edge), and adds it to the resolved cloud by its coverage: the cloud's
+display colour decoded (`aces_inverse`), the light added, encoded again
+(`displayAddLight`). Sampled every 8 pixels, the light (a path toward a flash
+crossing a dense lobe or not from one texel to the next) read as steps along
+the texels under plain bilinear upsampling; a flash's light through a cloud
+is soft, so the wider kernel loses nothing.
+
+Measured at 2560 x 1440 (RTX 3070, `cloud_bench.py --genera --cloud-time 7`,
+three flashes lit, against `--no-lightning`; bolts, the scene's light and the
+scheduler included):
+
+| pose | depth | marched |
+| --- | --- | --- |
+| under_anvil | +0.45 ms | +1.14 ms |
+| cb_far | +0.26 ms | +0.67 ms |
+| between_towers | +0.55 ms | +1.21 ms |
+
+With none lit (`--cloud-time 11`) the pass is not drawn and the frame is the
+same within noise. The march at its own block cost the marched mode 3 ms
+under the anvil, hence the pass's coarser one. `cloud_bench.py --sun AZ EL`
+(an elevation below 0: night) and `--lightning-flashes` show them.
+
+### Lightning on the scene
+
+With `CloudSettings.lightning_light` (live; off under LOW) the lit bolts
+light the terrain, its trees and the models
+([`lightning_light.glsl`](../../src/world_builder/shaders/lightning_light.glsl),
+[`lightning_light.py`](../../src/world_builder/lightning_light.py)). A bolt is
+a **line light**, not a point at its middle (which would light a disc under
+a point in the air): the irradiance of a segment of uniform intensity on a
+surface has a closed form (the integral of `(n . l) / r^2` along it: two
+square roots and a few dot products), brightest under its foot and falling
+as `1 / distance`, as a line's light does. The parts of the line behind a
+surface take off what the parts in front add (clamped at 0: exact for a line
+wholly in front). The trees take a quarter of its fluence (the integral of
+`1 / r^2`: one `atan`) per vertex, added to their sky light; the PBR models
+also take a glint, from the line's point nearest the reflected ray (a tube
+light's "representative point"). At most `MAX_BOLT_LIGHTS` (2), the nearest,
+at `LightningRates.bolt_light` (300) per metre at their brightest. The
+internal flashes brighten the sky's light instead (`flash_ambient`: a share of
+a flash's light, by its distance from the camera). No shadows: a shadow map
+from the bolt each strike costs more than a flash of a tenth of a second is
+worth; a surface facing away stays dark. The inputs are shared arrays written
+in place each frame (as the depth convention's), bound on the terrain's root
+and the models'; with nothing lit the shaders take one uniform branch.
+
+`CloudSettings.lightning` switches it (live); `cloud_bench.py --no-lightning`
+compares. Not yet: lightning in the weather's convection without a known
+place (fronts, squall lines: its cumulonimbus is only a field), the bolts'
+feet on the terrain, the flashes lighting the ground, thunder.
+
 ## Testing
 
 The headless tests check the CPU side: the field and its calibration

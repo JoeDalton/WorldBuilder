@@ -1566,6 +1566,25 @@ def bayer_offset(block: tuple[int, int], frame: int) -> tuple[int, int]:
     return order[frame % len(order)]
 
 
+#: The most flashes of lightning lit at once (cloud_flash_pass.glsl's MAX_FLASHES)
+MAX_FLASHES = 4
+#: How the flashes light the clouds (CloudSettings.lightning_flashes ->
+#: cloud_flash_pass.glsl's uFlashMode): the cloud's optical depth between
+#: the point a pixel shows and each flash, or a march through the cloud
+FLASH_MODES = {"depth": 0, "marched": 1}
+#: View pixels per texel of the flash pass, across and up: a flash's light
+#: is soft, upsampled bilinearly by the composite (the march's own block
+#: cost the marched mode 3 ms under an anvil at 2560 x 1440)
+FLASH_BLOCK = (8, 8)
+
+
+def flash_fragment(recipes: bool) -> str:
+    """The flash pass's fragment shader (``cloud_flash_pass.glsl`` over
+    ``cloud_march.glsl``'s fields), with the recipe genera's density where
+    the march has them."""
+    return "cloud_flash_march" + ("_recipes" if recipes else "") + ".frag"
+
+
 @functools.cache
 def _shader(vertex: str, fragment: str) -> Shader:
     return Shader.load(
@@ -1755,6 +1774,8 @@ class _MarchLayer:
         recipes: bool = False,
         high: bool = False,
         depth_mode: int = DEPTH_STANDARD,
+        flash_inputs: dict[str, Any] | None = None,
+        flash_pass_inputs: dict[str, Any] | None = None,
     ) -> None:
         self.lens = lens
         self.depth_mode = depth_mode
@@ -1769,6 +1790,10 @@ class _MarchLayer:
         self._resolve_block = filled(PTA_LVecBase2i, 1)
         self._smooth = filled(PTA_float, 1)
         self._moving_weight = filled(PTA_float, 1)
+        # The resolve written this frame and the view pixels per texel of
+        # it (the flash pass reads its distance)
+        self._resolve_index = filled(PTA_int, 1)
+        self._resolve_scale = filled(PTA_LVecBase2i, 1)
         # The view's depth, last frame's (ReversedDepthCamera.depth_texture):
         # no pass of its own drawing the scene again (Task 7).
         self.scene_depth = scene_depth
@@ -1860,6 +1885,43 @@ class _MarchLayer:
                 uSmooth=self._smooth,
             )
 
+        # Lightning's flashes shaded through the clouds (cloud_flash_pass.glsl):
+        # a pass at the march's resolution after the resolves (it reads the
+        # one written this frame), drawn only while a flash is lit
+        # (set_flashing), no history.
+        self.flash = _target(f"{name}_flash", linear=True)
+        self._flash_block = filled(PTA_LVecBase2i, 1)
+        self._flash_block[0] = LVecBase2i(*FLASH_BLOCK)
+        self.flash_buffer = _buffer(
+            app,
+            output,
+            f"{name}_flash",
+            self._flash_size(view),
+            sort + 4,
+            {GraphicsOutput.RTP_color: self.flash},
+        )
+        self.flash_buffer.set_clear_color_active(True)
+        self.flash_buffer.set_clear_color((0.0, 0.0, 0.0, 0.0))
+        self.flash_card = _fullscreen(
+            self.flash_buffer,
+            f"{name}_flash",
+            _shader("cloud_march.vert", flash_fragment(recipes)),
+        )
+        self.flash_card.set_shader_inputs(
+            uResolveDistance0=self.resolves[0].distance,
+            uResolveDistance1=self.resolves[1].distance,
+            uResolveIndex=self._resolve_index,
+            uResolveScale=self._resolve_scale,
+            uFrame=self.visit,
+            uSceneDepth=self.scene_depth,
+            uDepthScale=1,
+            uBlueNoise=_blue_noise_texture(),
+            uSwirlRect=self._swirl_rect,
+            **(flash_pass_inputs or {}),
+        )
+        self.flashing = False
+        self.flash_buffer.set_active(False)
+
         # Laid over the view at the cloud's depth (one card: a list for the
         # loops over the composites).
         card = composite_card(app, f"{name}_composite", self.colour, FAR_BIT)
@@ -1870,10 +1932,21 @@ class _MarchLayer:
             uSceneDepth=self.scene_depth,
             uSceneDepthCut=self.scene_cut,
         )
+        # Lightning's flashes (cloud_flash.glsl): bound before the composite's
+        # states are taken (_set_sizes), written in place by the march.
+        if flash_inputs:
+            card.set_shader_inputs(
+                uFlash=self.flash, uFlashBlock=self._flash_block, **flash_inputs
+            )
         self.composites = [card]
         # The depth convention (depth_convention.glsl) on every pass that
         # reads or writes depth: the shared mode the view's camera sets.
-        cards = [self.card, *(r.card for r in self.resolves), *self.composites]
+        cards = [
+            self.card,
+            *(r.card for r in self.resolves),
+            *self.composites,
+            self.flash_card,
+        ]
         if self.ground is not None:
             cards.append(self.ground.card)
         for card in cards:
@@ -1886,6 +1959,10 @@ class _MarchLayer:
         self._clip_to_render[0] = identity
         self._march_offset = filled(PTA_LVecBase2i, 1)
         self.card.set_shader_inputs(
+            uClipToRender=self._clip_to_render,
+            uOffset=self._march_offset,
+        )
+        self.flash_card.set_shader_inputs(
             uClipToRender=self._clip_to_render,
             uOffset=self._march_offset,
         )
@@ -1929,6 +2006,9 @@ class _MarchLayer:
             for k, v in enumerate(view)
         )
 
+    def _flash_size(self, view: tuple[int, int]) -> tuple[int, int]:
+        return tuple(max(1, math.ceil(v / b)) for v, b in zip(view, FLASH_BLOCK))
+
     def _resolve_size(self, view: tuple[int, int]) -> tuple[int, int]:
         return view if self.gather else self._march_size(view)
 
@@ -1947,6 +2027,7 @@ class _MarchLayer:
         self._resolve_block[0] = LVecBase2i(*block) if self.gather else LVecBase2i(1, 1)
         self._smooth[0] = smoothing_of(block)
         self._moving_weight[0] = moving_weight_of(block if self.gather else (1, 1))
+        self._resolve_scale[0] = LVecBase2i(1, 1) if self.gather else LVecBase2i(*block)
         used = [max(1, math.ceil(v / b)) for v, b in zip(self._view, block)]
         size = self._march_size(self._view)
         self.march_region.set_dimensions(0.0, used[0] / size[0], 0.0, used[1] / size[1])
@@ -1956,11 +2037,15 @@ class _MarchLayer:
             self.ground.card.set_shader_input(
                 "uViewSize", LVecBase2f(*depth_size(view))
             )
-        self.card.set_shader_inputs(
-            uBlock=self._block_input,
-            uViewSize=LVecBase2f(*view),
-            uLightLocalFootprint=LIGHT_LOCAL_FOOTPRINT,
-        )
+        for card, block in (
+            (self.card, self._block_input),
+            (self.flash_card, self._flash_block),
+        ):
+            card.set_shader_inputs(
+                uBlock=block,
+                uViewSize=LVecBase2f(*view),
+                uLightLocalFootprint=LIGHT_LOCAL_FOOTPRINT,
+            )
         size = self._resolve_size(view)
         for resolve in self.resolves:
             resolve.card.set_shader_inputs(
@@ -2003,6 +2088,7 @@ class _MarchLayer:
         if self.ground is not None:
             self.ground.buffer.set_size(*depth_size(view))
         self.buffer.set_size(*self._march_size(view))
+        self.flash_buffer.set_size(*self._flash_size(view))
         for resolve in self.resolves:
             resolve.buffer.set_size(*self._resolve_size(view))
         self._set_sizes(view)
@@ -2059,11 +2145,18 @@ class _MarchLayer:
             self.ground.buffer.set_active(active)
         for resolve in self.resolves:
             resolve.buffer.set_active(active)
+        self.flash_buffer.set_active(active and self.flashing)
         if active:
             self.composites[0].show()
         else:
             self.composites[0].hide()
         self._previous = None
+
+    def set_flashing(self, flashing: bool) -> None:
+        """Draw the flash pass (a flash lit) or skip it (none: no cost)."""
+        if flashing != self.flashing:
+            self.flashing = flashing
+            self.flash_buffer.set_active(self.active and flashing)
 
     def update(
         self,
@@ -2136,6 +2229,7 @@ class _MarchLayer:
 
         write = self.resolves[frame % 2]
         read = self.resolves[1 - frame % 2]
+        self._resolve_index[0] = frame % 2
         write.buffer.set_active(True)
         read.buffer.set_active(False)
         inputs = self._resolve_inputs[frame % 2]
@@ -2151,11 +2245,12 @@ class _MarchLayer:
         for card in self.composites:
             card.remove_node()
         ground = [] if self.ground is None else [self.ground]
-        for card in [self.card] + [p.card for p in self.resolves + ground]:
+        cards = [self.card, self.flash_card] + [p.card for p in self.resolves + ground]
+        for card in cards:
             card.get_top().remove_node()
         for buffer in (
             self.depth_buffers
-            + [self.buffer]
+            + [self.buffer, self.flash_buffer]
             + [p.buffer for p in self.resolves + ground]
         ):
             app.graphicsEngine.remove_window(buffer)
@@ -2516,6 +2611,26 @@ class CloudMarch:
         # two budgets, kept from the split cameras' two ranges): 0, one range.
         self._split = filled(PTA_float, 1)
         self._frame = filled(PTA_int, 1)
+        # Lightning's flashes (set_flashes): the flash pass's
+        # (cloud_flash_pass.glsl: planet frame, as the march's camPos) and
+        # the composite's (cloud_flash.glsl: its result's exposure).
+        self._flash_count = filled(PTA_int, 1)
+        self._flash_planet = filled(PTA_LVecBase4f, MAX_FLASHES)
+        self._flash_light = filled(PTA_LVecBase4f, MAX_FLASHES)
+        self._flash_mode = filled(PTA_int, 1)
+        self._flash_mode[0] = FLASH_MODES[settings.lightning_flashes]
+        self._flash_exposure = filled(PTA_float, 1)
+        self._flash_exposure[0] = float(exposure)
+        self._flash_pass_inputs = {
+            "uFlashCount": self._flash_count,
+            "uFlashPlanet": self._flash_planet,
+            "uFlashLight": self._flash_light,
+            "uFlashMode": self._flash_mode,
+        }
+        self._flash_inputs = {
+            "uFlashCount": self._flash_count,
+            "uFlashExposure": self._flash_exposure,
+        }
         #: The genera drawn, a bit each, the high genera's past the low
         #: genera's (set_genus_visible, HIGH_MASK_SHIFT)
         self._genus_mask = filled(PTA_int, 1)
@@ -2727,6 +2842,7 @@ class CloudMarch:
         """Remove the march's passes (it draws nothing until :meth:`attach`)."""
         for layer in self._layers:
             self._nodes.remove(layer.card)
+            self._nodes.remove(layer.flash_card)
             self._nodes.remove(layer.ground.card)
             layer.destroy(self._app)
         self._layers = []
@@ -2756,14 +2872,18 @@ class CloudMarch:
             recipes=any(genus.recipe is not None for genus in self._genera),
             high=bool(self._high),
             depth_mode=depth.mode,
+            flash_inputs=self._flash_inputs,
+            flash_pass_inputs=self._flash_pass_inputs,
         )
         self._bind(layer.card)
+        self._bind(layer.flash_card)
         self._bind(layer.ground.card)
         self.bind_shadow_inputs(layer.ground.card)
         self._bind_ground_pass(layer)
         # Nothing to march until the weather is in (_finish).
         layer.set_active(self._visible and self.weather is not None)
         self._layers.append(layer)
+        self._show_flashes()
         # Its place among the planets' clouds, kept across a rebuild
         for card in layer.composites:
             card.set_bin(LAYER_BIN, self._composite_order)
@@ -2810,6 +2930,7 @@ class CloudMarch:
 
     def _apply_live(self, settings: CloudSettings) -> None:
         self._steps[0] = int(settings.march_steps)
+        self.set_flash_mode(settings.lightning_flashes)
         self._light_refresh[0] = LVecBase2f(
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),
@@ -3032,6 +3153,12 @@ class CloudMarch:
         :func:`field_setup.sun_visibility`)."""
         return self._union.sun_visibility(*args, **kwargs)
 
+    def genus_slab(self, index: int = 0) -> tuple[float, float]:
+        """:returns: genus *index*'s slab (base, thickness), metres above
+        sea level (the primary genus's: the convective clouds')"""
+        base, thickness = self._genera[index].field.slab
+        return float(base), float(thickness)
+
     def genus_key(self, index: int) -> str:
         """Genus *index*'s name, or the cloud type's without genera: its
         boiling's key (:data:`motion.BOIL_MPS`)."""
@@ -3118,6 +3245,43 @@ class CloudMarch:
         """The clouds' pre-tonemap exposure
         (:class:`AutoExposureLook`'s factor times the look's own)."""
         self._set_inputs(exposure=float(exposure))
+        self._flash_exposure[0] = float(exposure)
+
+    @property
+    def flash_count(self) -> int:
+        """The flashes lit this frame (:meth:`set_flashes`)."""
+        return int(self._flash_count[0])
+
+    def set_flash_mode(self, mode: str) -> None:
+        """How the flashes light the clouds (:data:`FLASH_MODES`;
+        ``CloudSettings.lightning_flashes``): at once, nothing rebuilt."""
+        self._flash_mode[0] = FLASH_MODES[mode]
+
+    def set_flashes(
+        self,
+        flashes: list[tuple[ArrayLike, float, ArrayLike]],
+    ) -> None:
+        """Lightning's flashes inside the clouds from this frame on, shaded
+        through the clouds by the flash pass (``cloud_flash_pass.glsl``,
+        drawn only while one is lit): at most :data:`MAX_FLASHES`, the rest
+        dropped (give the nearest first).
+
+        :param flashes: each (its position, planet frame, metres; its size,
+            metres: its light halves that far off, cloud aside; its light at
+            its core, linear rgb before exposure)
+        """
+        flashes = flashes[:MAX_FLASHES]
+        for i, (p, size, light) in enumerate(flashes):
+            self._flash_planet[i] = LVecBase4f(*map(float, p), float(size))
+            self._flash_light[i] = LVecBase4f(*map(float, light), 0.0)
+        self._flash_count[0] = len(flashes)
+        self._show_flashes()
+
+    def _show_flashes(self) -> None:
+        """The flash pass drawn while a flash is lit, on every layer."""
+        lit = self._flash_count[0] > 0
+        for layer in self._layers:
+            layer.set_flashing(lit)
 
     def set_sky_light(self, strength: float) -> None:
         """As :meth:`sphere.CloudVolume.set_sky_light`."""

@@ -238,6 +238,8 @@ void main() {
         C = objectLight(albedo, surfaceN, roughness, ao, lightUp, L, V, sunlight, sunDay,
                         skylight);
     }
+    // Lightning's (lightning_light.glsl): its bolts, its flashes' sky light
+    C += albedo * lightningDiffuse(vRelPos, surfaceN, lightUp) * ao;
     if (water) {
         // Sky reflected at grazing angles (Schlick).
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(surfaceN, V), 0.0), 5.0);

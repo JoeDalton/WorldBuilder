@@ -69,6 +69,7 @@ from world_builder.clouds.shadow_defaults import (
     ground_shadow_defaults,
 )
 from world_builder.depth import REFLECTION_CAMERA_MASK
+from world_builder.lightning_light import bind_lightning_light
 from world_builder.ocean.ocean import bind_sea_defaults
 from world_builder.ocean.swell import Swell
 from world_builder.quality import RESTART, QualityLevel, QualitySettings, knob
@@ -426,6 +427,7 @@ class Terrain:
         self.root.set_shader_input("uTonemap", int(tonemap))
         bind_defaults(self.root)
         bind_shadow_defaults(self.root)
+        bind_lightning_light(self.root)  # lightning_light.glsl
         cloud_shadow_defaults(self.root)  # no clouds overhead, until bound
         ground_shadow_defaults(self.root)  # shaded per pixel, until bound
         if atmospheres is not None:

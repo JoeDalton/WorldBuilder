@@ -1,12 +1,15 @@
 #version 330
 
 #pragma include "../../shaders/depth_convention.glsl"
+#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "cloud_flash.glsl"
 // Lays the raymarch (clouds.march) over the view, premultiplied "over", at
 // the cloud's own depth: the scene's depth test then hides it behind anything
 // nearer, pixel by pixel, at the view's resolution (a game's model inside a
 // cloud keeps the cloud in front of it, which the march put there, and loses
 // any the history left behind it). In the clouds' slot among the view's bins:
-// after the sky, before the cirrus.
+// after the sky, before the cirrus. Lightning's flashes light it here, as it
+// is this frame (cloud_flash.glsl).
 uniform sampler2D uClouds;     // premultiplied
 uniform sampler2D uDistance;   // the cloud's distance from the camera, km, 0 none
 uniform vec2 uDownscale;       // the view's pixels per pixel of theirs, across and up
@@ -50,5 +53,5 @@ void main() {
         depth = depthNoFartherThan(depth, scene);
     }
     gl_FragDepth = depth;
-    fragColour = cloud;
+    fragColour = cloudFlashed(cloud, distance / 1000.0);
 }

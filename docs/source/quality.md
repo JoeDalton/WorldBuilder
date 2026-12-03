@@ -199,6 +199,9 @@ the old key, so an old save keeps its value.
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
 | `octave_bands` (advanced) | Detail distance | rebuild | 1 to 6 bands | 4 | 4 | 4 | 4 |
 | `reflected` | In reflections | live | on / off | off | on | on | on |
+| `lightning` | Lightning | live | on / off | on | on | on | on |
+| `lightning_light` | Lightning lights the scene | live | on / off | off | on | on | on |
+| `lightning_flashes` | Lightning in the clouds | live | Optical depth, Raymarched | Optical depth | Optical depth | Optical depth | Raymarched |
 
 ### `ocean`: Sea (`OceanSettings`)
 

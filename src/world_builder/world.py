@@ -1795,6 +1795,9 @@ class World:
                 body.ocean.set_depth_mode(depth.mode)
             if body.clouds is not None:
                 body.clouds.use_depth_camera(self.app, depth)
+                if body.clouds.bolts is not None:
+                    # Lightning's bolts behind a cloud fade by it
+                    self.track_translucent(body.clouds.bolts.root)
         for asteroids in self.fields:
             asteroids.haze.set_depth_mode(depth.mode)
 

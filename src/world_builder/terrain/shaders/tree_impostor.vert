@@ -96,5 +96,6 @@ void main() {
     vec3 planetPos = transpose(rotation) * (centre - uPlanetCentre);
     float height = length(planetPos) - uPlanetRadius;
     treeLight(relPos, planetPos, height, up, L, vSun, vSky);
+    vSky += lightningOmni(relPos);  // lightning's (lightning_light.glsl)
     airAlong(relPos, L, vAirT, vAirS);
 }

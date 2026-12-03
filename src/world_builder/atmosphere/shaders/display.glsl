@@ -5,8 +5,8 @@
 // to black, and the 1/2.2 gamma makes the curve all but vertical just above:
 // a dim gradient (a glare's edge, a nebula's) showed a hard edge where it
 // crossed it. Under ACES_TOE the curve is a power of v instead, of the same
-// value and slope there: from 0, with no step (ocean.py's twin; sea.glsl's
-// aces_inverse undoes it).
+// value and slope there: from 0, with no step (ocean.py's twin; aces_inverse,
+// below, undoes it).
 const float ACES_TOE = 0.01;
 const float ACES_TOE_VALUE = 0.0010525346409898456;  // the fit's a / b at ACES_TOE
 const float ACES_TOE_POWER = 1.7278107219872314;     // its slope there, matched
@@ -56,4 +56,37 @@ vec3 displayColour(vec3 colour) {
     float keep = smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak);
     vec3 display = aces_tonemap(colour);
     return keep > 0.0 ? mix(display, keptHue(colour, peak), keep) : display;
+}
+
+// The exact inverse of aces_tonemap (before its exposure): display colour back to
+// the linear light it came from. A display of 1 decodes to ~25, so the
+// clamped highlights stay bright.
+vec3 aces_inverse(vec3 display) {
+    mat3 m1i = mat3(
+         1.764741, -0.147028, -0.036337,
+        -0.675778,  1.160252, -0.162436,
+        -0.088963, -0.013224,  1.198773
+    );
+    mat3 m2i = mat3(
+        0.643038, 0.059269, 0.005962,
+        0.311187, 0.931436, 0.063929,
+        0.045775, 0.009295, 0.930118
+    );
+    vec3 w = min(m2i * pow(clamp(display, 0.0, 1.0), vec3(2.2)), vec3(1.0));
+    vec3 qa = 1.0 - 0.983729 * w;
+    vec3 qb = 0.0245786 - 0.4329510 * w;
+    vec3 qc = -(0.000090537 + 0.238081 * w);
+    vec3 v = (-qb + sqrt(max(qb * qb - 4.0 * qa * qc, 0.0))) / (2.0 * qa);
+    // Under the toe (display.glsl's ACES_TOE): its power undone
+    vec3 toe = ACES_TOE * pow(max(w, vec3(0.0)) / ACES_TOE_VALUE, vec3(1.0 / ACES_TOE_POWER));
+    v = mix(v, toe, lessThan(w, vec3(ACES_TOE_VALUE)));
+    return max(m1i * v, vec3(0.0));
+}
+
+// Light added to a display colour, as if it had been in the linear light the
+// colour was encoded from: decoded per channel (aces_inverse), the light
+// added, encoded again (displayColour). For a light that comes and goes over
+// what is already drawn (a flash in a cloud). light is after exposure.
+vec3 displayAddLight(vec3 display, vec3 light) {
+    return displayColour(aces_inverse(display) + light);
 }

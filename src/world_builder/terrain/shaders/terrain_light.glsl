@@ -10,6 +10,7 @@
 #pragma include "../../clouds/shaders/cloud_field.glsl"
 #pragma include "cube_faces.glsl"
 #pragma include "object_light.glsl"
+#pragma include "../../shaders/lightning_light.glsl"
 
 uniform vec3  uCamPos;            // the main camera, render frame
 uniform vec3  uSunDir;            // toward the sun, render frame
