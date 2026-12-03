@@ -10,7 +10,7 @@ from __future__ import annotations
 import functools
 
 import numpy as np
-from panda3d.core import LMatrix4f, NodePath, PTA_LVecBase4f, Texture, Vec3
+from panda3d.core import LMatrix4f, LVecBase4f, NodePath, PTA_LVecBase4f, Texture, Vec3
 
 from world_builder.clouds.noise import (
     DETAIL_LEVELS,
@@ -24,6 +24,9 @@ from world_builder.utils import filled
 
 #: motion.MOTION_ROWS (not imported: motion imports the terrain's chart)
 MOTION_ROWS = 4
+#: cloud_swirl.glsl's MAX_SWIRLS and its tables' rows (motion.swirl_rows)
+MAX_SWIRLS = 4
+SWIRL_TABLE_ROWS = 16
 
 
 @functools.cache
@@ -82,6 +85,21 @@ def _still_motion() -> PTA_LVecBase4f:
     return filled(PTA_LVecBase4f, (MAX_GENERA + 1) * MOTION_ROWS)
 
 
+def still_swirls() -> dict:
+    """cloud_swirl.glsl's inputs with no swirls (one phase, unturned)."""
+    phase = filled(PTA_LVecBase4f, 1)
+    phase[0] = LVecBase4f(0.0, 0.0, 0.0, 1.0)
+    swirl = filled(PTA_LVecBase4f, MAX_SWIRLS)
+    for k in range(MAX_SWIRLS):
+        swirl[k] = LVecBase4f(0.0, 0.0, 1.0, 2.0)  # no reach (a cosine past 1)
+    return {
+        "uSwirl": swirl,
+        "uSwirlReach": filled(PTA_LVecBase4f, 1),
+        "uSwirlOmega": filled(PTA_LVecBase4f, SWIRL_TABLE_ROWS),
+        "uSwirlPhase": phase,
+    }
+
+
 def cloud_shadow_defaults(node: NodePath) -> None:
     """Give a node "no clouds overhead" inputs for cloud_field.glsl's
     ``planetCloudShadow`` (``uCloudShadowLayer`` -1), so a shader that
@@ -105,6 +123,7 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         uGenusMotion=_still_motion(),
         uCloudDebug=0,
         uCloudShadowLayer=-1,
+        **still_swirls(),
         cloudShadowNear=_no_cloud_map(),
         cloudShadowFar=_no_cloud_map(),
         cloudNearChart=filled(PTA_LVecBase4f, 4),

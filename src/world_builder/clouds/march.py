@@ -175,6 +175,7 @@ from world_builder.clouds.shadow_defaults import (
     _no_deck_light_array,
     _no_shift,
     cloud_shadow_defaults,
+    still_swirls,
 )
 from world_builder.clouds.weather import (
     WeatherSpec,
@@ -690,8 +691,9 @@ def slab_footprint(pixel: float, incidence: float) -> float:
 
 
 #: The cirrostratus's veil (``highSheets``; clouds.md, "The high layer"):
-#: features this many metres across the jet and CS_STRETCH times longer
-#: along it (the research's 50-200 km, stretched 5-10 times), faint fibres
+#: features this many metres across the upper wind and CS_STRETCH times
+#: longer along it, following its streamlines (the research's 50-200 km,
+#: stretched 5-10 times), faint fibres
 #: CS_FIBRE metres across, CS_FIBRE_STRETCH times longer. MUST match the
 #: shader.
 CS_FEATURE = 25000.0
@@ -1083,16 +1085,61 @@ def cirrus_streaks(
     return edge * patches * detail
 
 
-def march_fragment(recipes: bool, high: bool) -> str:
+#: The swirls' rectangle when no storm is on screen (cloud_march.glsl's
+#: uSwirlRect, NDC: past the view, so the plain march draws every pixel).
+NO_SWIRL_RECT = (2.0, 2.0, 2.0, 2.0)
+#: The swirls' card's scissor past their rectangle, march pixels (the
+#: fragments' own test, on the same NDC as the plain march's, decides).
+SWIRL_SCISSOR_PAD = 2
+
+
+def swirl_screen_rect(
+    relative: np.ndarray, rel_to_clip: np.ndarray
+) -> tuple[float, float, float, float] | None:
+    """The view's rectangle (NDC: x0, y0, x1, y1, within -1..1) holding the
+    convex hull of *relative* (points relative to the camera, (n, 3),
+    :func:`motion.swirl_hull`'s), seen through *rel_to_clip* (4 x 4, a row
+    vector times it: the camera's turn and its lens's projection). Where the
+    hull crosses the camera's plane, its section there (every segment's
+    between a point in front and one behind) bounds it too.
+
+    :returns: the rectangle, or None where the hull is out of the view
+    """
+    if len(relative) == 0:
+        return None
+    clip = np.c_[np.asarray(relative, dtype=np.float64), np.ones(len(relative))]
+    clip = clip @ np.asarray(rel_to_clip, dtype=np.float64)
+    near = 1e-3 * max(float(np.abs(clip[:, 3]).max()), 1.0)
+    front = clip[clip[:, 3] > near]
+    behind = clip[clip[:, 3] <= near]
+    if len(behind):
+        # Each front-behind segment where it reaches w = near: projected far
+        # out, toward where the hull leaves the view
+        f, b = front[:, None, :], behind[None, :, :]
+        t = (f[..., 3] - near) / (f[..., 3] - b[..., 3])
+        front = np.concatenate([front, (f + t[..., None] * (b - f)).reshape(-1, 4)])
+    if len(front) == 0:
+        return None
+    ndc = front[:, :2] / front[:, 3:4]
+    lo = np.maximum(ndc.min(axis=0), -1.0)
+    hi = np.minimum(ndc.max(axis=0), 1.0)
+    if np.any(lo >= hi):
+        return None
+    return (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
+
+
+def march_fragment(recipes: bool, high: bool, swirl: bool = False) -> str:
     """The march's fragment shader: ``cloud_march.glsl`` with the recipe
-    genera's density (``CLOUD_RECIPES``) and the high layer's crossings
-    (``CLOUD_HIGH``) compiled in only where the march has them: a branch
+    genera's density (``CLOUD_RECIPES``), the high layer's crossings
+    (``CLOUD_HIGH``) and the swirls round tropical cyclones
+    (``CLOUD_SWIRL``) compiled in only where the march has them: a branch
     never taken still costs the convective clouds (0.15-0.2 ms for the
-    recipes')."""
+    recipes', 0.5-1 ms for the swirls' with their storm out of view)."""
     return (
         "cloud_march"
         + ("_recipes" if recipes else "")
         + ("_high" if high else "")
+        + ("_swirl" if swirl else "")
         + ".frag"
     )
 
@@ -1765,6 +1812,23 @@ class _MarchLayer:
         self.card = _fullscreen(
             self.buffer, name, _shader("cloud_march.vert", fragment)
         )
+        # The swirls' variant (CLOUD_SWIRL) over the storms' rectangle, the
+        # plain march elsewhere (set_swirl_rect): a card of its own under the
+        # march's (its inputs), scissored to the rectangle, each discarding
+        # the other's pixels (uSwirlRect).
+        self._swirl_rect = filled(PTA_LVecBase4f, 1)
+        self._swirl_rect[0] = LVecBase4f(*NO_SWIRL_RECT)
+        self.card.set_shader_input("uSwirlRect", self._swirl_rect)
+        maker = CardMaker(f"{name}_swirl")
+        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
+        self.swirl_card = self.card.attach_new_node(maker.generate())
+        self.swirl_card.set_shader(
+            _shader("cloud_march.vert", march_fragment(recipes, high, swirl=True))
+        )
+        self.swirl_card.hide()
+        #: The swirls' rectangle this frame (None: none on screen)
+        self.swirl_rect: tuple[float, float, float, float] | None = None
+        self._scissor: tuple[float, ...] | None = None
         #: The march's region: the corner of its buffer this frame's block fills
         self.march_region = self.buffer.get_display_region(
             self.buffer.get_num_display_regions() - 1
@@ -1943,6 +2007,48 @@ class _MarchLayer:
             resolve.buffer.set_size(*self._resolve_size(view))
         self._set_sizes(view)
         self._previous = None
+
+    def rel_to_clip(self, app: Any) -> np.ndarray:
+        """The camera's turn and its lens's projection: a point relative to
+        the camera (render frame's axes), a row vector, to clip space."""
+        turned = LMatrix4f(self.camera.get_mat(app.render))
+        turned.set_row(3, LVecBase3f(0.0, 0.0, 0.0))
+        turned.invert_in_place()
+        m = turned * self.lens.get_projection_mat()
+        return np.array([[m.get_cell(i, j) for j in range(4)] for i in range(4)])
+
+    def set_swirl_rect(self, rect: tuple[float, float, float, float] | None) -> None:
+        """March the swirls' variant over *rect* (the view's NDC:
+        :func:`swirl_screen_rect`), the plain march elsewhere; None: the
+        plain march alone. After :meth:`update` (its block's scissor)."""
+        self.swirl_rect = rect
+        if rect is None:
+            self._swirl_rect[0] = LVecBase4f(*NO_SWIRL_RECT)
+            self.swirl_card.hide()
+            return
+        self._swirl_rect[0] = LVecBase4f(*rect)
+        # The rectangle in the march's region (its pixel i the view's
+        # i * block + offset), a few march pixels wider
+        frame = []
+        for k in (0, 1):
+            used = max(1, math.ceil(self._view[k] / self.block[k]))
+            for edge in (rect[k], rect[k + 2]):
+                pixel = (edge + 1.0) * 0.5 * self._view[k] / self.block[k]
+                frame.append(pixel / used)
+        pad = [
+            SWIRL_SCISSOR_PAD / max(1, math.ceil(v / b))
+            for v, b in zip(self._view, self.block)
+        ]
+        scissor = (
+            max(0.0, frame[0] - pad[0]),
+            min(1.0, frame[1] + pad[0]),
+            max(0.0, frame[2] - pad[1]),
+            min(1.0, frame[3] + pad[1]),
+        )
+        if scissor != self._scissor:
+            self._scissor = scissor
+            self.swirl_card.set_scissor(*scissor)
+        self.swirl_card.show()
 
     def set_active(self, active: bool) -> None:
         """Run the passes or stop them (and hide the composites); the history
@@ -2427,6 +2533,8 @@ class CloudMarch:
         self._genus_motion = filled(
             PTA_LVecBase4f, (MAX_GENERA + 1) * cloud_motion.MOTION_ROWS
         )
+        # The swirls round the cyclones' eyes (cloud_swirl.glsl): none until set
+        self._swirl_inputs = still_swirls()
         #: The motion now (:meth:`set_motion`), and the one before it
         self.motion: cloud_motion.CloudMotion | None = None
         self._last_motion: cloud_motion.CloudMotion | None = None
@@ -2440,6 +2548,7 @@ class CloudMarch:
             "uCloudSpin": self._spin,
             "uGenusMotion": self._genus_motion,
             "uHighSpin": self._high_spin,
+            **self._swirl_inputs,
             "deckLightCosMin": DECK_LIGHT_COS_MIN,
             "planetRadius": self.radius,
             "uOwnAtmosphere": -1 if atmosphere is None else int(atmosphere),
@@ -2897,6 +3006,7 @@ class CloudMarch:
             noiseSize=float(NOISE_SIZE),
             uCloudSpin=self._spin,
             uGenusMotion=self._genus_motion,
+            **self._swirl_inputs,
             deckLightCosMin=DECK_LIGHT_COS_MIN,
             uCloudDebug=0,
             genusCoverA=_no_coverage(),
@@ -2953,12 +3063,28 @@ class CloudMarch:
             )
             for r in range(rows_per):
                 self._genus_motion[slot * rows_per + r] = LVecBase4f(*offsets[r], 0.0)
+        # The swirls: their tables only when they change
+        previous = self._last_motion
+        if previous is None or previous.swirls != motion.swirls:
+            for name, rows in cloud_motion.swirl_rows(motion).items():
+                for k, row in enumerate(rows):
+                    self._swirl_inputs[name][k] = LVecBase4f(*row)
+        self._swirl_inputs["uSwirlPhase"][0] = LVecBase4f(*motion.phases)
 
     def motion_snapshot(self) -> tuple:
         """The motion's inputs as they are now, copied: (``uCloudSpin``'s
-        matrix, ``uGenusMotion``'s rows), for a bake that keeps them while it
-        takes several frames (the light volume)."""
-        return LMatrix4f(self._spin[0]), [LVecBase4f(v) for v in self._genus_motion]
+        matrix, ``uGenusMotion``'s rows, the swirls' inputs by name), for a
+        bake that keeps them while it takes several frames (the light
+        volume)."""
+        swirls = {
+            name: [LVecBase4f(v) for v in rows]
+            for name, rows in self._swirl_inputs.items()
+        }
+        return (
+            LMatrix4f(self._spin[0]),
+            [LVecBase4f(v) for v in self._genus_motion],
+            swirls,
+        )
 
     def cloud_move(self, camera: np.ndarray) -> np.ndarray:
         """How far the low clouds over *camera* (planet frame) moved since
@@ -3112,9 +3238,23 @@ class CloudMarch:
             self._frame[0] += 1
             slab_distance = self._slab_distance(cam)
             move = self.cloud_move(cam)
+            # The swirls' variant only over the screen's rectangle a storm's
+            # reach can be in (beyond the horizon or out of frame, the plain
+            # march alone: the variant's code costs every pixel it draws)
+            near = (
+                cloud_motion.swirls_in_view(self.motion.swirls, cam, self.radius)
+                if self.motion is not None
+                else ()
+            )
+            hull = cloud_motion.swirl_hull(near, self.radius) - cam
             for layer in self._layers:
                 if layer.active:
                     layer.update(self._app, self._frame[0], cam, slab_distance, move)
+                layer.set_swirl_rect(
+                    swirl_screen_rect(hull, layer.rel_to_clip(self._app))
+                    if len(hull)
+                    else None
+                )
         self._ground_on[0] = int(
             self._visible and any(layer.active for layer in self._layers)
         )

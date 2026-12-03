@@ -38,6 +38,7 @@ from world_builder.clouds.motion import (
     CloudWind,
     Winds,
     motion_at,
+    weather_swirls,
     weather_winds,
     wind_frame,
 )
@@ -528,9 +529,12 @@ class PlanetClouds:
         self._wind = wind
         if wind is None:
             self.winds = self._wind_frame = None
+            self._swirls = ()
             return
         self._wind_frame = wind_frame(self._reference)
         self.winds = weather_winds(wind, self.weather, self._wind_frame)
+        # The clouds turning round the cyclones' eyes (motion.weather_swirls)
+        self._swirls = weather_swirls(self.weather)
 
     def set_wind(self, wind: CloudWind | None) -> None:
         """How the clouds move with the time from now on (None: they stand,
@@ -551,7 +555,7 @@ class PlanetClouds:
             self.volume.set_motion(motion)  # the same: nothing moved this frame
             return
         self.volume.set_motion(
-            motion_at(self.winds, time_s, self._wind_frame, self.radius)
+            motion_at(self.winds, time_s, self._wind_frame, self.radius, self._swirls)
         )
 
     @property

@@ -19,46 +19,46 @@ Raised after the clouds' motion
 
 - **The clouds should follow the local wind** (`World.wind_at`, the
   weather's own at each place), not one wind read at a point for the whole
-  planet (`motion.weather_winds`): around a cyclone the clouds must swirl
-  round the eye. Why it is not cheap today: one rotation for the whole noise
-  keeps it rigid, so the bakes follow by turning their charts and nothing
-  stretches. A velocity that varies in space shears the noise more every
-  second (after an hour, kilometres of shear across a cloud). Ways to make it
-  affordable, to weigh:
-  - **two-phase advection** (the design's phase 2, Neyret 2003): the noise
-    advected by a low-resolution velocity cube map (the weather's winds,
-    baked once per weather time, 64-128 texels a face) over a period, two
-    phases half a period apart crossfaded with a histogram-preserving blend
-    (Heitz and Neyret 2018), so the shear never grows past one period's.
-    Cost: twice the advected octaves' fetches (perhaps the two coarse ones
-    only, the fine ones boiling as now), one more cube fetch a sample; the
-    bakes can no longer turn their charts, so they must re-bake about once a
-    period (the light volume is already spread over frames);
-  - **per-system swirls**: the few cyclones near the camera (four, say) turn
-    the noise round their eyes by an angle that falls with the distance
-    (their gradient wind), on top of the rigid planet-wide wind; still
-    sheared, so still two phases, but only inside their discs;
-  - the period trades the shear (short) against the visible crossfade
-    pulsing (long); the cyclone's bands must read as a spiral, which a
-    period of tens of minutes against a rotation of hours may give.
-  - **CPU spike (2026-12-02)**, top-down, a hurricane pinned at 15 N 150 E
-    on the 600 km earthlike planet (radius 101 km), 2 hours, periods of 10
-    and 60 minutes. What it showed:
-    - the histogram-preserving blend holds the coverage (0.595-0.599
-      across the frames; the linear blend dipped to 0.542 from 0.547);
-    - advecting along a straight line `p - v tau` fails inside the vortex:
-      at the eyewall's speed the noise is read 100+ km upstream across the
-      flow's curve and smears into a false spiral. Turning the noise about
-      the eye by `omega(r) tau` (the wind's part round it), the rest
-      straight, follows the circles exactly; the shear between radii still
-      stretches the clouds at the eyewall within a long period;
-    - **the weather's coverage has no hurricane in it**: no eye, no spiral
-      bands, no central dense overcast round the pinned cyclone. The noise
-      moving cannot make that structure: the cover map must carry it (and
-      turn with the storm for the bands to read as a spiral);
-    - **the weather's eyewall wind is 193 m/s** (a strong category 5 is
-      about 80): the gradient wind of the cyclone scaled to a 600 km planet
-      (`synoptic.fields.wind`, `TC_MAX_WIND`), to check.
+  planet (`motion.weather_winds`). **Done round tropical cyclones**
+  (2026-12-03, [design](docs/superpowers/specs/2026-12-03-hurricane-look-design.md)):
+  per-system swirls, two phases with a histogram-preserving blend
+  (`motion.weather_swirls`, `cloud_swirl.glsl`). Left:
+  - **the general local wind**: two-phase advection by a low-resolution
+    velocity cube map (the weather's winds, 64-128 texels a face; Neyret
+    2003, Heitz and Neyret 2018). Cost: twice the advected octaves' fetches
+    everywhere (the swirls' fades cost +0.6 ms from orbit and +1.1 ms in a
+    hurricane's eye at 1600 x 900, inside their reach only), one more cube
+    fetch a sample; the bakes re-baked about once a period. Straight-line
+    advection smears inside a vortex (the CPU spike: read 100+ km upstream
+    across the flow's curve), so the swirls stay for the cyclones;
+  - **the swirls' fades** (now 10 % of the time, 30 s each) cost twice the
+    noise inside a storm. Cheaper ways, to weigh on the look: the fine
+    octaves and the billows from one phase picked per pixel (the resolve
+    blending them), the coarse two blended; every read from one phase
+    picked per pixel (no extra cost, an image cross-fade instead of the
+    histogram-preserving blend). Done (2026-12-03): the swirls' variant
+    only over the storm's screen rectangle, no swirl in the high layer and
+    the far masses, fades from 30 % to 10 % of the time;
+  - **the resolve** reprojects with the planet's one rotation; inside a
+    swirl its variance clamp takes the rest (not measured with the clock
+    running);
+  - **the weather's wind outside a cyclone's core**: `synoptic.fields.wind`
+    turns geostrophic past four radii of maximum wind, about 130 m/s at
+    40 km from the eye at 15 N on the 600 km planet (f floored at 5
+    degrees); the swirls take the cyclone's gradient wind over its reach
+    instead. The eyewall's gradient wind, 42 m/s at 9 km on the shipped
+    planet (193 m/s in the earlier spike's), to check against
+    `TC_MAX_WIND`;
+  - the storm stands at the weather's snapshot (no track motion).
+- **The clouds' motion has no quality setting**: the wind's drift, the
+  boil, the morph and the swirls (`climate.CloudWind`) can only be switched
+  off in a world file (`clouds.motion: null`), where they stand still. A
+  `CloudSettings` knob (e.g. "Cloud motion": off / wind only / full) would
+  let a player trade them for frame time: off, the march's `CLOUD_SWIRL`
+  variant never draws and the bakes are never stale (`motion.stale`), and
+  the billows' boil and the morph's reads could be compiled out (their
+  cost not measured yet: `frame_profile` with `motion` None against the
+  default).
 - **The demo's ocean waves** take a fixed `ocean.wave_wind_direction` / `wave_wind_alignment`;
   the local wind should drive them too.
 - **Done (2026-12-02, [design](docs/superpowers/specs/2026-12-02-world-file-climate-design.md))**:

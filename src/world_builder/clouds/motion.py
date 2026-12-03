@@ -14,6 +14,10 @@ edges of the covered areas and fade at the downwind ones:
 - **the morph**: octave 2 drifts slowly against octave 1, so the shapes
   change instead of sliding rigidly (the user's reference shaders, cloud_1
   and cloud_2: the base and the detail scrolled at different velocities);
+- **the swirls**: round a tropical cyclone, the noise also turns about the
+  eye at the weather's own angular speed there (:func:`weather_swirls`),
+  the rotation's shear reset by two phases half a period apart and blended
+  (:func:`swirl_phases`): the bands stay, the clouds flow round through them;
 - **the boiling**: octaves 3 and 4 and the march's billows rise (and churn
   sideways, each its own way) at a rate by genus: cumulus boil, stratus are
   calm.
@@ -39,7 +43,12 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.clouds.noise import NOISE_SIZE, OCTAVE_TURNS, DensityField
+from world_builder.clouds.noise import (
+    NOISE_SIZE,
+    OCTAVE_TURNS,
+    SWIRL_SAMPLES,
+    DensityField,
+)
 from world_builder.terrain.chart import TangentFrame
 
 #: The boil's rate by genus name or cloud type, metres a second (how fast the
@@ -133,6 +142,144 @@ class Winds:
 STILL = Winds(0.0, 90.0, 0.0, 90.0, 0.0, 0.0)
 
 
+#: The swirls' most (cloud_swirl.glsl's MAX_SWIRLS: a test reads it): the
+#: strongest tropical cyclones.
+MAX_SWIRLS = 4
+#: A swirl's phase's period, seconds: each phase turns the noise for at most
+#: about half of it before it fades out and starts again unturned (the
+#: shear near an eyewall winds the noise into threads past that).
+SWIRL_PERIOD_S = 600.0
+#: Each cross-fade of the phases lasts SWIRL_FADE of a period (30 s), two
+#: a period: 2 SWIRL_FADE of the time (the shader blends, twice the noise,
+#: only then; 0.15 cost about 1 ms more inside a storm 30 % of the time).
+SWIRL_FADE = 0.05
+#: Directions a ring of the table's wind is averaged over.
+_SWIRL_AZIMUTHS = 64
+
+
+@dataclass(frozen=True)
+class Swirl:
+    """The clouds' turn about a tropical cyclone's eye.
+
+    :ivar eye: the eye's unit direction (planet frame)
+    :ivar reach: how far it reaches, radians (the storm's pattern's:
+        :data:`synoptic.rules.TC_REACH` of its radius)
+    :ivar omega: the low clouds' angular speed about the eye's axis, rad/s
+        (counterclockwise seen from above: cyclonic in the north), at
+        :data:`noise.SWIRL_SAMPLES` from the eye to the reach (sample k at
+        ``(k / (SWIRL_SAMPLES - 1))**2`` of it). The high layer does not
+        swirl (its canopy's streaks follow the local upper wind).
+    """
+
+    eye: tuple
+    reach: float
+    omega: tuple
+
+    @property
+    def low(self) -> tuple:
+        """``(eye, reach, omega)``: :func:`noise.swirl_points`'s"""
+        return (self.eye, self.reach, self.omega)
+
+
+def _swirl_rings(
+    eye: np.ndarray, angles: np.ndarray, azimuths: int = _SWIRL_AZIMUTHS
+) -> np.ndarray:
+    """(len(angles), azimuths, 3) unit directions on rings about *eye*"""
+    east = np.cross([0.0, 0.0, 1.0], eye)
+    if np.linalg.norm(east) < 1e-9:  # an eye at a pole
+        east = np.cross([1.0, 0.0, 0.0], eye)
+    east /= np.linalg.norm(east)
+    north = np.cross(eye, east)
+    az = np.linspace(0.0, 2.0 * math.pi, azimuths, endpoint=False)
+    across = np.cos(az)[:, None] * east + np.sin(az)[:, None] * north
+    d = (
+        np.cos(angles)[:, None, None] * eye
+        + np.sin(angles)[:, None, None] * across[None]
+    )
+    return d / np.linalg.norm(d, axis=2, keepdims=True)
+
+
+def _gradient_ring_wind(obj: Any, state: Any, dirs: np.ndarray) -> np.ndarray:
+    """The cyclone *obj*'s gradient wind at *dirs*, counterclockwise about
+    its eye (m/s; negative: clockwise), the Coriolis parameter floored as
+    :func:`synoptic.fields.wind`'s."""
+    from world_builder.clouds.synoptic.fields import _gradient_wind, local
+    from world_builder.terrain.chart import latlon
+
+    scales = state.scales
+    lat, _ = latlon(dirs)
+    floor = 2.0 * scales.omega * math.sin(math.radians(5.0))
+    f = np.maximum(np.abs(2.0 * scales.omega * np.sin(np.radians(lat))), floor)
+    x, y, _, _ = local(dirs, obj, state.t, scales.radius)
+    gu, gv = _gradient_wind(obj, state.t, x, y, f, scales)
+    rho = np.maximum(np.hypot(x, y), 1.0)
+    return (gv * x - gu * y) / rho
+
+
+@functools.lru_cache(maxsize=8)
+def weather_swirls(weather: Any) -> tuple[Swirl, ...]:
+    """The swirls of the weather's tropical cyclones at its time, the
+    :data:`MAX_SWIRLS` strongest: their angular speeds the low clouds'
+    mean tangential wind on rings about the eye (the cyclone's gradient
+    wind, :func:`synoptic.fields._gradient_wind`, over the whole reach:
+    :func:`synoptic.fields.wind` turns geostrophic past four radii of
+    maximum wind, too fast that near the equator), over the distance to the
+    eye's axis (tapered to 0 at the reach where they are used:
+    :data:`noise.SWIRL_TAPER`).
+
+    :param weather: the :class:`weather.WeatherSpec`
+    """
+    from world_builder.clouds.synoptic.rules import TC_REACH
+    from world_builder.clouds.synoptic.state import synoptic_state
+    from world_builder.clouds.synoptic.systems import Kind, intensity, position
+    from world_builder.terrain.chart import dirs_from_latlon
+
+    state = synoptic_state(weather)
+    storms = [
+        o
+        for o in state.systems
+        if o.kind is Kind.TROPICAL and intensity(o, state.t) > 0.0
+    ]
+    storms.sort(key=lambda o: -intensity(o, state.t))
+    radius = float(weather.planet.radius_m)
+    u = np.linspace(0.0, 1.0, SWIRL_SAMPLES) ** 2
+    out = []
+    for obj in storms[:MAX_SWIRLS]:
+        eye = dirs_from_latlon(*position(obj, state.t))[0]
+        reach = TC_REACH * obj.radius / radius
+        # the eye's own sample: its first ring's (a hair out)
+        angles = np.maximum(u, 0.25 * u[1]) * reach
+        rings = _swirl_rings(eye, angles)
+        flat = rings.reshape(-1, 3)
+        low = (
+            _gradient_ring_wind(obj, state, flat).reshape(rings.shape[:2]).mean(axis=1)
+        )
+        low_r = (radius + LOW_WIND_HEIGHT) * np.sin(angles)
+        out.append(
+            Swirl(
+                tuple(float(v) for v in eye),
+                float(reach),
+                tuple(float(v) for v in low / low_r),
+            )
+        )
+    return tuple(out)
+
+
+def swirl_phases(time_s: float, period: float = SWIRL_PERIOD_S) -> tuple:
+    """The swirl's two phases at *time_s*: ``(tau_a, tau_b, w_a, w_b)``,
+    each phase's turning time (within half a period of 0, reset at its
+    period's end) and weight (0 at its reset; the two summing to 1; one
+    alone but in the fades, :data:`SWIRL_FADE`). At time 0 the second alone,
+    unturned."""
+    a = (time_s / period) % 1.0
+    b = (time_s / period + 0.5) % 1.0
+    x = np.clip(
+        (abs(2.0 * a - 1.0) - (0.5 - SWIRL_FADE)) / (2.0 * SWIRL_FADE), 0.0, 1.0
+    )
+    w_a = 1.0 - float(x * x * (3.0 - 2.0 * x))
+    return ((a - 0.5) * period, (b - 0.5) * period, w_a, 1.0 - w_a)
+
+
 def _toward(east: float, north: float) -> tuple[float, float]:
     """:returns: (speed, compass direction toward) of an (east, north) wind"""
     return math.hypot(east, north), math.degrees(math.atan2(east, north)) % 360.0
@@ -214,6 +361,8 @@ class CloudMotion:
     :ivar frame: the local frame where the winds are read (planet frame)
     :ivar spin: the low clouds' noise turn (3 x 3; noise read at ``spin @ p``)
     :ivar high_spin: the high layer's
+    :ivar swirls: the turns about the cyclones' eyes (:func:`weather_swirls`)
+    :ivar phases: their phases now (:func:`swirl_phases`)
     """
 
     time_s: float
@@ -221,6 +370,14 @@ class CloudMotion:
     frame: TangentFrame
     spin: np.ndarray
     high_spin: np.ndarray
+    swirls: tuple = ()
+    phases: tuple = (0.0, 0.0, 0.0, 1.0)
+
+    @property
+    def swirl_tau(self) -> float:
+        """The dominant phase's turning time (a single evaluation's)"""
+        tau_a, tau_b, w_a, _ = self.phases
+        return tau_a if w_a >= 0.5 else tau_b
 
     def offsets(
         self, field: DensityField, key: str | None, detail_scale: float
@@ -254,10 +411,14 @@ class CloudMotion:
         """*field* as it is at this time, for the CPU's mirrors
         (:func:`noise.field_coords`, :func:`noise.octave_offsets`)."""
         offsets = self.offsets(field, key, detail_scale)
+        swirl = (
+            (self.swirl_tau, tuple(s.low for s in self.swirls)) if self.swirls else None
+        )
         return replace(
             field,
             spin=tuple(float(v) for v in self.spin.ravel()),
             octave_shifts=tuple(tuple(float(v) for v in row) for row in offsets[:3]),
+            swirl=swirl,
         )
 
     def carried(self, earlier: CloudMotion, point: ArrayLike) -> np.ndarray:
@@ -331,19 +492,24 @@ def turn_chart_rows(rows: ArrayLike, baked: np.ndarray, now: np.ndarray) -> np.n
 
 
 def motion_at(
-    wind: Winds, time_s: float, frame: TangentFrame, radius: float
+    wind: Winds,
+    time_s: float,
+    frame: TangentFrame,
+    radius: float,
+    swirls: tuple = (),
 ) -> CloudMotion:
     """The clouds' motion at *time_s*: a pure function of it.
 
     :param frame: the frame where the winds are read (:func:`wind_frame`)
     :param radius: the planet's sea-level radius, metres
+    :param swirls: the cyclones' (:func:`weather_swirls`)
     """
     t = float(time_s)
     spin = _spin(frame, wind.toward_deg, wind.speed_mps, radius + LOW_WIND_HEIGHT, t)
     high = _spin(
         frame, wind.high_toward_deg, wind.high_speed_mps, radius + HIGH_WIND_HEIGHT, t
     )
-    return CloudMotion(t, wind, frame, spin, high)
+    return CloudMotion(t, wind, frame, spin, high, tuple(swirls), swirl_phases(t))
 
 
 def wind_frame(reference_deg: tuple[float, float]) -> TangentFrame:
@@ -390,11 +556,106 @@ DRIFT_TOLERANCE = 150.0
 
 def stale(baked: CloudMotion | None, now: CloudMotion | None) -> bool:
     """Whether a bake made at motion *baked* no longer holds at *now*,
-    turned with the clouds (:func:`turn_chart_rows`). None: no motion."""
+    turned with the clouds (:func:`turn_chart_rows`), or, with swirls, once
+    their dominant phase changes (each half period). None: no motion."""
     if now is None or baked is None:
         return now is not None and baked is None and now.time_s != 0.0
     if turned_since(baked.spin, now.spin) > SPIN_TOLERANCE:
         return True
+    if now.swirls != baked.swirls or (
+        now.swirls and _swirl_epoch(now.time_s) != _swirl_epoch(baked.time_s)
+    ):
+        return True
     wind = now.wind
     drift = abs(now.time_s - baked.time_s) * wind.speed_mps * MORPH_SHARE * wind.morph
     return drift > DRIFT_TOLERANCE or wind != baked.wind
+
+
+def _swirl_epoch(time_s: float) -> int:
+    """Which half period *time_s* is in, counted between the dominant
+    phase's switches (:func:`swirl_phases`)."""
+    return math.floor(time_s / (0.5 * SWIRL_PERIOD_S) + 0.5)
+
+
+def swirl_rows(motion: CloudMotion | None) -> dict:
+    """cloud_swirl.glsl's inputs at *motion*, by name: ``uSwirl``
+    (MAX_SWIRLS, 4: the eyes and their reaches' cosines, 2 past the swirls),
+    ``uSwirlReach`` (1, 4: the reaches, 0 past them), ``uSwirlOmega``
+    (MAX_SWIRLS * SWIRL_SAMPLES / 4, 4: the tables, four a row),
+    ``uSwirlPhase`` (1, 4)."""
+    swirl = np.zeros((MAX_SWIRLS, 4))
+    swirl[:, 3] = 2.0
+    reach = np.zeros((1, 4))
+    low = np.zeros((MAX_SWIRLS * SWIRL_SAMPLES // 4, 4))
+    phase = np.array([[0.0, 0.0, 0.0, 1.0]])
+    if motion is not None:
+        for k, s in enumerate(motion.swirls[:MAX_SWIRLS]):
+            swirl[k] = (*s.eye, math.cos(s.reach))
+            reach[0, k] = s.reach
+            rows = slice(k * SWIRL_SAMPLES // 4, (k + 1) * SWIRL_SAMPLES // 4)
+            low[rows] = np.reshape(s.omega, (-1, 4))
+        phase[0] = motion.phases
+    return {
+        "uSwirl": swirl,
+        "uSwirlReach": reach,
+        "uSwirlOmega": low,
+        "uSwirlPhase": phase,
+    }
+
+
+#: The highest a cloud reaches over the sea-level sphere for
+#: :func:`swirls_in_view`, metres (the high layer's top and more).
+SWIRL_VIEW_TOP = 20e3
+
+
+def swirls_in_view(swirls: tuple, camera: ArrayLike, radius: float) -> tuple:
+    """The swirls whose reach can be above *camera*'s horizon (planet frame,
+    metres): within its horizon and a cloud top's (:data:`SWIRL_VIEW_TOP`)
+    of its eye, plus its reach. The march compiles the swirls in only for
+    those, and only while one is in its frame (``CLOUD_SWIRL``)."""
+    if not swirls:
+        return ()
+    c = np.asarray(camera, dtype=np.float64)
+    distance = float(np.linalg.norm(c))
+    altitude = max(distance - radius, 0.0)
+    horizon = math.acos(radius / (radius + altitude)) + math.acos(
+        radius / (radius + SWIRL_VIEW_TOP)
+    )
+    up = c / distance
+    return tuple(
+        s
+        for s in swirls
+        if math.acos(max(-1.0, min(1.0, float(np.dot(up, s.eye))))) < horizon + s.reach
+    )
+
+
+#: swirl_hull's rings: shares of the reach (1.02: past the polygon's
+#: inscribed edge) and their azimuths.
+_HULL_RINGS = (0.0, 0.5, 1.02)
+_HULL_AZIMUTHS = 24
+
+
+def swirl_hull(swirls: tuple, radius: float) -> np.ndarray:
+    """Points whose convex hull holds every swirl's volume (its reach, from
+    sea level to :data:`SWIRL_VIEW_TOP`), planet frame, metres: rings about
+    each eye at sea level and over the top (raised by the sphere's bulge
+    between the rings' points). The march draws its swirls' variant only
+    over their screen rectangle (``march.swirl_screen_rect``).
+
+    :returns: (n, 3), empty without swirls
+    """
+    if not swirls:
+        return np.zeros((0, 3))
+    out = []
+    for s in swirls:
+        eye = np.asarray(s.eye, dtype=np.float64)
+        angles = np.asarray(_HULL_RINGS) * s.reach
+        # A ring's points' chords and the rings' steps dip below the sphere
+        # by at most this (its sagitta at the widest step)
+        step = max(s.reach * 0.5, 2.0 * math.pi / _HULL_AZIMUTHS * s.reach)
+        top = radius + SWIRL_VIEW_TOP
+        top += top * (1.0 - math.cos(0.5 * step))
+        dirs = _swirl_rings(eye, angles, _HULL_AZIMUTHS).reshape(-1, 3)
+        out.append(dirs * radius)
+        out.append(dirs * top)
+    return np.concatenate(out)

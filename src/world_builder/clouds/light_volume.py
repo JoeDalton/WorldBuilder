@@ -98,6 +98,7 @@ from world_builder.clouds.noise import (
     recipe_terms,
     shadow_calibration,
 )
+from world_builder.clouds.shadow_defaults import still_swirls
 from world_builder.terrain.chart import TangentFrame, latlon
 from world_builder.utils import filled, sun_moved
 
@@ -482,6 +483,7 @@ class _Volume:
         self._spin = filled(PTA_LMatrix4f, 1)
         self._spin[0] = LMatrix4f.ident_mat()
         self._motion_rows = filled(PTA_LVecBase4f, MOTION_SLOTS)
+        self._swirls = still_swirls()
         card.set_shader_inputs(
             sunDir=self._sun,
             uLightSteps=self._steps,
@@ -489,6 +491,7 @@ class _Volume:
             uLightStepScale=STEP_SCALE,
             uCloudSpin=self._spin,
             uGenusMotion=self._motion_rows,
+            **self._swirls,
         )
         self.camera = self.root.attach_new_node(Camera(name, OrthographicLens()))
         for atlas in self.atlases:
@@ -546,8 +549,9 @@ class _Volume:
         snapshot: tuple | None = None,
     ) -> None:
         """Start baking *want* into the atlases the front is not, the
-        clouds as they are at *motion* (*snapshot*: their spin and
-        ``uGenusMotion`` rows, :meth:`march.CloudMarch.motion_snapshot`)."""
+        clouds as they are at *motion* (*snapshot*: their spin,
+        ``uGenusMotion`` rows and swirls,
+        :meth:`march.CloudMarch.motion_snapshot`)."""
         raw, target = [atlas for atlas in self.atlases if atlas is not self.front][:2]
         for atlas in (raw, target):
             atlas.baked = None
@@ -562,10 +566,13 @@ class _Volume:
         self._sun[0] = LVecBase3f(*map(float, want[1]))
         self._steps[0] = int(want[2])
         if snapshot is not None:
-            spin, rows = snapshot
+            spin, rows, swirls = snapshot
             self._spin[0] = spin
             for k, row in enumerate(rows):
                 self._motion_rows[k] = row
+            for name, values in swirls.items():
+                for k, row in enumerate(values):
+                    self._swirls[name][k] = row
         target.motion = motion
         target.chart_rows = np.asarray(chart, dtype=np.float64)
         self._baking = (raw, target, want, 0)

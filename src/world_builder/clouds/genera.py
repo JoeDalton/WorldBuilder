@@ -68,10 +68,10 @@ from world_builder.clouds.weather import (
     WEATHER_SIZE,
     WeatherSpec,
     cirrus_cover_map,
-    coverage_map,
     coverage_to_shift,
     sample_cube,
     shift_table,
+    synoptic_channels,
     synoptic_cube,
 )
 from world_builder.clouds.weather import (
@@ -600,11 +600,12 @@ def high_genera(spec: GeneraSpec, covered: bool = False) -> list[tuple[str, int]
 
 
 def high_jet(spec: GeneraSpec) -> np.ndarray:
-    """The cirrostratus's and the cirrocumulus's stretch axis (the march's
-    ``uHighJet``): the upper wind at the focus (:attr:`GeneraSpec.wind`,
-    else :func:`upper_wind_at`), a unit vector in the planet frame, tangent
-    there. One for the whole layer, as the recipe genera's shared axis (the
-    cirrus follows the wind's own form on the GPU, :func:`high_wind_cube`).
+    """The cirrocumulus's rows' axis, and the high layer's where the upper
+    wind is calm (the march's ``uHighJet``): the upper wind at the focus
+    (:attr:`GeneraSpec.wind`, else :func:`upper_wind_at`), a unit vector in
+    the planet frame, tangent there. One for the whole layer, as the recipe
+    genera's shared axis (the cirrus and the cirrostratus follow the wind's
+    own form on the GPU, :func:`high_wind_cube`).
 
     :returns: (3,) float64; the focus's east where the wind is calm
     """
@@ -877,16 +878,16 @@ def _weather_channels(
     spec: GeneraSpec, names: tuple, size: int, on: bool
 ) -> np.ndarray:
     """The weather's genus channels *names* (:data:`weather.SYNOPTIC_CHANNELS`)
-    at the cube's directions, smooth, upsampled from its own map; zeros
-    unless *on*.
+    at the cube's directions, smooth, upsampled from its own map (evaluated
+    directly round a tropical cyclone: :func:`weather.synoptic_channels`);
+    zeros unless *on*.
 
     :returns: (6 * size * size, len(names)) float64
     """
     if not on:
         return np.zeros((6 * size * size, len(names)))
     dirs = cube_directions(size).reshape(-1, 3)
-    picks = [SYNOPTIC_CHANNELS.index(n) for n in names]
-    return sample_cube(synoptic_cube(spec.weather)[..., picks], dirs).astype(np.float64)
+    return synoptic_channels(spec.weather, dirs, tuple(names))
 
 
 @functools.cache
@@ -949,7 +950,7 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
         :func:`sky.starfield.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
-    convective = sample_cube(coverage_map(spec.weather), dirs).astype(np.float64)
+    convective = synoptic_channels(spec.weather, dirs, ("convective",))[:, 0]
     if not spec.background:
         convective = np.zeros(len(dirs))
     weather = _weather_channels(spec, ("depth", "shelf"), size, spec.background)

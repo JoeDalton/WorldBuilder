@@ -124,7 +124,7 @@ def test_the_shaders_share_the_family_constants():
         assert value == getattr(noise, f"FAMILY_{name}"), name
     assert int(re.search(r"const int FAMILY_SHARE_CHANNEL = (\d+);", field)[1]) == SHARE
     # The density and the weather read it
-    density = field[field.index("float genusRecipeDensity(") :]
+    density = field[field.index("float genusRecipeDensityPhase(") :]
     assert "weather.z" in density[: density.index("\n}\n")]
     at = field[field.index("vec4 genusWeatherAt(") :]
     assert "cover[FAMILY_SHARE_CHANNEL]" in at[: at.index("\n}\n")]

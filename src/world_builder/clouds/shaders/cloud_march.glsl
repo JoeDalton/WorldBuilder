@@ -82,6 +82,9 @@ uniform samplerCube uCloudTops;
 uniform float uCloudTopSkip;
 uniform ivec2 uOffset;           // the pixel traced in each block this frame
 uniform vec2  uViewSize;         // the view, pixels
+// The swirls' variant's rectangle (NDC: x0, y0, x1, y1; past the view:
+// none): it draws within, the plain march outside (march.set_swirl_rect)
+uniform vec4  uSwirlRect;
 
 layout(location = 0) out vec4 fragColour;
 layout(location = 1) out vec4 fragDistance;
@@ -155,6 +158,8 @@ const float BILLOW_FINER_WEIGHT = 0.5;
 // the density of its mean. Thresholding the mean drew far clouds as smooth
 // sharp blobs (their outline the coarse octaves' alone); widening it leaves
 // their edges soft and frayed, as the detail averaged over a pixel would.
+float billowAt(Field f, vec3 p, float unit, float footprint, int phase);
+
 float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     float unit = NOISE_FEATURE_UNITS / f.noiseScale.x;
     vec2 kept = vec2(resolved(unit / f.octaveScales.z, footprint),
@@ -189,7 +194,21 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     if (most <= 0.0 || window <= 0.0) {
         return most;
     }
-    vec3 coord = BILLOW_TURN * (noiseCoord(f, p) * (f.octaveScales.x * uDetailScale));
+    // The swirl's two phases' where both weigh (cloud_swirl.glsl), in a loop:
+    // the billows' code once
+    int phases = swirlBlends(p) ? 2 : 1;
+    float billow = 0.0, first = 0.0;
+    for (int k = 0; k < phases; k++) {
+        billow = billowAt(f, p, unit, footprint, phases == 2 ? k : SWIRL_HEAVIER);
+        if (k == 0) first = billow;
+    }
+    if (phases == 2) billow = swirlBlend(first, billow, uBillowMean);
+    return max(smoothstep(f.threshLo, f.threshHi, raw - window * billow) * fill, shelf);
+}
+
+// The billows' value at p (marchDensity's), at a swirl phase.
+float billowAt(Field f, vec3 p, float unit, float footprint, int phase) {
+    vec3 coord = BILLOW_TURN * (noiseCoordAt(f, p, phase) * (f.octaveScales.x * uDetailScale));
     // Bent by the curl noise: the lumps swirl instead of sitting on the value
     // noise's lattice (divergence-free, so their mean and spread hold). The
     // swirls ride with the cloud; the lumps boil through them
@@ -207,9 +226,8 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     finer = mix(uBillowRawMean, finer,
                 resolved(unit / (f.octaveScales.x * uDetailScale * BILLOW_FINER_SCALE),
                          footprint));
-    float billow = uBillowMean + uBillowGain * (sampleNoise(coord) - uBillowRawMean
-                                                + BILLOW_FINER_WEIGHT * (finer - uBillowRawMean));
-    return max(smoothstep(f.threshLo, f.threshHi, raw - window * billow) * fill, shelf);
+    return uBillowMean + uBillowGain * (sampleNoise(coord) - uBillowRawMean
+                                        + BILLOW_FINER_WEIGHT * (finer - uBillowRawMean));
 }
 
 #ifdef CLOUD_HIGH
@@ -226,8 +244,10 @@ uniform vec3 uHighCap;
 // the cirrostratus's halo and z the cirrus's (genera.HighOptics.halo), w:
 // the cirrus's tufts' mean (march.cirrus_means).
 uniform vec4 uHighShape;
-// The cirrostratus's and the cirrocumulus's stretch axis: the upper wind
-// at the genera's focus, planet frame, unit (genera.high_jet).
+// The cirrocumulus's rows' axis, and the high layer's where the upper wind
+// is calm: the upper wind at the genera's focus, planet frame, unit
+// (genera.high_jet). (The cirrus and the cirrostratus follow the wind's own
+// form: highWind.)
 uniform vec3 uHighJet;
 // The high layer's wind turn (clouds.motion: CloudMotion.high_spin).
 uniform mat3 uHighSpin;
@@ -243,7 +263,7 @@ const float THIN_GRAZING_PATH = 4.0;
 const float HIGH_MIN_INCIDENCE = 0.05;
 
 // The cirrostratus (march.CS_*): a veil with features CS_FEATURE metres
-// across the jet, CS_STRETCH times longer along it, its density moved about
+// across the upper wind, CS_STRETCH times longer along it, its density moved about
 // 1 by CS_VEIL_GAIN of the noise's spread; faint fibres CS_FIBRE metres
 // across, CS_FIBRE_STRETCH times longer, CS_FIBRE_GAIN.
 const float CS_FEATURE = 25000.0;
@@ -262,12 +282,6 @@ const float CC_RIPPLE = 600.0;
 const float CC_RIPPLE_GAIN = 1.0;
 const float CC_FILL = 4000.0;
 const float CC_FILL_GAIN = 2.0;
-
-// p squeezed along the jet by stretch: features stretch times longer
-// along it (as recipePosition does along the recipe genera's axis).
-vec3 alongJet(vec3 p, float stretch) {
-    return p - dot(p, uHighJet) * (1.0 - 1.0 / stretch) * uHighJet;
-}
 
 // ── The cirrus (march.CI_*; clouds.md, "The cirrus") ──
 // The upper wind (genera.high_wind_cube): xyz the wind (planet frame, the
@@ -521,13 +535,22 @@ float cirrusStreaks(vec3 q, vec3 dir, float pixel, float cover) {
 
 // The cirrostratus's veil at the sheet point q, footprint metres there
 // (march.slab_footprint): nearly uniform, about 1, slow swells and faint
-// fibres along the jet, each faded out where the footprint does not
+// fibres along the upper wind (highWind: across it the stream function, as
+// the cirrus's, so they curve with the flow: round a tropical cyclone's
+// canopy, along its outflow), each faded out where the footprint does not
 // resolve it.
 float cirrostratusVeil(vec3 q, float footprint) {
-    float swell = sampleNoise(alongJet(q, CS_STRETCH) * (NOISE_FEATURE_UNITS / CS_FEATURE)
-                              + vec3(0.71, 0.23, 0.47) * noiseSize) - uBillowRawMean;
-    float fibre = sampleNoise(alongJet(q, CS_FIBRE_STRETCH) * (NOISE_FEATURE_UNITS / CS_FIBRE)
-                              + vec3(0.17, 0.83, 0.29) * noiseSize) - uBillowRawMean;
+    vec4 wind = highWindAt(q);
+    vec3 up = normalize(q);
+    vec3 flow = wind.xyz - dot(wind.xyz, up) * up;
+    float speed = length(flow);
+    vec3 across = cross(up, speed > 1e-4 ? flow / speed : uHighJet);
+    float swell = sampleNoise(cirrusFlow(q, wind.w, across, speed, vec3(0.0), CS_FEATURE,
+                                         CS_FEATURE * CS_STRETCH, vec3(0.71, 0.23, 0.47)))
+                - uBillowRawMean;
+    float fibre = sampleNoise(cirrusFlow(q, wind.w, across, speed, vec3(0.0), CS_FIBRE,
+                                         CS_FIBRE * CS_FIBRE_STRETCH, vec3(0.17, 0.83, 0.29)))
+                - uBillowRawMean;
     return max(0.0, 1.0 + CS_VEIL_GAIN * swell * resolved(CS_FEATURE, footprint))
          * max(0.0, 1.0 + CS_FIBRE_GAIN * fibre * resolved(CS_FIBRE, footprint));
 }
@@ -703,7 +726,10 @@ void highCrossing(vec2 seg, vec3 dir, inout float transmittance,
     float perMetre = uPixelAngle / sqrt(float(uBlock.x * uBlock.y));
     vec3 up = normalize(q);
     // The patterns ride the upper wind (uHighSpin: clouds.motion), read at
-    // the turned point; their coverage (above) and light (below) at q.
+    // the turned point (not swirled round a cyclone's eye: its canopy's
+    // streaks follow the local upper wind, highWind, and the swirls' code
+    // costs the march's registers); their coverage (above) and light
+    // (below) at q.
     vec3 drifted = uHighSpin * q;
     vec3 density = vec3(0.0);
     if (cover.r > 0.0) {
@@ -921,6 +947,12 @@ void main() {
     // A recipe genus's far edges widen as the field's (edgeWidening)
     recipeWiden = (uCloudDebug & 4096) == 0;
     vec2 ndc = (vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0;
+    bool swirled = all(greaterThanEqual(ndc, uSwirlRect.xy)) && all(lessThan(ndc, uSwirlRect.zw));
+#ifdef CLOUD_SWIRL
+    if (!swirled) discard;
+#else
+    if (swirled) discard;
+#endif
     vec3 nearPoint = unproject(vec3(ndc, depthNearZ()));
     vec3 farPoint = unproject(vec3(ndc, depthFarNdc()));
     vec3 dir = normalize(farPoint - nearPoint);

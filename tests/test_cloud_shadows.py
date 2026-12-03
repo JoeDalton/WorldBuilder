@@ -35,7 +35,7 @@ from world_builder.clouds.noise import (
     with_shelf,
     with_threshold,
 )
-from world_builder.clouds.shadow_defaults import _still_motion
+from world_builder.clouds.shadow_defaults import _still_motion, still_swirls
 from world_builder.clouds.weather import (
     WeatherSpec,
     build_weather_texture,
@@ -343,7 +343,13 @@ def test_the_shader_cloud_shadow_is_the_cpus(window, field, table, convective, g
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (
+            SUN,
+            shadows,
+            atmosphere,
+            SHADERS / "cloud_swirl.glsl",
+            SHADERS / "cloud_field.glsl",
+        )
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -389,6 +395,7 @@ void main() {
         noiseSize=float(NOISE_SIZE),
         uCloudSpin=LMatrix4f.ident_mat(),
         uGenusMotion=_still_motion(),
+        **still_swirls(),
         sunDir=Vec3(0.0, 0.0, 1.0),
         layerParams=params,
         # Layer 0: genus 0 at level 0, its two octaves, no threshold offset
@@ -752,7 +759,13 @@ def test_the_shader_far_segment_is_the_cpus(window, field, table):
     shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
     include = "\n".join(
         line
-        for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
+        for path in (
+            SUN,
+            shadows,
+            atmosphere,
+            SHADERS / "cloud_swirl.glsl",
+            SHADERS / "cloud_field.glsl",
+        )
         for line in path.read_text().splitlines()
         if not line.startswith("#pragma")
     )
@@ -797,6 +810,7 @@ void main() {
         noiseSize=float(NOISE_SIZE),
         uCloudSpin=LMatrix4f.ident_mat(),
         uGenusMotion=_still_motion(),
+        **still_swirls(),
         sunDir=Vec3(0.0, 0.0, 1.0),
         layerParams=params,
         # Layer 0: genus 0 at level 0, its two octaves, no threshold offset
@@ -1061,7 +1075,13 @@ def test_the_ground_shadow_is_the_genera_product_as_on_the_cpu(window):
         shadows = SHADERS.parents[1] / "shadows/shaders/shadows.glsl"
         include = "\n".join(
             line
-            for path in (SUN, shadows, atmosphere, SHADERS / "cloud_field.glsl")
+            for path in (
+                SUN,
+                shadows,
+                atmosphere,
+                SHADERS / "cloud_swirl.glsl",
+                SHADERS / "cloud_field.glsl",
+            )
             for line in path.read_text().splitlines()
             if not line.startswith("#pragma")
         )

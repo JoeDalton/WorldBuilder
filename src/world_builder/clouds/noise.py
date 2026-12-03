@@ -70,20 +70,79 @@ def _turned(coords: np.ndarray, index: int) -> np.ndarray:
     return np.asarray(coords, dtype=np.float64) @ np.asarray(turn)
 
 
+#: Samples of a swirl's angular speed, from its eye to its reach
+#: (cloud_swirl.glsl's SWIRL_SAMPLES: a test reads it).
+SWIRL_SAMPLES = 16
+#: A swirl's angular speed tapers to 0 from this share of its reach to the
+#: reach (cloud_swirl.glsl's SWIRL_TAPER).
+SWIRL_TAPER = (0.6, 1.0)
+
+
+def swirl_points(points: ArrayLike, swirl: tuple | None) -> np.ndarray:
+    """*points* (planet frame) turned about the eyes of tropical cyclones
+    (cloud_swirl.glsl's ``swirlPoint``): where a swirling cloud's noise is
+    read. A point at angle a from an eye, within its reach, turns about the
+    eye's axis by ``-omega(a / reach) tau`` (the noise read there, the clouds
+    carried the other way: counterclockwise for omega > 0, seen from above),
+    omega tapering to 0 at the reach from :data:`SWIRL_TAPER` of it (no seam
+    with the rigid wind outside).
+
+    :param swirl: ``(tau, swirls)``, *tau* the phase's time (seconds) and
+        each swirl ``(eye, reach, omega)``: the eye's unit direction, the
+        reach (radians), the angular speeds (rad/s) at :data:`SWIRL_SAMPLES`
+        from the eye to the reach, sample k at ``(k / (SWIRL_SAMPLES - 1))**2``
+        of the reach (dense near the eyewall); None: none
+    """
+    points = np.array(points, dtype=np.float64)
+    if not swirl:
+        return points
+    tau, swirls = swirl
+    flat = points.reshape(-1, 3)
+    grid = np.linspace(0.0, 1.0, SWIRL_SAMPLES) ** 2
+    for eye, reach, omega in swirls:
+        e = np.asarray(eye, dtype=np.float64)
+        n = flat / np.linalg.norm(flat, axis=1, keepdims=True)
+        u = np.arccos(np.clip(n @ e, -1.0, 1.0)) / reach
+        inside = u < 1.0
+        if not inside.any():
+            continue
+        x = np.clip((u[inside] - SWIRL_TAPER[0]) / (1.0 - SWIRL_TAPER[0]), 0.0, 1.0)
+        taper = 1.0 - x * x * (3.0 - 2.0 * x)
+        angle = -np.interp(u[inside], grid, np.asarray(omega)) * taper * tau
+        q = flat[inside]
+        c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]
+        along = (q @ e)[:, None] * e
+        flat[inside] = q * c + np.cross(e, q) * s + along * (1.0 - c)
+    return flat.reshape(points.shape)
+
+
+def hp_blend(
+    a: ArrayLike, b: ArrayLike, w_a: float, w_b: float, mean: float
+) -> np.ndarray:
+    """Two samples of one noise blended keeping its spread (Heitz and
+    Neyret's histogram-preserving blend: cloud_swirl.glsl's ``swirlBlend``):
+    the swirl's two phases, so the coverage holds through the fades."""
+    a, b = np.asarray(a, dtype=np.float64), np.asarray(b, dtype=np.float64)
+    norm = math.hypot(w_a, w_b)
+    return mean + (w_a * (a - mean) + w_b * (b - mean)) / norm
+
+
 def field_coords(points: ArrayLike, spec: "DensityField") -> np.ndarray:
     """The noise coordinates of planet-frame *points* (metres) in *spec*'s
-    field: turned by its wind (:attr:`DensityField.spin`), scaled, offset
+    field: swirled about the cyclones' eyes (:attr:`DensityField.swirl`),
+    turned by its wind (:attr:`DensityField.spin`), scaled, offset
     (cloud_field.glsl's ``noiseCoord``)."""
-    points = np.asarray(points, dtype=np.float64)
+    points = swirl_points(points, spec.swirl)
     if spec.spin is not None:
         points = points @ np.asarray(spec.spin, dtype=np.float64).reshape(3, 3).T
     return points * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
 
 
 def spun(points: ArrayLike, spec: "DensityField") -> np.ndarray:
-    """*points* turned by *spec*'s wind (:attr:`DensityField.spin`): where
-    its noise is read (the recipe genera's positions)."""
-    points = np.asarray(points, dtype=np.float64)
+    """*points* swirled and turned by *spec*'s wind
+    (:attr:`DensityField.swirl`, :attr:`DensityField.spin`): where its noise
+    is read (the recipe genera's positions)."""
+    points = swirl_points(points, spec.swirl)
     if spec.spin is None:
         return points
     return points @ np.asarray(spec.spin, dtype=np.float64).reshape(3, 3).T
@@ -187,6 +246,8 @@ class DensityField:
     octave_shifts   extra noise-space offsets of octaves 2, 3 and 4, added to
                     :data:`OCTAVE_OFFSETS` (:func:`octave_offsets`): octave
                     2's drift and the fine octaves' boiling; () = none
+    swirl           the turn about tropical cyclones' eyes at one phase
+                    (:func:`swirl_points`; ``uSwirl``...): None = none
                     nearly as a cumulonimbus is
     """
 
@@ -211,6 +272,7 @@ class DensityField:
     cell_power: float = 1.0
     spin: tuple | None = None
     octave_shifts: tuple = ()
+    swirl: tuple | None = None
 
     @property
     def feature_size(self) -> tuple:

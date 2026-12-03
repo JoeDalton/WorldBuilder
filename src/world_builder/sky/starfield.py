@@ -62,6 +62,23 @@ def cube_directions(size: int) -> np.ndarray:
     return out
 
 
+def padded_cube_directions(size: int) -> np.ndarray:
+    """:func:`cube_directions` with a texel all round each face, in its plane
+    extended past its edges, so a bilinear lookup near an edge reads both
+    sides of the seam instead of clamping to its own face.
+
+    :returns: (6, size + 2, size + 2, 3) unit directions; texel ``i`` of
+        :func:`cube_directions` is ``i + 1`` here
+    """
+    c = (np.arange(-1, size + 1) + 0.5) / size * 2.0 - 1.0
+    tc, sc = np.meshgrid(c, c, indexing="ij")
+    out = np.empty((6, size + 2, size + 2, 3))
+    for face, (major, s_axis, t_axis) in enumerate(_FACES):
+        d = major + sc[..., None] * s_axis + tc[..., None] * t_axis
+        out[face] = d / np.linalg.norm(d, axis=-1, keepdims=True)
+    return out
+
+
 def texel_directions(
     size: int, face: ArrayLike, row: ArrayLike, column: ArrayLike
 ) -> np.ndarray:

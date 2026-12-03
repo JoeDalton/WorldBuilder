@@ -1548,6 +1548,48 @@ precision holds for hours of game time. `uGenusMotion` holds them, four
 `vec4`s a genus slot (`MOTION_ROWS`; the deck's last, genus 0's), written in
 place once a frame (`CloudMarch.set_motion`, from `PlanetClouds.update`).
 
+**The swirls round a hurricane's eye** (`motion.weather_swirls`,
+[`cloud_swirl.glsl`](../../src/world_builder/clouds/shaders/cloud_swirl.glsl);
+[design](../superpowers/specs/2026-12-03-hurricane-look-design.md)). One
+rotation for the planet cannot turn the clouds round a cyclone, so within a
+tropical cyclone's reach the noise point is also turned about the eye's
+axis, before the wind's turn, by `-omega(r) tau`: the storm's own angular
+speed, a table of `noise.SWIRL_SAMPLES` (16) samples dense near the eyewall
+(`Swirl`: the low clouds', from its gradient wind over the whole reach),
+tapering to the rigid wind at the reach (`noise.SWIRL_TAPER`). The high
+layer and the far masses do not swirl (the canopy's streaks follow the
+local upper wind, `highWind`; the storm's bands are in the weather's
+cover): their swirl's code cost the march's registers. A turn that varies with the radius winds the noise
+up, so it is reset: two phases half a period apart (`motion.swirl_phases`,
+`SWIRL_PERIOD_S` 600 s), each turning for at most about a third of it,
+cross-faded twice a period over `SWIRL_FADE` of it each (30 s; 10 % of
+the time in all) by Heitz and Neyret's
+histogram-preserving blend of the raw noise (`swirlBlend`,
+`noise.hp_blend`): the coverage holds, the bands stay where the weather
+draws them and the clouds flow round through them. One phase alone reads
+the noise once; in a fade the view's column and billows read it twice, each in a loop over the phases (the column's code
+once: copies of it cost every sample registers). The sun's and the shadows'
+marches take the heavier phase alone, turned once for the whole march
+(`swirlTurnAt`), and the bakes are made again when it changes, once a half
+period (`motion.stale`). The phase is passed, never kept in a global (a
+global's registers are held across the whole march). Even so the swirls'
+code cost every sample of the march 0.5-1 ms with no storm in view, so it is
+compiled in only where it is needed (`CLOUD_SWIRL`): the march's `_swirl`
+variants (`march.march_fragment`) over the view's rectangle a storm's reach
+can be in (`motion.swirls_in_view`: within the camera's horizon and a cloud
+top's, plus the reach; `motion.swirl_hull`, points round its volume,
+projected by `march.swirl_screen_rect`; `_MarchLayer.set_swirl_rect`: a
+second card under the march's, scissored to the rectangle, the two
+discarding each other's pixels by the same test, `uSwirlRect`), the plain
+march elsewhere; and the light
+volume's and the shadow maps' bakes. The terrain's, the models' and the
+ground pass's shaders read the rigid wind's field (their shadow inside the
+sky bands comes from the bakes). Up to `MAX_SWIRLS`
+(4) storms, the strongest (`CloudMotion.swirls`, `motion.swirl_rows` into
+`uSwirl`, `uSwirlReach`, `uSwirlOmega`, `uSwirlPhase`;
+`shadow_defaults.still_swirls` without). The CPU's mirrors take the
+heavier phase (`DensityField.swirl`, `noise.swirl_points`).
+
 **The bakes follow.** The light volume and the cloud shadow maps hold the
 two coarse octaves. Each keeps the motion it was baked at, and the readers'
 chart turns with the clouds since (`turn_chart_rows`: a chart lookup is
@@ -1577,8 +1619,8 @@ time-lapse from fixed views, a picture every `--step` game seconds.
 reading the weather's feature discs moved, with their calibration); the
 boil's velocity varying in space (rising by the convective depth, spreading
 at the tops) needs two phases crossfaded with a histogram-preserving blend
-(the design's phase 2), one more fetch a sample in the cloud's skin; the
-winds varying over the planet (one rotation each, read at one point); a lean of the towers
+(the design's phase 2), one more fetch a sample in the cloud's skin; winds varying over the planet (one rotation each, read at one point; only the
+cyclones swirl); a lean of the towers
 downwind.
 
 ## Testing

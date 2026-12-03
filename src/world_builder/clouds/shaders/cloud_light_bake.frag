@@ -18,6 +18,9 @@
 // The recipe genera's density in the summed depths (cloud_field.glsl's
 // skyShadowLevels); elsewhere they are left to these bakes.
 #define CLOUD_RECIPE_SHADOWS
+// The swirls round tropical cyclones (cloud_swirl.glsl): a bake is spread
+// over frames, its code costs no view sample.
+#define CLOUD_SWIRL
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
 #pragma include "cloud_field.glsl"
 

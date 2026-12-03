@@ -345,7 +345,9 @@ def test_the_shaders_share_the_recipe_constants():
     # The recipe in the summed depths (the bakes'), and the view's
     levels = field[field.index("float skyShadowLevels(") :]
     levels = levels[: levels.index("\n}\n")]
-    assert "#ifdef CLOUD_RECIPE_SHADOWS" in levels and "genusRecipeDensity(" in levels
+    assert (
+        "#ifdef CLOUD_RECIPE_SHADOWS" in levels and "genusRecipeDensityPhase(" in levels
+    )
     march = (SHADERS / "cloud_march.glsl").read_text()
     density = march[march.index("float genusDensity(") :]
     assert "genusRecipeDensity(" in density[: density.index("\n}\n")]
