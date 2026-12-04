@@ -152,16 +152,25 @@ def test_interfaces_unchanged():
     tables = tuple(tuple(table) for _ in DEPTHS)
     assert genus_cube(genera, CONVECTIVE, tables, 32).shape == (6, 32, 32, 4)
     assert coverage_cube(genera, "A", 32).shape == (6, 32, 32, 4)
-    # The showcase's features still show where they are.
-    planes = genus_planes(genera, 128)
-    from world_builder.clouds.genera import _feature_dirs
+    # The showcase's features still show where they are, at the maps' own
+    # size. Each is averaged over a texel's footprint (genera._feature_profile):
+    # one under two footprints across is diluted, and at a coarser size its
+    # value at the centre was the weather's round it (which differs a
+    # little from platform to platform), not its own.
+    from world_builder.clouds.genera import GENUS_SIZE, _feature_dirs
+    from world_builder.clouds.weather import texel_footprint
 
+    planes = genus_planes(genera, GENUS_SIZE)
+    footprint = texel_footprint(GENUS_SIZE) * weather.planet.radius_m
+    checked = 0
     for f, centre, _ in _feature_dirs(genera):
         channel = 2 if f.genus == "stratus" else 0
-        if f.radius_m < 10e3:
-            continue  # smaller than a few texels at this size
+        if f.radius_m < 2.0 * footprint:
+            continue
         value = sample_cube(planes[..., channel], centre[None])[0]
         assert value >= 0.9 * f.coverage, f
+        checked += 1
+    assert checked >= 4
 
 
 @pytest.mark.parametrize("end", ["start", "end"])
