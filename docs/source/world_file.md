@@ -365,6 +365,9 @@ bodies:
         cooling_s: 7.5            # bright orange to dull red
         gain: 6.0                 # times emission_gain
         max_distance_m: 60000.0   # drawn within this of the vent
+      glow:                       # LavaGlow; leave out for none
+        cloud_gain: 0.5           # on the clouds' undersides
+        ground_gain: 2.5          # on the ground round it
 ```
 
 - **Biome tints** multiply the shared ground materials per biome, so a
@@ -400,7 +403,14 @@ bodies:
   does on average (the magma's table is matched through the tonemap at
   `emission_gain` times the body's `exposure`). A lava river flows: its
   crust slides down its path (`river_current_texels`), faster where it is
-  steep, still at its source, in a lake and where it meets the sea. The heat shimmer
+  steep, still at its source, in a lake and where it meets the sea. Its
+  `glow` lights what is round it: the clouds' undersides over it and the
+  ground near it, each by the share of lava within the height above it
+  (about 4 km wide near the ground, up to 30 km under high clouds), at the
+  lava's far colour times `cloud_gain` or `ground_gain` (the ground's
+  basalt is dark: its gain is the larger), and an erupting volcano's vent
+  lights its pyrocumulus's foot orange. Left out, only the shore's
+  `shore_glow` uplight is lit. The heat shimmer
   is a post pass, so it is off on a view drawn straight into the window,
   and the `render` settings' `heat_shimmer` turns it off.
 

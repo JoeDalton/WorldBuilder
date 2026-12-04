@@ -192,6 +192,7 @@ from world_builder.depth import (
     depth_mode_input,
     view_test,
 )
+from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.sky.starfield import (
     CUBE_FACES,
@@ -2390,6 +2391,7 @@ class CloudMarch:
         sky_occlusion: float = 0.55,
         cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0),
         exposure: float = 0.9,
+        lava_light: LavaLight | None = None,
     ):
         """As :class:`planet.PlanetClouds`' arguments of the same names. It
         marches every genus of :attr:`genera.GeneraSpec.genera`
@@ -2600,6 +2602,7 @@ class CloudMarch:
             "skyStrength": float(sky_strength),
             "skyOcclusion": float(sky_occlusion),
             "uCloudAlbedo": Vec3(*(float(c) for c in cloud_albedo)),
+            **self._lava_light_inputs(lava_light),
             "exposure": float(exposure),
             "uPixelAngle": 0.001,
             "uCloudDebug": 0,
@@ -2741,6 +2744,23 @@ class CloudMarch:
     def _bind_ground_pass(self, layer: _MarchLayer) -> None:
         for bind in self._ground_binders:
             bind(layer.ground.card)
+
+    @staticmethod
+    def _lava_light_inputs(light: LavaLight | None) -> dict[str, Any]:
+        """The lava's light from below (cloud_shading.glsl's
+        ``lavaUnderglow``): none without lava."""
+        if light is None:
+            return {
+                "uLavaLightMap": no_lava_light_texture(),
+                "uCloudLavaLight": LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            }
+        texture, value = light.inputs(light.glow.cloud_gain)
+        return {"uLavaLightMap": texture, "uCloudLavaLight": LVecBase4f(*value)}
+
+    def set_lava_light(self, light: LavaLight | None) -> None:
+        """Light the clouds' undersides by a lava planet's lava
+        (:class:`ocean.lava_light.LavaLight`; None: none)."""
+        self._set_inputs(**self._lava_light_inputs(light))
 
     def _set_inputs(self, **inputs: Any) -> None:
         self._inputs.update(inputs)

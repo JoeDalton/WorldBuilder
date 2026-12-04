@@ -51,6 +51,7 @@ from world_builder.lightning_light import (
     clear_lightning_light,
     set_lightning_light,
 )
+from world_builder.ocean.lava_light import LavaLight
 from world_builder.plasma import BoltShape, PlasmaBolts
 from world_builder.terrain.chart import TangentFrame
 
@@ -428,6 +429,13 @@ class PlanetClouds:
         self.volume.set_exposure(exposure)
         if self.bolts is not None:
             self.bolts.set_exposure(exposure)
+
+    def set_lava_light(self, light: LavaLight | None) -> None:
+        """Light the clouds' undersides by the planet's lava
+        (:class:`ocean.lava_light.LavaLight`; None: none), kept for a new
+        volume."""
+        self._volume_args["lava_light"] = light
+        self.volume.set_lava_light(light)
 
     def set_sky_light(self, strength: float) -> None:
         """The sky's (ambient) light on the clouds, as ``sky_strength``."""

@@ -174,6 +174,20 @@ Each sample is lit as the reference shader lights a cloud:
   clouds read its column mean from the deck table's fourth channel
   (`noise.deck_light_table`). At 0.5 of the light and a quarter of the depth it
   flattened towers;
+- on a lava planet with a lava `glow`, the lava's light from below
+  (`lavaUnderglow`; [world file](world_file.md)): its mean radiance times the
+  look's `cloud_gain` and the share of the ground that is lava within the
+  cloud's height of the point under it (a glowing plane lights a point z
+  above it mostly from within about z: `ocean.lava_light`'s bake, four
+  levels about 4 to 30 km wide in one cube map's channels, picked by the
+  height, `shaders/lava_light.glsl`), full at a column's base and
+  `LAVA_LIGHT_TOP` (0.15) of it at its top. An erupting volcano's open vent
+  lights its pyrocumulus from close by, an area light of `VENT_GLOW` (10)
+  times the vent's area falling off as `1 / (d^2 + vent^2)`: the column's
+  foot glows orange. The light's colour is the lava's far hue (what its
+  textured surface shows on screen, orange; the mean radiance itself is the
+  dark crust's deep red) at the emission gain's luminance. Not in the sun's
+  and shadows' marches, the high layer or the CPU's mirrors;
 - the sky's display transform.
 
 All of these are live uniforms: `set_sun` moves the sun with no rebuild. These

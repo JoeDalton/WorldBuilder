@@ -10,6 +10,35 @@ uniform float skyStrength;
 uniform float skyOcclusion;     // share of sky light reaching a slab's underside
 uniform vec3  uCloudAlbedo;     // the clouds' colour (CloudLightingLook.cloud_albedo):
                                 // every light they send back times it
+// The lava's light from below (ocean.lava_light): its mean radiance times
+// the clouds' gain (rgb), the bake's level 0 texel, metres (0: no lava)
+uniform vec4  uCloudLavaLight;
+#pragma include "../../shaders/lava_light.glsl"
+
+// How much of the lava's light reaches a cloud's top, against its base's
+// (the light comes from below: the mirror of the sky's skyOcclusion)
+const float LAVA_LIGHT_TOP = 0.15;
+// An erupting volcano's open vent lights its pyrocumulus from close by:
+// an area light of VENT_GLOW times its vent's area at the lava's radiance
+// (the crater's floor round it, hotter than a crusted lake's), falling off
+// as 1 / (d^2 + vent^2) (cloud_field.glsl's uPyroSite, uPyroShape)
+const float VENT_GLOW = 10.0;
+
+// The lava's light on a cloud at p (planet frame) whose column it is
+// local of the way up (0 its base, 1 its top): the share of lava within
+// the cloud's height of the point under it (lavaShare), and the
+// pyrocumulus's vents near it.
+vec3 lavaUnderglow(vec3 p, float local) {
+    if (uCloudLavaLight.w <= 0.0) return vec3(0.0);
+    float share = lavaShare(p, heightOf(p), uCloudLavaLight.w);
+    for (int i = 0; i < uPyroCount; ++i) {
+        vec3 vent = uPyroSite[i].xyz * (planetRadius + uPyroSite[i].w);
+        vec3 d = p - vent;
+        float r2 = uPyroShape[i].x * uPyroShape[i].x;
+        share += VENT_GLOW * r2 / (dot(d, d) + r2);
+    }
+    return uCloudLavaLight.rgb * share * mix(1.0, LAVA_LIGHT_TOP, clamp(local, 0.0, 1.0));
+}
 // The far clouds' lighting: each genus's far table (cloud_field.glsl's
 // genusFarTable: deckLight for genus 0) and deckLightCosMin.
 
@@ -185,7 +214,8 @@ vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
                         f.octaveGain);
     return uCloudAlbedo * (sunlight * (sunBrightness * sunTerm)
                            + skylight * ambient
-                           + twilight * (sunBrightness * TWILIGHT_GLOW * skyReach));
+                           + twilight * (sunBrightness * TWILIGHT_GLOW * skyReach)
+                           + lavaUnderglow(p, local));
 }
 
 // The radiance of a sample of genus g's clouds (f its field at the

@@ -188,5 +188,8 @@ lava:                             # its sea of lava (LavaLook); leave out for no
     cooling_s: 7.5                # from bright orange to dull red, seconds
     gain: 6.0                     # their light, times the lava's emission_gain
     max_distance_m: 60000.0       # drawn within this distance of their vent, metres
+  glow:                           # its light on the clouds over it and the ground round it (LavaGlow); leave out for none
+    cloud_gain: 0.5               # on the clouds' undersides, times its mean radiance and the share of lava below
+    ground_gain: 2.5              # on the ground, likewise (flat ground sees it mostly through the air and clouds lit by it)
 ground_ambient_light: [0.5, 0.15, 0.07]  # the sky light on its ground, linear: the sky's with air, next to nothing without
 exposure: 0.9                     # its terrain's, sea's and clouds' exposure (shared tonemap)

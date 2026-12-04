@@ -101,6 +101,7 @@ _OPTIONAL = {
     ("LavaLook", "heat_shimmer"),
     ("LavaLook", "seep"),
     ("LavaLook", "spatter"),
+    ("LavaLook", "glow"),
 }
 #: Fields computed from the others: never in a file.
 _DERIVED = {("PlanetSpec", "sea_bias"), ("PlanetSpec", "river_paths")}

@@ -890,6 +890,8 @@ class World:
                 )
             if look.lava is not None:
                 body.lava = LavaSurface(terrain, look.lava, clock, look.exposure)
+                if body.clouds is not None:
+                    body.clouds.set_lava_light(body.lava.light)
                 for effect in body.lava.effects:
                     effect.attach(app.render)
             self.bodies.append(body)

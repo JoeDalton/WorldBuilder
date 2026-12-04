@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from world_builder.magma import MagmaBinding, MagmaLook, magma_inputs
+from world_builder.ocean.lava_light import LavaGlow, LavaLight
 from world_builder.ocean.spatter import LavaSpatter, SpatterNodes
 
 if TYPE_CHECKING:
@@ -131,6 +132,9 @@ class LavaLook:
         (the key left out)
     :ivar spatter: incandescent spatter thrown from their craters; None =
         none (the key left out)
+    :ivar glow: its light on the clouds over it and the ground round it
+        (:mod:`ocean.lava_light`); None = none (the key left out: only the
+        shore's uplight, :attr:`shore_glow`)
     """
 
     magma: MagmaLook
@@ -143,6 +147,7 @@ class LavaLook:
     heat_shimmer: HeatShimmer | None = None
     seep: LavaSeep | None = None
     spatter: LavaSpatter | None = None
+    glow: LavaGlow | None = None
 
     def __post_init__(self) -> None:
         if not self.emission_gain >= 0.0:
@@ -171,6 +176,9 @@ class LavaSurface:
 
     :ivar look: the look
     :ivar binding: the magma's clock and read origins on the terrain
+    :ivar light: its light on what is round it (:attr:`LavaLook.glow`), for
+        the ground (bound here) and the clouds (:meth:`clouds.planet.
+        PlanetClouds.set_lava_light`); None without a glow
     """
 
     def __init__(
@@ -211,6 +219,17 @@ class LavaSurface:
         root.set_shader_input("uLavaCrust", LVecBase3f(*look.crust_albedo))
         root.set_shader_input("uLavaGlow", LVecBase3f(*look.shore_glow))
         root.set_shader_input("uRiverFlow", float(look.river_current_texels))
+        self.light: LavaLight | None = LavaLight.of(terrain.spec, look, exposure)
+        if self.light is None:
+            from world_builder.ocean.lava_light import no_lava_light_texture
+
+            root.set_shader_inputs(
+                uLavaLightMap=no_lava_light_texture(),
+                uLavaLight=LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            )
+        else:
+            texture, value = self.light.inputs(self.light.glow.ground_gain)
+            root.set_shader_inputs(uLavaLightMap=texture, uLavaLight=LVecBase4f(*value))
         shimmer = look.heat_shimmer
         # The heat's reach (0: none written, the view's alpha left at 1)
         root.set_shader_input(

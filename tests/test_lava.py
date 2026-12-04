@@ -12,6 +12,7 @@ import pytest
 from world_builder.config import ConfigError, load_yaml, parse_yaml, to_config
 from world_builder.magma import MagmaLook, MagmaScale
 from world_builder.ocean.lava import HeatShimmer, LavaLook, LavaSeep, LavaSurface
+from world_builder.ocean.lava_light import LavaGlow
 from world_builder.ocean.spatter import (
     LavaSpatter,
     bomb_position,
@@ -148,8 +149,8 @@ SPATTER = LavaSpatter(
 )
 
 
-@pytest.mark.parametrize("key", ["seep", "spatter"])
-def test_the_seep_and_spatter_are_optional_and_read_back(key):
+@pytest.mark.parametrize("key", ["seep", "spatter", "glow"])
+def test_the_seep_spatter_and_glow_are_optional_and_read_back(key):
     assert key in LAVA
     body = parse_world({"bodies": [_body(lava=LAVA)]}).bodies[0]
     assert getattr(body.lava, key) is not None
@@ -272,6 +273,7 @@ def test_the_lava_shader_compiles(window):
         _look(
             seep=SEEP,
             spatter=replace(SPATTER, max_distance_m=1e8),
+            glow=LavaGlow(0.5, 2.5),
         ),
         clock=lambda: 12.0,
         exposure=0.9,
@@ -292,6 +294,7 @@ def test_the_lava_shader_compiles(window):
             shader = effect.root.get_shader()
             assert shader is not None and not shader.get_error_flag()
         assert np.isfinite(lava.binding.origins).all()
+        assert lava.light is not None
     finally:
         roots = [effect.root for effect in lava.effects]
         assert len(roots) == 1
