@@ -853,7 +853,7 @@ float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
     // much of the clouds' feature (cloud_field.glsl).
     cloudLightLocal = footprint < uLightLocalFootprint;
     float density = 0.0;
-    if (detail > 0.0 && weather.r > 0.0) {
+    if (detail > 0.0 && weatherHolds(weather)) {
         float pixel = t * uPixelAngle / sqrt(float(uBlock.x * uBlock.y));
         // A recipe genus its recipe (cloud_field.glsl), the others the field
         // with its billows.
@@ -1248,7 +1248,7 @@ void main() {
                 } else {
                     weather = genusWeatherAt(g, p);
                 }
-                if (weather.r <= 0.0) {
+                if (!weatherHolds(weather)) {
                     continue;  // no cover here: nothing to read
                 }
                 int layer = g * DETAIL_LEVELS + level;

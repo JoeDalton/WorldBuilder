@@ -356,7 +356,7 @@ def test_the_features_are_where_they_are_placed(genera):
             assert depth == pytest.approx(1.0, abs=0.05)
             assert convective >= feature.coverage - 0.05
             # Its anvil's shelf, spread past the tower
-            assert shelf == pytest.approx(1.0)
+            assert shelf == pytest.approx(1.0, abs=0.01)  # a texel's blur off
             # Its anvil's overhang, deep, then the congestus around it
             # (past the core's edge the depth stays high, the coverage
             # falls: the map's texels are 3.7 km, a radius or less)
@@ -382,7 +382,7 @@ def test_in_calm_air_the_anvil_is_round(genera):
             at = _at(calm, feature, east * feature.radius_m, north * feature.radius_m)
             assert _sample(calm, at)[3] == pytest.approx(0.5, abs=0.05)
         beyond = _at(calm, feature, north=-3.3 * feature.radius_m)
-        assert _sample(calm, beyond)[3] == 0.0
+        assert _sample(calm, beyond)[3] == pytest.approx(0.0, abs=0.01)
 
 
 def test_the_anvil_streams_downwind(genera):

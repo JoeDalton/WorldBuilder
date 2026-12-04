@@ -381,7 +381,7 @@ def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarra
     its clouds' local top at the convective depth (``noise.top_fraction``,
     the slab's top where an anvil's shelf spreads), the march's own
     (cloud_field.glsl's ``thresholdLift``); 0 where the genus has no
-    coverage (the march reads nothing there).
+    coverage and no anvil shelf spreads (the march reads nothing there).
 
     :param field: its :class:`noise.DensityField` (``slab``, ``min_top``,
         ``anvil``)
@@ -394,12 +394,16 @@ def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarra
     base, thickness = field.slab
     coverage = weather[..., 0]
     top = np.full(coverage.shape, base + thickness, dtype=np.float64)
+    # The anvil's shelf spreads past the columns, over air without coverage
+    # (a cumulonimbus's plume downwind): cloud there too, to the slab's top
+    shelf = np.zeros(coverage.shape, dtype=bool)
+    if field.anvil > 0.0 and weather.shape[-1] >= 4:
+        shelf = weather[..., 3] > 0.0
     if not full and field.min_top < 1.0 and weather.shape[-1] >= 3:
         fraction = top_fraction(field, weather[..., 2])
-        if field.anvil > 0.0 and weather.shape[-1] >= 4:
-            fraction = np.where(weather[..., 3] > 0.0, 1.0, fraction)
+        fraction = np.where(shelf, 1.0, fraction)
         top = base + thickness * fraction
-    return np.where(coverage > 0.0, top, 0.0)
+    return np.where((coverage > 0.0) | shelf, top, 0.0)
 
 
 def pool_cube_max(cube: np.ndarray, size: int) -> np.ndarray:

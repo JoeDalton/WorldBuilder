@@ -75,6 +75,7 @@ from world_builder.clouds.weather import (
     synoptic_cube,
     texel_footprint,
 )
+from world_builder.clouds.weather import _storm_stencil as texel_stencil
 from world_builder.clouds.weather import (
     upper_stream as weather_upper_stream,
 )
@@ -964,6 +965,39 @@ def genus_share(spec: GeneraSpec, name: str, size: int = GENUS_SIZE) -> np.ndarr
     return share.reshape(6, size, size).astype(np.float32)
 
 
+def _feature_reach(f: Feature) -> float:
+    """How far a convective feature's maps reach, in its radii: a tower's
+    anvil downwind (:func:`anvil_spread` at the jets' fastest), else its
+    core."""
+    if f.genus in TOWER_SPECIES:
+        return _ANVIL_REACH[1] * (1.0 + ANVIL_DOWNWIND)
+    return 1.0
+
+
+def _feature_profile(
+    f: Feature,
+    dirs: np.ndarray,
+    centre: np.ndarray,
+    angle: float,
+    wind: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A convective feature's (coverage, depth, anvil spread) at *dirs*, as
+    :func:`genus_planes` draws it."""
+    distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
+    core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
+    if f.genus in TOWER_SPECIES:
+        # Depth 1 over the core and around it, where the sparser columns
+        # hold cloud mostly in the anvil's band (an overhang); congestus
+        # beyond, gone by 2.2 radii.
+        deep = 1.0 - _smoothstep(1.2, 1.6, distance)
+        ring = 1.0 - _smoothstep(1.6, 2.2, distance)
+        depth = np.maximum(deep, 0.5 * ring)
+        cover = np.maximum(f.coverage * core, _CB_RING_COVERAGE * ring)
+        return cover, depth, anvil_spread(dirs, centre, angle, wind)
+    depth = GENUS_DEPTHS.get(f.genus, 0.5) * core
+    return f.coverage * core, depth, np.zeros(len(dirs))
+
+
 @functools.cache
 def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
     """The convective genus's maps as cube maps (cached per process): the
@@ -983,31 +1017,37 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
     if not spec.background:
         convective = np.zeros(len(dirs))
     weather = _weather_channels(spec, ("depth", "shelf"), size, spec.background)
-    depth, shelf = weather[:, 0], weather[:, 1]
+    convective = np.array(convective, dtype=np.float64)  # written below
+    depth, shelf = weather[:, 0].copy(), weather[:, 1].copy()
     stratiform = genus_coverage(spec, "stratus", size).reshape(-1)
+    footprint = texel_footprint(size)
     for f, centre, angle in _feature_dirs(spec):
         if f.genus not in CONVECTIVE_SPECIES:
             continue  # a map of its own (genus_coverage)
-        distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
-        core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
+        wind = None
         if f.genus in TOWER_SPECIES:
-            # Depth 1 over the core and around it, where the sparser columns
-            # hold cloud mostly in the anvil's band (an overhang); congestus
-            # beyond, gone by 2.2 radii.
-            deep = 1.0 - _smoothstep(1.2, 1.6, distance)
-            ring = 1.0 - _smoothstep(1.6, 2.2, distance)
-            depth = np.maximum(depth, np.maximum(deep, 0.5 * ring))
-            cover = np.maximum(f.coverage * core, _CB_RING_COVERAGE * ring)
             wind = (
                 np.asarray(spec.wind, dtype=np.float64)
                 if spec.wind is not None
                 else upper_wind_at(spec.weather, centre)
             )
-            shelf = np.maximum(shelf, anvil_spread(dirs, centre, angle, wind))
-        else:
-            depth = np.maximum(depth, GENUS_DEPTHS.get(f.genus, 0.5) * core)
-            cover = f.coverage * core
-        convective = np.maximum(convective, cover)
+        # Averaged over each texel's footprint (the hurricanes' prefilter,
+        # weather.synoptic_channels): its edges, a texel or two wide, would
+        # step along the texels in the bilinear lookup. Only the texels it
+        # can reach.
+        reach = angle * _feature_reach(f) + 3.0 * footprint
+        near = np.nonzero(dirs @ centre > math.cos(min(reach, math.pi)))[0]
+        if len(near) == 0:
+            continue
+        points, weights = texel_stencil(dirs[near], footprint)
+        profile = _feature_profile(f, points, centre, angle, wind)
+        cover_f, depth_f, shelf_f = (
+            np.einsum("nt,t->n", v.reshape(len(near), len(weights)), weights)
+            for v in profile
+        )
+        convective[near] = np.maximum(convective[near], cover_f)
+        depth[near] = np.maximum(depth[near], depth_f)
+        shelf[near] = np.maximum(shelf[near], shelf_f)
     planes = np.stack([convective, depth, stratiform, shelf], axis=-1)
     return planes.reshape(6, size, size, 4).astype(np.float32)
 

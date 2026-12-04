@@ -1111,6 +1111,14 @@ vec4 genusWeatherAt(int genus, vec3 p) {
     return vec4(coverage, texture(genusShift, at).r, share, 0.0);
 }
 
+// Whether a genus's weather (genusWeatherAt) may hold cloud: its coverage,
+// or the convective genus's anvil shelf spreading past its columns (its
+// alpha; the others' 0). A test on the coverage alone cut the shelf where
+// the bilinear coverage reaches 0: along the texels, a staircase.
+bool weatherHolds(vec4 weather) {
+    return weather.r > 0.0 || weather.a > 0.0;
+}
+
 // A genus's far table's texel at (u, v) in [0, 1]^2 (deckLight's layout).
 vec4 genusFarTable(int genus, vec2 at) {
     if (genus == 0) {
@@ -1158,7 +1166,7 @@ float skyBandChord(int band, vec3 p, vec3 dir, bool cut, out float enter) {
         }
         if (genusInBand(g, band)) {
             vec4 weather = genusWeatherAt(g, start);
-            if (weather.r <= 0.0) {
+            if (!weatherHolds(weather)) {
                 continue;
             }
             top = max(top, cloudChordToTop(getField(genusShadowLayer(g)), start, dir,
