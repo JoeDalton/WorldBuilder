@@ -1681,7 +1681,8 @@ pixel of 16 a frame. Instead a **flash pass**
 view's resolution (`march.FLASH_BLOCK`, 8 x 8), with no history: each texel
 takes the cloud its block's middle pixel shows (the resolved distance written
 this frame) and the light of up to `MAX_FLASHES` (4) flashes, the nearest,
-reaching it. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
+reaching it. A storm more than `lightning.LIGHTNING_REACH_M` (2000 km) from
+the camera neither flashes nor strikes. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
 core, half a size away), dimmed by the cloud on the way: Beer's law for the
 direct light, and for the light scattered on through the cloud the
 two-stream diffusion's `1 / (1 + 3/4 tau (1 - g))` (g ~0.85), a power of the

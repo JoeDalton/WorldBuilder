@@ -47,6 +47,7 @@ from world_builder.clouds.genera import (
 from world_builder.plasma import BoltBranch, BoltShape, BoltTimeline, bolt_branches
 
 __all__ = [
+    "LIGHTNING_REACH_M",
     "MAX_FLASHES",
     "Flash",
     "LightningRates",
@@ -58,6 +59,19 @@ __all__ = [
 
 #: The most flashes lit in the clouds at once (march.MAX_FLASHES)
 MAX_FLASHES = 4
+#: How far from the camera lightning is seen, metres: a storm farther off
+#: neither flashes nor strikes (its bolts a speck, its flash lighting
+#: clouds the view cannot resolve; from orbit, only the storms below)
+LIGHTNING_REACH_M = 2.0e6
+
+
+def in_reach(point: ArrayLike, camera: ArrayLike) -> bool:
+    """Whether lightning at *point* is seen from *camera* (both planet
+    frame, metres): within :data:`LIGHTNING_REACH_M`."""
+    offset = np.asarray(point, dtype=np.float64) - np.asarray(camera, dtype=np.float64)
+    return float(np.linalg.norm(offset)) <= LIGHTNING_REACH_M
+
+
 #: The genera whose features hold lightning (an erupting volcano's
 #: pyrocumulus too: its ash's static)
 STORM_GENUS = "cumulonimbus"
@@ -324,7 +338,8 @@ class LightningScheduler:
     ) -> list[Flash]:
         """The lights in the clouds at *time_s*: each storm's internal flash
         (in its seconds of them) and each lit bolt's exit glow, the nearest
-        :data:`MAX_FLASHES` to *camera* (planet frame), nearest first.
+        :data:`MAX_FLASHES` to *camera* (planet frame) within
+        :data:`LIGHTNING_REACH_M` of it, nearest first.
 
         :param carry: a point at the storms' time 0 to where the clouds'
             wind has carried it now (None: they stand)
@@ -358,5 +373,6 @@ class LightningScheduler:
             out = [Flash(carry(f.position), f.size, f.light) for f in out]
         if camera is not None:
             cam = np.asarray(camera, dtype=np.float64)
+            out = [f for f in out if in_reach(f.position, cam)]
             out.sort(key=lambda f: float(np.linalg.norm(f.position - cam)))
         return out[:MAX_FLASHES]

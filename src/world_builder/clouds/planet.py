@@ -34,7 +34,7 @@ from panda3d.core import NodePath
 from world_builder.atmosphere import Atmospheres
 from world_builder.clouds.cloud import PRESETS, CloudSettings
 from world_builder.clouds.genera import GeneraSpec, genus_specs
-from world_builder.clouds.lightning import LightningScheduler, storm_sites
+from world_builder.clouds.lightning import LightningScheduler, in_reach, storm_sites
 from world_builder.clouds.march import MAX_SKY_BANDS, CloudMarch, sky_bands
 from world_builder.clouds.motion import (
     CloudWind,
@@ -592,6 +592,7 @@ class PlanetClouds:
         lit = self.lightning.strikes(time_s)
         if carry is not None:  # where the wind has taken their clouds
             lit = [replace(s, top=carry(s.top), bottom=carry(s.bottom)) for s in lit]
+        lit = [s for s in lit if in_reach(s.top, camera)]  # far storms unseen
         self._light_scene(time_s, camera, lit, flashes)
         if self.bolts is None:
             return

@@ -14,6 +14,7 @@ import pytest
 from world_builder.clouds import march
 from world_builder.clouds.genera import Feature, GeneraSpec
 from world_builder.clouds.lightning import (
+    LIGHTNING_REACH_M,
     MAX_FLASHES,
     LightningRates,
     LightningScheduler,
@@ -117,6 +118,17 @@ def test_flashes_capped_and_nearest_first():
         assert distances == sorted(distances)
         found |= len(flashes) == MAX_FLASHES
     assert found
+
+
+def test_far_storms_do_not_flash():
+    rates = LightningRates(strike_chance=1.0, internal_chance=1.0)
+    scheduler = LightningScheduler([_site(0)], RADIUS, rates)
+    near = np.array([0.0, 0.0, RADIUS + 0.9 * LIGHTNING_REACH_M])
+    far = np.array([0.0, 0.0, RADIUS + 1.1 * LIGHTNING_REACH_M])
+    times = np.linspace(1.0, 20.0, 50)
+    assert any(scheduler.flashes(float(t), near) for t in times)
+    assert not any(scheduler.flashes(float(t), far) for t in times)
+    assert scheduler.flashes(1.0)  # no camera: every storm
 
 
 def test_flashes_carried_by_the_wind():
