@@ -60,7 +60,7 @@ need by hand is a group's instances per hectare.
 whose point lies in its uv square, on its ground, for the trees drawn one by one. Coarser chunks keep a share of
 their trees, bigger (half per doubling of the vertex spacing past 8 m, none past 32 m); the small plants grow
 on chunks up to 4 m only (they are drawn near the camera only). And per vertex, four bytes for the far forest
-(the vertex record grew from 36 to 40 bytes, `chunkgen.VERTEX_DTYPE`, `chunk.c`):
+(the vertex record grew from 36 to 40 bytes, `chunkgen.VERTEX_DTYPE`, `chunk.c`; 44 since rivers added their `liquid` surface):
 
 - the trees' **cover**, the far groups' summed crown area per ground area (Bruneton's Γ, overlaps counted
   twice), over 2: on chunks fine enough to place every tree (8 m and finer), the actual trees' (each crown a

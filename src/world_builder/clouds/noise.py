@@ -1751,7 +1751,7 @@ def density_on_sphere(
         test checks; on the CPU only slower)
     :returns: (...) density in [0, 1]
     """
-    from world_builder.clouds.weather import sample_cube
+    from world_builder.clouds.weather import sample_cube_smooth as sample_cube
 
     _require_resolved(spec)
     points = np.asarray(points, dtype=np.float64)

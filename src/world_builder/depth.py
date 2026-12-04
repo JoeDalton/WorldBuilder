@@ -151,9 +151,9 @@ def system_far(bodies: Iterable[tuple[float, ...]]) -> float:
 # ── one reversed-Z camera (FRAME_COST_PLAN.md, Phase 2; issue #57) ───────────
 
 #: The scene buffer's sort, from its window's: before the post chain's
-#: passes (the next two), after the clouds' (-60) and the games' auxiliary
-#: buffers (SpaceFlight's mirror: -100).
-SCENE_SORT = -3
+#: passes (the next four: the heat shimmer, FXAA, EASU), after the clouds'
+#: (-60) and the games' auxiliary buffers (SpaceFlight's mirror: -100).
+SCENE_SORT = -5
 
 #: ``uDepthMode``: standard depth, near at 0 and far at 1 (no depth camera:
 #: the app's own).
@@ -355,6 +355,8 @@ class ReversedDepthCamera:
         self.chain: PostChain | None = None
         self.present = None
         self._texture = None
+        # The heat shimmer asked for (set_heat): strength, rise, speed, time
+        self._heat = (0.0, 0.0, 0.0, 0.0)
         # The view's depth, copied after each frame (not bound: the clouds'
         # composite reads it while the view draws): the clouds read it the
         # next frame instead of drawing the scene's depth again. The same
@@ -453,6 +455,7 @@ class ReversedDepthCamera:
             buffer_sort=window.get_sort() + SCENE_SORT + 1,
         )
         self.present = self.chain.region
+        self._apply_heat()
 
     def _destroy_output(self) -> None:
         if self.chain is not None:
@@ -493,14 +496,38 @@ class ReversedDepthCamera:
             self._destroy_output()
             self._build_output()
             return True
-        if set(changes) - {"sharpness"}:
+        if set(changes) - {"sharpness", "heat_shimmer"}:
             self.chain.destroy()
             size = render.render_size(self._region_size())
             self.output.set_size(*size)
             self._make_chain(size)
         elif had_chain:
             self.chain.set_sharpness(render.sharpness)
+            self._apply_heat()
         return False
+
+    def set_heat(
+        self,
+        strength_px: float,
+        rise_px: float = 0.0,
+        speed: float = 0.0,
+        time: float = 0.0,
+    ) -> None:
+        """The heat shimmer over the view, per frame
+        (:meth:`~world_builder.post.PostChain.set_heat`): off at a
+        *strength_px* of 0, and wherever the ``render`` settings turn it off
+        (``heat_shimmer``) or there is no chain (a view drawn straight into
+        the window). Kept across a new chain."""
+        self._heat = (strength_px, rise_px, speed, time)
+        self._apply_heat()
+
+    def _apply_heat(self) -> None:
+        if self.chain is None:
+            return
+        strength, rise, speed, time = self._heat
+        if not self.render.heat_shimmer:
+            strength = 0.0
+        self.chain.set_heat(strength, rise, speed, time)
 
     def update(self, far: float) -> None:
         """Per frame: the app lens's field of view, the culling cut at *far*

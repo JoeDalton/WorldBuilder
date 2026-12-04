@@ -10,7 +10,15 @@ from __future__ import annotations
 import functools
 
 import numpy as np
-from panda3d.core import LMatrix4f, LVecBase4f, NodePath, PTA_LVecBase4f, Texture, Vec3
+from panda3d.core import (
+    LMatrix4f,
+    LVecBase4f,
+    NodePath,
+    PTA_int,
+    PTA_LVecBase4f,
+    Texture,
+    Vec3,
+)
 
 from world_builder.clouds.noise import (
     DETAIL_LEVELS,
@@ -27,6 +35,8 @@ MOTION_ROWS = 4
 #: cloud_swirl.glsl's MAX_SWIRLS and its tables' rows (motion.swirl_rows)
 MAX_SWIRLS = 4
 SWIRL_TABLE_ROWS = 16
+#: cloud_field.glsl's MAX_PYRO (genera.MAX_PYRO)
+MAX_PYRO = 4
 
 
 @functools.cache
@@ -100,6 +110,18 @@ def still_swirls() -> dict:
     }
 
 
+def no_pyro() -> dict:
+    """cloud_field.glsl's pyrocumulus columns (genera.pyro_rows): none."""
+    count = filled(PTA_int, 1)
+    count[0] = 0
+    return {
+        "uPyroCount": count,
+        "uPyroSite": filled(PTA_LVecBase4f, MAX_PYRO),
+        "uPyroShape": filled(PTA_LVecBase4f, MAX_PYRO),
+        "uPyroLean": filled(PTA_LVecBase4f, MAX_PYRO),
+    }
+
+
 def cloud_shadow_defaults(node: NodePath) -> None:
     """Give a node "no clouds overhead" inputs for cloud_field.glsl's
     ``planetCloudShadow`` (``uCloudShadowLayer`` -1), so a shader that
@@ -124,6 +146,7 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         uCloudDebug=0,
         uCloudShadowLayer=-1,
         **still_swirls(),
+        **no_pyro(),
         cloudShadowNear=_no_cloud_map(),
         cloudShadowFar=_no_cloud_map(),
         cloudNearChart=filled(PTA_LVecBase4f, 4),

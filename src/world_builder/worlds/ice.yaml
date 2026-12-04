@@ -126,6 +126,7 @@ climate:                          # its temperatures, humidity and weather (Clim
         cloud_sunlight_gain: 2.8  # the clouds' direct sunlight gain
         cloud_skylight_gain: 0.35  # the clouds' ambient sky light weight
         cloud_base_skylight: 0.55  # the share of sky light reaching the clouds' base
+        cloud_albedo: [1.0, 1.0, 1.0]  # the clouds' colour, linear: what they send back times it (1: white; ash: grey)
 ocean: null                       # its sea's near look; null: no sea (none at sea level)
 ground_ambient_light: [0.36, 0.44, 0.58]  # the sky light on its ground, linear: the sky's with air, next to nothing without
 exposure: 0.9                     # its terrain's, sea's and clouds' exposure (shared tonemap)

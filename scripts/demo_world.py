@@ -3,7 +3,7 @@ Fly through a world file.
 
     python scripts/demo_world.py [WORLD.yaml] [options]
 
-The default world is src/world_builder/worlds/three_planets.yaml (a home
+The default world is src/world_builder/worlds/solar_system.yaml (a home
 planet and its moon, an ice planet and its ring); deep_space.yaml is a field
 of asteroids in open space. Any world file works: write your own (see
 docs/source/world_file.md).

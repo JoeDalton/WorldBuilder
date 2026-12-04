@@ -43,7 +43,7 @@ float flashExtinction(vec3 p, float t) {
             break;
         }
         vec4 weather = genusWeatherAt(g, p);
-        if (weather.r <= 0.0) {
+        if (!weatherHolds(weather)) {
             continue;
         }
         Field f = getField(g * DETAIL_LEVELS + level);

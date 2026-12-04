@@ -19,6 +19,7 @@ from world_builder.climate import (
     UpperWindLook,
     WeatherLook,
     clouds_seed,
+    eruption_features,
     genera_spec,
     tower_feature,
     weather_spec,
@@ -30,7 +31,7 @@ from world_builder.clouds.weather import WeatherSpec, derived_seed
 from world_builder.config import Context, build, dump_yaml, parse_yaml, to_config
 from world_builder.quality import QualityLevel
 from world_builder.terrain.chart import TangentFrame
-from world_builder.terrain.planet import HumidityParams, TemperatureParams
+from world_builder.terrain.planet import HumidityParams, Planet, TemperatureParams
 from world_builder.world_file import load_planet
 
 PLANET = load_planet("earthlike")
@@ -192,3 +193,48 @@ def test_climate_round_trips_with_both_pins():
     data = parse_yaml(text)
     assert [p["type"] for p in data["weather"]["pins"]] == ["system_pin", "tower_pin"]
     assert build(ClimateLook, data, Context(), "climate") == CLIMATE
+
+
+def test_each_erupting_volcano_stands_a_pyrocumulus_in_its_crater():
+    """A pyrocumulus over each erupting volcano: at its lat/lon, its base in
+    its crater at the level a lava_river volcano's lake holds (an erupting
+    one holds no lake), from a vent well narrower than the crater."""
+    from world_builder.clouds.genera import PYROCUMULUS
+    from world_builder.terrain.rivers import LAKE_DROP
+    from world_builder.terrain.volcanoes import VolcanoKind
+
+    planet = load_planet("volcanic").resolved()
+    erupting = [v for v in planet.volcanoes if v.kind is VolcanoKind.ERUPTING]
+    features = eruption_features(planet)
+    assert len(features) == len(erupting) >= 1
+    climate = ClimateLook.of(planet, CLIMATE.weather)
+    spec = genera_spec(climate, weather_spec(climate, planet), CloudSettings())
+    placed = [(f, c) for f, c, _ in _feature_dirs(spec) if f.genus == PYROCUMULUS]
+    assert [f for f, _ in placed] == list(features)
+    for index, volcano in enumerate(planet.volcanoes):
+        if volcano.kind is not VolcanoKind.ERUPTING:
+            continue
+        feature, centre = placed[erupting.index(volcano)]
+        assert centre == pytest.approx(np.asarray(volcano.centre), abs=1e-9)
+        # No lake in its crater
+        assert not any(
+            np.allclose(k.centre, volcano.centre, atol=1e-9)
+            for k in planet.river_paths.lakes
+        )
+        ground = Planet(planet)
+        floor = ground.volcano_base(index) + volcano.floor_height_m
+        level = floor + (1.0 - LAKE_DROP) * volcano.crater_depth_m
+        assert feature.base_m == pytest.approx(level)
+        assert 0.4 * volcano.crater_radius_m < feature.vent_radius_m
+        assert feature.vent_radius_m < 0.8 * volcano.crater_radius_m
+        assert feature.radius_m > volcano.crater_radius_m
+        assert feature.coverage == 1.0
+
+
+def test_an_untraced_planets_pyrocumulus_stands_at_the_same_level():
+    planet = load_planet("volcanic")
+    assert eruption_features(planet) == eruption_features(planet.resolved())
+
+
+def test_no_pyrocumulus_without_erupting_volcanoes():
+    assert eruption_features(PLANET) == ()

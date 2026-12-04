@@ -434,6 +434,31 @@ def test_the_light_s_mean_is_one_however_far(look, rtol):
             assert (rgb @ LUMINANCE).mean() == pytest.approx(1.0, rel=rtol)
 
 
+@pytest.mark.parametrize(
+    "look,rtol", [(SOLAR_MAGMA, 0.02), (LAVA, 0.06)], ids=["sun", "lava"]
+)
+def test_the_light_s_mean_hue_is_the_near_one_however_far(look, rtol):
+    """A faded field is the colour of its mean heat, not the mean of its
+    colours (the blackbody is not linear: the flat lava came out yellower
+    than the textured lava's average). The table divides per channel: the
+    mean colour is the near field's at every footprint."""
+    from world_builder.magma import heat, light, magma_inputs
+
+    inputs = magma_inputs(look)
+    p = _sphere(20000, 9)
+    sizes = [s.size_radii for s in look.scales]
+    count = len(sizes)
+    near = light(*heat(p, p, min(sizes) / 8, count, 77.0, inputs), count, inputs)
+    near = near.mean(axis=0)
+    for footprint in (max(sizes) / 3, 10.0 * max(sizes)):
+        rgb = light(*heat(p, p, footprint, count, 77.0, inputs), count, inputs)
+        np.testing.assert_allclose(rgb.mean(axis=0), near, rtol=rtol, atol=1e-3)
+    far = light(
+        *heat(p[:1], p[:1], 10.0 * max(sizes), count, 0.0, inputs), count, inputs
+    )
+    np.testing.assert_allclose(far[0], near, rtol=rtol, atol=1e-3)
+
+
 def test_origins_are_each_binding_s_own():
     """Two planets of one look share its measured inputs, not their origins."""
     from panda3d.core import NodePath

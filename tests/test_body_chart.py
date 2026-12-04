@@ -11,7 +11,7 @@ from world_builder.world_file import (
     parse_world,
 )
 
-THREE = WORLDS_PATH / "three_planets.yaml"
+THREE = WORLDS_PATH / "solar_system.yaml"
 
 
 @pytest.fixture(scope="module")

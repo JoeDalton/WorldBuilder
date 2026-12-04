@@ -102,7 +102,14 @@ def test_cloud_light_looks_are_the_clouds_defaults():
     assert light.cloud_sunlight_gain == defaults["sun_brightness"]
     assert light.cloud_skylight_gain == defaults["sky_strength"]
     assert light.cloud_base_skylight == defaults["sky_occlusion"]
+    assert light.cloud_albedo == defaults["cloud_albedo"] == (1.0, 1.0, 1.0)
     assert CloudsLook().motion == defaults["wind"]
+
+
+@pytest.mark.parametrize("albedo", [(1.2, 1.0, 1.0), (0.5, 0.5), (0.5, -0.1, 0.5)])
+def test_a_cloud_albedo_is_a_colour(albedo):
+    with pytest.raises(ValueError, match="cloud_albedo"):
+        CloudLightingLook(cloud_albedo=albedo)
 
 
 def _climate(altitude_m: float, cirrus_base_m: float | None = None) -> ClimateLook:

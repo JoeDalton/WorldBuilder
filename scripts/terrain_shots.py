@@ -13,7 +13,7 @@ a few frames, then saves a screenshot::
         [--quality low|mid|high|ultra] [--<part>-quality LEVEL] [--no-clouds]
         [--workers N] [--cloud-debug BITS] [--frames N] [--ocean-debug MODE]
 
-    WORLD            the world file (default: the demo's three_planets.yaml:
+    WORLD            the world file (default: the demo's solar_system.yaml:
                      its first body is the home planet, the second its moon;
                      the poses are those of that world)
     --out            where the PNGs go (default ./terrain_shots)

@@ -315,7 +315,7 @@ def test_the_shader_reads_the_transmittance_table_as_the_twin(window, tmp_path):
     bound = np.maximum(0.03 * want, 5e-3)
     worst = int(np.argmax((error - bound).max(axis=1)))
     assert np.all(error <= bound), (rows[worst], got[worst], want[worst])
-    assert MAX_ATMOSPHERES == 2
+    assert MAX_ATMOSPHERES == 10
 
 
 _ALONG = """
@@ -630,6 +630,47 @@ def test_a_planets_clouds_take_every_air_but_their_own(window, tmp_path):
         )
     # The camera's air is there (a day sky in front of the far clouds)
     assert np.all(run("otherOf(q, 1, false)")[:, 2] > 0.05)
+
+
+def test_many_airs_compose_near_to_far_in_any_order(window, tmp_path):
+    """atmosphereAlong over more than two atmospheres (MAX_ATMOSPHERES 10, no
+    arrays: atmoCompose folds each in front or behind as it is found): the
+    far planet's air added first (index 0), others missed, the camera's
+    (index 4) last, is still the camera's in front of the far one's; the
+    missed ones change nothing."""
+    params = AtmosphereParams()
+    atmospheres = Atmospheres()
+    eye = np.array([0.0, 0.0, R + 3e3])
+    toward = np.array([0.3, 0.0, 1.0]) / np.linalg.norm([0.3, 0.0, 1.0])
+    distance = 60e6
+    far = atmospheres.add(R, params, eye + toward * distance)
+    for k in range(3):  # off every ray
+        atmospheres.add(R, params, (-80e6 * (k + 1), 5e6, 0.0))
+    own = atmospheres.add(R, params)
+    assert (far, own) == (0, 4)
+    atmospheres.update(eye)
+    sun = np.array([0.6, 0.5, 0.62])
+    top = (R + 30e3) / distance
+    side = np.cross(toward, [0.0, 1.0, 0.0])
+    side /= np.linalg.norm(side)
+    rows = []
+    for k in (0.0, 0.5, 0.95, 5.0):
+        d = toward + k * top * side
+        rows.append([*(d / np.linalg.norm(d)), distance])
+    rows = np.array(rows)
+
+    def run(expression):
+        return _evaluate_with_sun(
+            window, tmp_path, atmospheres, expression, rows, _OTHER_AIR, sun
+        )
+
+    t_near, s_near = run("oneOf(q, 4, true)"), run("oneOf(q, 4, false)")
+    t_far, s_far = run("oneOf(q, 0, true)"), run("oneOf(q, 0, false)")
+    np.testing.assert_allclose(run("allOf(q, true)"), t_near * t_far, rtol=1e-4)
+    np.testing.assert_allclose(
+        run("allOf(q, false)"), s_near + t_near * s_far, rtol=1e-4, atol=1e-7
+    )
+    assert np.any(s_far[:3].max(axis=1) > 1e-5)  # the far air is crossed
 
 
 # ── the aerial-perspective cells (B.4) ─────────────────────────────────────────

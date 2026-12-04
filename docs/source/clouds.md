@@ -174,6 +174,20 @@ Each sample is lit as the reference shader lights a cloud:
   clouds read its column mean from the deck table's fourth channel
   (`noise.deck_light_table`). At 0.5 of the light and a quarter of the depth it
   flattened towers;
+- on a lava planet with a lava `glow`, the lava's light from below
+  (`lavaUnderglow`; [world file](world_file.md)): its mean radiance times the
+  look's `cloud_gain` and the share of the ground that is lava within the
+  cloud's height of the point under it (a glowing plane lights a point z
+  above it mostly from within about z: `ocean.lava_light`'s bake, four
+  levels about 5 to 38 km wide on the volcanic planet, in one cube map's channels, picked by the
+  height, `shaders/lava_light.glsl`), full at a column's base and
+  `LAVA_LIGHT_TOP` (0.15) of it at its top. An erupting volcano's open vent
+  lights its pyrocumulus from close by, an area light of `VENT_GLOW` (10)
+  times the vent's area falling off as `1 / (d^2 + vent^2)`: the column's
+  foot glows orange. The light's colour is the lava's far hue (what its
+  textured surface shows on screen, orange; the mean radiance itself is the
+  dark crust's deep red) at the emission gain's luminance. Not in the sun's
+  and shadows' marches, the high layer or the CPU's mirrors;
 - the sky's display transform.
 
 All of these are live uniforms: `set_sun` moves the sun with no rebuild. These
@@ -492,6 +506,22 @@ cloud there), then a ring of congestus (depth ½) to 2.2 radii. Those change
 over 2-4 km: the genus maps are twice the weather's resolution
 (`GENUS_SIZE`, 1.85 km texels on a 600 km planet).
 
+**How the maps are read.** A feature's coverage, depth and anvil spread
+are averaged over each texel's footprint (`genera._feature_profile`, with
+the hurricanes' stencil, `weather._storm_stencil`): its edges, a texel or
+two wide, would otherwise step along the texels. The weather cube is read
+through a cubic B-spline over its texels (`cloud_field.glsl`'s
+`cubeBSpline`, four bilinear fetches in the face's plane; on the CPU
+`weather.sample_cube_smooth`) wherever the march, the deck, the shadows and
+the lightning read it: a 6 km cumulonimbus on 1.85 km texels was a diamond
+from above, its contours are round. A genus is read where its coverage or
+its anvil's spread is over 0 (`weatherHolds`), so the anvil's shelf,
+spreading past the columns, is not cut along the texels' outline of zero
+coverage, and the empty-space skip's top map holds the slab's top under the
+shelf too (`march.genus_tops`). A feature narrower than about two texel
+footprints is diluted by the averaging (a 12 km congestus alone reads 0.63
+of its coverage at 128 texels a face on a 600 km planet, all of it at 512).
+
 **The anvil's shelf.** A cumulonimbus's anvil spreads under the
 tropopause well past its tower: a smooth lens, thick by the tower and thin
 at its rim, unlike the cauliflower column under it. The shelf is drawn
@@ -577,7 +607,38 @@ takes 8.6-12.5 ms, above the showcase's 60 FPS: the cumulus row 12.2-12.5
 ms, the southern sheets 8.6 (St) to 10.4 ms (Sc) (performance §37, "Phase
 5 summary").
 
-**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
+**The pyrocumulus.** An erupting volcano's cloud (`climate.eruption_features`,
+`genera.PYROCUMULUS`): a feature with a cumulonimbus's maps (`genera.TOWER_SPECIES`:
+its core, ring and anvil), five crater radii across (6 km at least), wholly
+covered, whose base is held in its crater, at the level a `lava_river`
+volcano's lake would hold (`rivers.find_lake`; an erupting volcano holds no
+lake, river or seep). The march shapes its column (`cloud_field.glsl`'s
+`pyroColumn`, `fieldBiasAt`, `anvilWeightAt`; `genera.pyro_rows`,
+`uPyroSite`, `uPyroShape`, `uPyroLean`, up to `MAX_PYRO` 4): under its base
+(`Feature.base_m`) no cloud; over it the column is the cumulus field's own,
+its noise and billows (cauliflower), but its bias is set about a funnel
+from its vent (`Feature.vent_radius_m`, 0.6 of the crater's radius) that
+flares to its full radius at the convective slab's top, its radius growing
+as the `PYRO_FLARE` (2.5) power of the share of the way up: at the
+funnel's radius the fbm's mean meets the threshold's middle, inside it
+rises by up to `PYRO_CORE` (0.35), outside it falls by `PYRO_LOOSE` (0.12)
+a funnel radius out. The noise moves the edge by a good share of the
+radius: lumps in and out of the funnel, loosely its shape. At the vent it
+is held tighter (`PYRO_TIGHT` 0.6, loosening over the first
+`PYRO_TIGHT_RISE` 30 % of the way up): the noise's lumps, kilometres wide,
+would carry a vent a few hundred metres wide off its crater. Its axis leans
+downwind (`genera.pyro_lean`): by `PYRO_LEAN` (0.5) of its radius at the
+top at the jets' fastest, as the 1.5th power of the share of the way up;
+its maps (its core, depth and anvil) are centred over its leaning top, so
+the anvil spreads from where the column ends. No anvil shelf, nor the
+anvil's smoothing of the deep column, under `PYRO_SHELF_SHARE` (60 %) of
+the way up (the shelf's underside, at 60 % of the slab, would hide the
+stem). Its effect fades out from 2 to 2.4 radii (`PYRO_REACH`): the
+weather's clouds round it are whole. It holds a thunderstorm
+(`lightning.STORM_GENERA`) from the shelf's lowest up. The CPU's density
+(`noise`) does not shape it.
+
+**Not yet, for the convective clouds.** A cumulonimbus's anvil does not lean downwind with height (a shear; a pyrocumulus's column does, above).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an
 anvil shelf where they are deepest, but are not yet stretched downwind as a
 feature's is. The plume is straight: the wind is read at the tower, not
@@ -1483,7 +1544,9 @@ in_clouds 10.3 / 11.2 / 9.9, clouds_low 11.6 / 12.2 / 12.8, high 8.9 / 9.4 /
 with the game time: the world's clock (`load_world(clock=...)`, a callable
 returning seconds, frozen while the game is paused: SpaceFlight's
 `GameTimeManager.get_current_time`; `world_builder.clock.RealTimeClock` for
-an app without one). The clouds at a time are a pure function of it: no state
+an app without one), times `planet.CLOUD_TIME_SCALE` (4: the clouds drift,
+boil and morph four times faster than the game's clock runs, so their life is
+seen; the lightning keeps the clock's own time). The clouds at a time are a pure function of it: no state
 builds up on the GPU, a game can jump to any time, and the CPU's mirrors
 (`density_on_sphere` and the rest) stay exact. The design and the literature:
 [the design](../superpowers/specs/2026-12-02-cloud-motion-design.md).
@@ -1648,7 +1711,8 @@ pixel of 16 a frame. Instead a **flash pass**
 view's resolution (`march.FLASH_BLOCK`, 8 x 8), with no history: each texel
 takes the cloud its block's middle pixel shows (the resolved distance written
 this frame) and the light of up to `MAX_FLASHES` (4) flashes, the nearest,
-reaching it. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
+reaching it. A storm more than `lightning.LIGHTNING_REACH_M` (2000 km) from
+the camera neither flashes nor strikes. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
 core, half a size away), dimmed by the cloud on the way: Beer's law for the
 direct light, and for the light scattered on through the cloud the
 two-stream diffusion's `1 / (1 + 3/4 tau (1 - g))` (g ~0.85), a power of the

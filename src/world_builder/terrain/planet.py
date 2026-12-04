@@ -51,12 +51,20 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from world_builder.terrain import landforms
-from world_builder.terrain.biomes import aridity
+from world_builder.terrain.biomes import BIOMES, aridity
 from world_builder.terrain.chart import dirs_from_latlon, latlon
 from world_builder.terrain.cubesphere import face_dirs, grid_for
 from world_builder.terrain.noise import fbm, native_library, ridged, smoothstep, warp
 from world_builder.terrain.plates import PlateFields, make_plates, plate_fields
+from world_builder.terrain.rivers import (
+    Liquids,
+    carve,
+    liquid_flow,
+    liquid_surface,
+    trace_rivers,
+)
 from world_builder.terrain.strata import Strata, make_strata
+from world_builder.terrain.volcanoes import DETAIL_GAIN, volcano_relief
 
 #: Default terrain planet radius, metres (a small, Kerbin-like world).
 TERRAIN_RADIUS_M = 600e3
@@ -285,6 +293,38 @@ class ClimateParams:
 
 
 @dataclass(frozen=True)
+class BiomeTints:
+    """Per-biome albedo multipliers, linear RGB: one planet's ground recoloured
+    without textures of its own (the material set is shared by every body).
+    A volcanic world darkens its rock to basalt and its desert to ash.
+
+    :ivar snow: multiplies the snow's albedo
+    :ivar rock: the rock's (also the cliffs')
+    :ivar grass: the grass's
+    :ivar forest: the forest floor's
+    :ivar desert: the desert's (a barren world's lowlands)
+    :ivar beach: the beach's (the shore band of a sea)
+    """
+
+    snow: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    rock: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    grass: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    forest: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    desert: tuple[float, float, float] = (1.0, 1.0, 1.0)
+    beach: tuple[float, float, float] = (1.0, 1.0, 1.0)
+
+    def __post_init__(self) -> None:
+        for name in BIOMES:
+            value = getattr(self, name)
+            if len(value) != 3 or min(value) < 0.0:
+                raise ValueError(f"{name}: an RGB multiplier, each >= 0 (got {value})")
+
+    def array(self) -> np.ndarray:
+        """:returns: (6, 3) the tints in :data:`biomes.BIOMES` order"""
+        return np.array([getattr(self, n) for n in BIOMES], dtype=np.float64)
+
+
+@dataclass(frozen=True)
 class PlanetSpec:
     """Everything that defines one planet; frozen and picklable.
 
@@ -305,7 +345,15 @@ class PlanetSpec:
     :ivar paints: biome paint masks (:class:`stamps.Paint`), in order
     :ivar density_paints: vegetation density paint masks
         (:class:`stamps.DensityPaint`), in order, over the procedural density
+    :ivar volcanoes: volcanoes pinned on it (:class:`volcanoes.Volcano`), in
+        order (optional in a file)
+    :ivar rivers: rivers pinned at their sources (:class:`rivers.River`), of
+        its liquid: water, or lava with a sea of lava (optional in a file)
+    :ivar biome_tints: per-biome albedo multipliers (:class:`BiomeTints`);
+        None: the materials' own colours (optional in a file)
     :ivar sea_bias: continental-field offset; None until :meth:`resolved`
+    :ivar river_paths: its rivers traced and its craters' lakes
+        (:class:`rivers.Liquids`); None until :meth:`resolved`
     """
 
     name: str
@@ -320,7 +368,11 @@ class PlanetSpec:
     stamps: tuple = ()
     paints: tuple = ()
     density_paints: tuple = ()
+    volcanoes: tuple = ()
+    rivers: tuple = ()
+    biome_tints: BiomeTints | None = None
     sea_bias: float | None = None
+    river_paths: Liquids | None = None
 
     @property
     def ground_offset(self) -> float:
@@ -333,11 +385,26 @@ class PlanetSpec:
             return 0.0
         return max(0.0, -min(h for _, h in self.elevation.continent_curve))
 
+    @property
+    def volcano_peak_m(self) -> float:
+        """The most its volcanoes rise above their ground, metres (0: none):
+        what the highest ground can exceed the relief's bound by."""
+        if not self.volcanoes:
+            return 0.0
+        # The ground's small relief on the cone, if roughened there: up to 3
+        # times its height in ranges, times the gain's extra
+        rough = max(DETAIL_GAIN - 1.0, 0.0) * 3.0 * self.elevation.detail_height_m
+        return max(v.peak_m for v in self.volcanoes) + rough
+
     def resolved(self) -> PlanetSpec:
-        """:returns: this spec with its derived sea bias filled in"""
-        if self.sea_bias is not None:
-            return self
-        return replace(self, sea_bias=_sea_bias(self))
+        """:returns: this spec with its derived sea bias, then its traced
+        rivers (:func:`rivers.trace_rivers`), filled in"""
+        spec = self
+        if spec.sea_bias is None:
+            spec = replace(spec, sea_bias=_sea_bias(spec))
+        if spec.river_paths is None:
+            spec = replace(spec, river_paths=trace_rivers(spec))
+        return spec
 
     def evaluator(self) -> Planet:
         """:returns: what samples it (the terrain's body protocol)"""
@@ -398,6 +465,11 @@ class GridSample:
         that sets them itself; None = from the climate (biomes.weights)
     :ivar strata: (rows, columns) in [0, 1], where the rock strata tint the
         ground (the tablelands); None = nowhere
+    :ivar liquid: (rows, columns) the surface of a river or lake over the
+        ground, metres above sea level (:data:`rivers.DRY` elsewhere); None =
+        nowhere
+    :ivar flow: (rows, columns, 3) the river's flow there, planet axes
+        (:func:`rivers.liquid_flow`); None = nowhere
     """
 
     dirs: np.ndarray
@@ -406,6 +478,8 @@ class GridSample:
     humidity: np.ndarray
     weights: np.ndarray | None = None
     strata: np.ndarray | None = None
+    liquid: np.ndarray | None = None
+    flow: np.ndarray | None = None
 
 
 #: The heights a planet's ground can take, metres above sea level: before a
@@ -436,7 +510,7 @@ class Planet:
         #: (lowest, highest) ground, metres above sea level
         self.height_bounds = (
             PLANET_HEIGHT_BOUNDS[0] + self.ground_offset,
-            PLANET_HEIGHT_BOUNDS[1] + self.ground_offset,
+            PLANET_HEIGHT_BOUNDS[1] + self.ground_offset + self.spec.volcano_peak_m,
         )
         self.elevation, self.climate = scaled_params(self.spec)
         self.grid = grid_for(self.spec.radius_m)
@@ -454,6 +528,7 @@ class Planet:
         profile = np.array(MOUNTAIN_PROFILE)
         self._mountain_profile = Pchip(profile[:, 0], profile[:, 1])
         self._stamp_bases: dict[int, float] = {}
+        self._volcano_bases: dict[int, float] = {}
 
     # ── low band ───────────────────────────────────────────────────────────────
 
@@ -590,11 +665,16 @@ class Planet:
     # ── full evaluation ────────────────────────────────────────────────────────
 
     def evaluate(
-        self, dirs: np.ndarray, low: np.ndarray, min_wavelength: float | None
+        self,
+        dirs: np.ndarray,
+        low: np.ndarray,
+        min_wavelength: float | None,
+        volcanoes: bool = True,
     ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Elevation and climate from the low band plus per-sample detail.
 
-        Stamps are not applied here; see :meth:`sample_face_grid`.
+        Stamps are not applied here; see :meth:`sample_face_grid`. The
+        volcanoes are (:mod:`volcanoes`), unless *volcanoes* is False.
 
         :param dirs: (N, 3) unit vectors
         :param low: (N, :data:`LOW_CHANNELS`) low band at the same points
@@ -673,6 +753,12 @@ class Planet:
             base + mountains + hills, q, erg, tables, low, min_wavelength
         )
         elevation = elevation + detail + self.ground_offset
+        if volcanoes:
+            elevation = self._apply_volcanoes(dirs, elevation, min_wavelength, detail)
+        if self.spec.river_paths:
+            elevation = carve(
+                self.spec.river_paths, dirs, elevation, spec.radius_m, min_wavelength
+            )
 
         # Local climate patches: a few km, so low flight crosses biome edges.
         jitter_t = fbm(p, 5e3, 1, seed + _SEED_JITTER)
@@ -836,12 +922,25 @@ class Planet:
         strata = None
         if self.elevation.has_tablelands:
             strata = self._tables(low, self._base(low)).reshape(shape)
+        liquid = flow = None
+        if self.spec.river_paths:
+            args = (
+                self.spec.river_paths,
+                dirs,
+                elevation,
+                self.spec.radius_m,
+                4.0 * spacing,
+            )
+            liquid = liquid_surface(*args).reshape(shape)
+            flow = liquid_flow(*args).reshape((*shape, 3))
         return GridSample(
             dirs=dirs,
             elevation=elevation.reshape(shape),
             temperature=temperature.reshape(shape),
             humidity=humidity.reshape(shape),
             strata=strata,
+            liquid=liquid,
+            flow=flow,
         )
 
     def stamp_base(self, index: int) -> float:
@@ -858,6 +957,41 @@ class Planet:
             elevation, _, _ = self.evaluate(dirs, self.low_band(dirs), None)
             self._stamp_bases[index] = float(elevation[0])
         return self._stamp_bases[index]
+
+    def volcano_base(self, index: int) -> float:
+        """The ground at a volcano's centre without it, at full detail: what
+        it is levelled to, the same at every level of detail.
+
+        :param index: index into the spec's volcanoes
+        :returns: metres above sea level
+        """
+        if index not in self._volcano_bases:
+            dirs = self.spec.volcanoes[index].centre[None, :]
+            elevation, _, _ = self.evaluate(
+                dirs, self.low_band(dirs), None, volcanoes=False
+            )
+            self._volcano_bases[index] = float(elevation[0])
+        return self._volcano_bases[index]
+
+    def _apply_volcanoes(
+        self,
+        dirs: np.ndarray,
+        elevation: np.ndarray,
+        min_wavelength: float | None,
+        detail: np.ndarray | None = None,
+    ) -> np.ndarray:
+        for index, volcano in enumerate(self.spec.volcanoes):
+            elevation = volcano_relief(
+                volcano,
+                dirs,
+                elevation,
+                self.volcano_base(index),
+                self.spec.radius_m,
+                self.spec.seed * 1000,
+                min_wavelength,
+                detail,
+            )
+        return elevation
 
     def _apply_stamps(
         self, dirs: np.ndarray, elevation: np.ndarray, spacing: float

@@ -76,7 +76,7 @@ void main() {
         detail = 1.0 - smoothstep(0.15, 0.6, footprint);
         shading = 1.0 - smoothstep(0.04, 0.2, footprint);  // <= detail
         density = 0.0;
-        if (detail > 0.0 && weather.r > 0.0) {
+        if (detail > 0.0 && weatherHolds(weather)) {
             vec3 low = up * (r + 0.3 * thickness);
             vec3 high = up * (r + 0.7 * thickness);
             // A recipe genus's own density (genusRecipeDensity: its octaves

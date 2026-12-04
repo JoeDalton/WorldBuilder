@@ -127,6 +127,31 @@ Raised after the clouds' motion
   - cloud heights in two places: the clouds' `convective_base_altitude_m` /
     `stratus_base_altitude_m`, the other genera's slabs in code presets.
 
+## Volcanic planet (#82)
+
+From the lava planet ([world files](docs/source/world_file.md#lava-volcanoes-and-rivers)).
+
+- **The lava's light is a share, not a direction.** The clouds' bases and
+  the ground round it take its light from a baked share of lava within a
+  radius (`ocean.lava_light`): the ground is lit as much on a slope turned
+  away from the lava as on one facing it, nothing is shadowed (a ridge
+  between the lava and a valley), the sun's and shadows' marches, the high
+  layer and the CPU's mirrors do not see it, and the spatter and the seep
+  add nothing. There is no bloom, so its brightness is still tuned by hand
+  to the exposure (`emission_gain`); the HDR pipeline (Sun, below) would
+  give it.
+- **Narrow rivers at coarse LODs.** A river or its lake narrower than about
+  three vertices of a chunk vanishes or pops as the LOD changes (the plan's
+  risk; the banks' level, `BANK_WIDTH`, fixed the beading at fine levels).
+  Not checked since: fly along the volcanic planet's lava rivers from
+  orbit down; widen the liquid mask to two vertex spacings at coarse levels
+  if they pop.
+- **The pyrocumulus's funnel is the GPU's alone.** The CPU's density
+  (`noise`'s slab density, `sun_visibility`, the weather's cover queries)
+  sees a plain cumulonimbus over an erupting volcano, its foot down to the
+  slab's base round the cone. Its lean is the jets' at the tower, not the
+  winds' with height.
+
 ## Sun (#61)
 
 From the sun plan ([SUN_PLAN.md](SUN_PLAN.md)): the sun is a sphere with a

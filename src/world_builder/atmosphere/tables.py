@@ -26,8 +26,8 @@ Production Ready Sky and Atmosphere Rendering Technique"; docs/source/atmosphere
 The tables depend on an atmosphere's parameters only (fixed once added), so
 they are computed here, on the CPU, from the CPU twin's own formulas, and
 uploaded: they match the twin by construction, need no window, and cost ~0.5 s per
-atmosphere (the multiple scattering; kept per planet and air). Both atmospheres
-(``MAX_ATMOSPHERES``) share one texture, stacked along v; the GLSL reads it with
+atmosphere (the multiple scattering; kept per planet and air). Every atmosphere
+(up to ``MAX_ATMOSPHERES``) shares one texture, stacked along v; the GLSL reads it with
 ``atmoTransmittance`` (atmosphere.glsl).
 """
 

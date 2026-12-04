@@ -59,7 +59,7 @@ def test_padded_cube_is_seamless():
 
 @pytest.fixture(scope="module")
 def stormy():
-    world = parse_world(WORLDS_PATH / "three_planets.yaml")
+    world = parse_world(WORLDS_PATH / "solar_system.yaml")
     look = next(b for b in world.bodies if b.name == "planet")
     spec = weather_spec(look.climate, look.spec)
     return replace(spec, pins=(WeatherPin(*STORM, Preset.HURRICANE),))

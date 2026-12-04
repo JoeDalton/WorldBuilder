@@ -317,7 +317,7 @@ def _ridged_plan(
 # ── native library ────────────────────────────────────────────────────────────
 
 #: Interface version of the native library (``WB_NOISE_ABI`` in noise.c).
-_NATIVE_ABI = 13
+_NATIVE_ABI = 15
 _SUFFIX = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 #: Where the native noise library is built and shipped. Found by path: the
 #: ``native`` package's own imports lead back here.
@@ -369,6 +369,7 @@ class _NativeNoise:
         lib.wb_face_grid.argtypes = [i32, ptr, i64, ptr, i64, ptr]
         lib.wb_chunk_surface.argtypes = [ptr, ptr, i64, i32, i32, f64, ptr, ptr]
         lib.wb_chunk_pack.argtypes = [
+            ptr,
             ptr,
             ptr,
             ptr,
@@ -536,6 +537,7 @@ class _NativeNoise:
         radius: float,
         skirt_depth: float,
         sea: bool,
+        liquid: np.ndarray | None = None,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Fill a chunk's vertex buffer (``wb_chunk_pack`` in chunk.c).
 
@@ -546,15 +548,19 @@ class _NativeNoise:
         :param weights: (VERTS^2, 10) uint8: the six biome bytes, then the
             far forest's four
         :param sea: the box holds the water the shader lifts the seabed to
+        :param liquid: (VERTS^2,) a river's or lake's surface over each
+            vertex (``rivers.DRY``: none); None = none anywhere
         :returns: the drawn vertices' box (min, max), centre-relative float32
         """
-        assert out.dtype.itemsize == 40 and out.flags.c_contiguous
+        assert out.dtype.itemsize == 48 and out.flags.c_contiguous
         assert weights.shape[1] == 10
         dirs = np.ascontiguousarray(dirs, dtype=np.float64)
         elevation = np.ascontiguousarray(elevation, dtype=np.float64)
         normals = np.ascontiguousarray(normals, dtype=np.float64)
         weights = np.ascontiguousarray(weights, dtype=np.uint8)
         centre = np.ascontiguousarray(centre, dtype=np.float64)
+        if liquid is not None:
+            liquid = np.ascontiguousarray(liquid, dtype=np.float64)
         box_min = np.empty(3, dtype=np.float32)
         box_max = np.empty(3, dtype=np.float32)
         self._lib.wb_chunk_pack(
@@ -562,6 +568,7 @@ class _NativeNoise:
             elevation.ctypes.data,
             normals.ctypes.data,
             weights.ctypes.data,
+            None if liquid is None else liquid.ctypes.data,
             centre.ctypes.data,
             float(radius),
             float(skirt_depth),

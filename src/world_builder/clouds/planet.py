@@ -34,7 +34,7 @@ from panda3d.core import NodePath
 from world_builder.atmosphere import Atmospheres
 from world_builder.clouds.cloud import PRESETS, CloudSettings
 from world_builder.clouds.genera import GeneraSpec, genus_specs
-from world_builder.clouds.lightning import LightningScheduler, storm_sites
+from world_builder.clouds.lightning import LightningScheduler, in_reach, storm_sites
 from world_builder.clouds.march import MAX_SKY_BANDS, CloudMarch, sky_bands
 from world_builder.clouds.motion import (
     CloudWind,
@@ -51,12 +51,17 @@ from world_builder.lightning_light import (
     clear_lightning_light,
     set_lightning_light,
 )
+from world_builder.ocean.lava_light import LavaLight
 from world_builder.plasma import BoltShape, PlasmaBolts
 from world_builder.terrain.chart import TangentFrame
 
 if TYPE_CHECKING:
     from world_builder.depth import ReversedDepthCamera
     from world_builder.terrain.workers import ChunkExecutor
+
+# The clouds' clock runs this many times the game's: their drift with the
+# wind, their boiling and their morphing (not the lightning, in real time)
+CLOUD_TIME_SCALE = 4.0
 
 
 def layer_slabs(
@@ -165,6 +170,7 @@ class PlanetClouds:
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
+        cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0),
         exposure: float = 0.9,
         wind: CloudWind | None = CloudWind(),
         clock: Callable[[], float] | None = None,
@@ -190,6 +196,8 @@ class PlanetClouds:
             :meth:`set_sky_light`)
         :param sky_occlusion: the volume's share of sky light reaching its
             slab's underside
+        :param cloud_albedo: the clouds' colour, linear (every light they
+            send back times it)
         :param exposure: radiance scale before the sky's tonemap
         :param wind: how the clouds move with the time (:mod:`motion`: the
             winds, the morph, the boiling); None = they do not (without a
@@ -223,6 +231,7 @@ class PlanetClouds:
             sun_brightness=sun_brightness,
             sky_strength=sky_strength,
             sky_occlusion=sky_occlusion,
+            cloud_albedo=tuple(cloud_albedo),
             exposure=exposure,
         )
         self._camera: tuple[Any, ReversedDepthCamera] | None = None
@@ -421,6 +430,13 @@ class PlanetClouds:
         if self.bolts is not None:
             self.bolts.set_exposure(exposure)
 
+    def set_lava_light(self, light: LavaLight | None) -> None:
+        """Light the clouds' undersides by the planet's lava
+        (:class:`ocean.lava_light.LavaLight`; None: none), kept for a new
+        volume."""
+        self._volume_args["lava_light"] = light
+        self.volume.set_lava_light(light)
+
     def set_sky_light(self, strength: float) -> None:
         """The sky's (ambient) light on the clouds, as ``sky_strength``."""
         self._sky_light = strength
@@ -496,7 +512,8 @@ class PlanetClouds:
     def update(
         self, camera_world: ArrayLike, camera_render: ArrayLike = (0.0, 0.0, 0.0)
     ) -> None:
-        """Per frame: the clouds moved to the clock's time, then drawn.
+        """Per frame: the clouds moved to the clock's time (times
+        :data:`CLOUD_TIME_SCALE`), then drawn.
 
         :param camera_world: camera in the world frame, metres (float64)
         :param camera_render: camera in the render frame (the origin when
@@ -504,7 +521,7 @@ class PlanetClouds:
         """
         time_s = float(self._clock()) if self._clock is not None else 0.0
         if self._wind is not None:
-            self.set_time(time_s)
+            self.set_time(CLOUD_TIME_SCALE * time_s)
         self._update_lightning(time_s, camera_world, camera_render)
         self.volume.update(camera_world, camera_render)
 
@@ -583,6 +600,7 @@ class PlanetClouds:
         lit = self.lightning.strikes(time_s)
         if carry is not None:  # where the wind has taken their clouds
             lit = [replace(s, top=carry(s.top), bottom=carry(s.bottom)) for s in lit]
+        lit = [s for s in lit if in_reach(s.top, camera)]  # far storms unseen
         self._light_scene(time_s, camera, lit, flashes)
         if self.bolts is None:
             return

@@ -10,7 +10,7 @@ paths, reporting frame times and where the main thread spends them::
         [--profile] [--trace] [--no-hud] [--size "1600 900"] [--workers N]
         [--offscreen] [--quality low|mid|high|ultra] [--<part>-quality LEVEL]
 
-    WORLD.yaml       the world file (default: three_planets.yaml); the flights
+    WORLD.yaml       the world file (default: solar_system.yaml); the flights
                      are over its first body
     --flight         the flights to run, in order (default: all three);
                      "turn" turns on the spot at --at (A held)

@@ -10,7 +10,7 @@ Positions are ``dir * (R + h)`` in the planet frame (float64), stored
 relative to the chunk's float64 centre as float32: a leaf is resolved to
 better than a millimetre, a whole face to a few centimetres.
 
-The vertex layout is one interleaved 40-byte record (see :data:`VERTEX_DTYPE`),
+The vertex layout is one interleaved 44-byte record (see :data:`VERTEX_DTYPE`),
 packed here so the main thread only copies bytes. A skirt (one extra vertex
 per edge vertex, hung radially down) closes the cracks between chunks of
 different levels and the float-rounding seams between faces.
@@ -29,6 +29,7 @@ from world_builder.terrain.cubesphere import QUADS, VERTS, Key
 from world_builder.terrain.forest import FOREST_BYTES
 from world_builder.terrain.noise import fbm, native_library
 from world_builder.terrain.planet import Planet, PlanetSpec
+from world_builder.terrain.rivers import DRY
 
 __all__ = ["QUADS", "VERTS", "VERTEX_DTYPE", "ChunkData", "generate_chunk"]
 
@@ -38,6 +39,10 @@ __all__ = ["QUADS", "VERTS", "VERTEX_DTYPE", "ChunkData", "generate_chunk"]
 #: ``height`` is metres above sea level (the skirt's own, below its edge).
 #: ``forest`` is the far forest's data (:func:`forest.pack_far`): the trees'
 #: cover / forest.COVER_MAX, then each far group's tree density.
+#: ``liquid`` is a river's or lake's surface over the vertex, metres above
+#: sea level (:data:`rivers.DRY`: none), which the shader lifts it to.
+#: ``flow`` is a river's flow there (:func:`rivers.liquid_flow`), planet
+#: axes, each byte 128 + 127 x (:func:`flow_bytes`); the fourth unused.
 VERTEX_DTYPE = np.dtype(
     [
         ("vertex", np.float32, 3),
@@ -46,8 +51,21 @@ VERTEX_DTYPE = np.dtype(
         ("biome_a", np.uint8, 4),
         ("biome_b", np.uint8, 4),
         ("forest", np.uint8, 4),
+        ("liquid", np.float32),
+        ("flow", np.uint8, 4),
     ]
 )
+
+#: A vertex's flow bytes where nothing flows
+NO_FLOW = (128, 128, 128, 0)
+
+
+def flow_bytes(flow: np.ndarray) -> np.ndarray:
+    """:returns: (N, 4) uint8, a vertex's ``flow`` for (N, 3) vectors of
+    length up to 1"""
+    out = np.zeros((len(flow), 4), dtype=np.uint8)
+    out[:, :3] = np.clip(np.rint(128.0 + 127.0 * flow), 1, 255).astype(np.uint8)
+    return out
 
 
 @dataclass
@@ -273,6 +291,10 @@ def generate_chunk(spec: PlanetSpec, key: Key, version: int = 0) -> ChunkData:
         )
         packed[:, 6:] = far
 
+    # A river's or a lake's surface over the vertices it covers
+    liquid = None
+    if getattr(sample, "liquid", None) is not None:
+        liquid = sample.liquid[inner].ravel()
     if native is not None:
         vertices = np.empty(VERTS * VERTS + 4 * QUADS, dtype=VERTEX_DTYPE)
         box_min, box_max = native.chunk_pack(
@@ -285,16 +307,31 @@ def generate_chunk(spec: PlanetSpec, key: Key, version: int = 0) -> ChunkData:
             radius,
             skirt_depth,
             spec.has_ocean,
+            liquid,
         )
     else:
         vertices = _pack_vertices(
-            points[inner], inner_dirs, centre, elevation, normals, packed, skirt_depth
+            points[inner],
+            inner_dirs,
+            centre,
+            elevation,
+            normals,
+            packed,
+            skirt_depth,
+            liquid,
         )
         local = vertices["vertex"]
-        if spec.has_ocean:
-            # The box of what is drawn: the shader lifts the seabed to the water.
-            local = _sea_lifted(local, inner_dirs, elevation, centre, radius)
+        # The box of what is drawn: the shader lifts the seabed to the water,
+        # and the river beds to their surface.
+        local = _lifted(
+            local, inner_dirs, elevation, centre, radius, spec.has_ocean, liquid
+        )
         box_min, box_max = local.min(axis=0), local.max(axis=0)
+    # The rivers' flow (the native pack leaves none), the skirts their edge's
+    if getattr(sample, "flow", None) is not None:
+        count = VERTS * VERTS
+        vertices["flow"][:count] = flow_bytes(sample.flow[inner].reshape(-1, 3))
+        vertices["flow"][count:] = vertices["flow"][skirt_ring()]
     return ChunkData(
         key=key,
         version=version,
@@ -355,26 +392,39 @@ def _convexity(full: np.ndarray, border: int, step: int, spacing: float) -> np.n
     return -(around - 4.0 * centre) / (s * spacing) ** 2
 
 
-def _sea_lifted(
+def _lifted(
     local: np.ndarray,
     dirs: np.ndarray,
     elevation: np.ndarray,
     centre: np.ndarray,
     radius: float,
+    sea: bool,
+    liquid: np.ndarray | None,
 ) -> np.ndarray:
-    """:returns: the vertices as terrain.vert draws them over a sea: grid
-    vertices under sea level at sea level, skirts hanging from their lifted
-    edge (centre-relative, float32)"""
+    """:returns: the vertices as terrain.vert draws them: over a sea, grid
+    vertices under sea level at sea level; under a river or lake, at its
+    surface; skirts hanging from their lifted edge (centre-relative,
+    float32)"""
     lifted = local.copy()
     count = VERTS * VERTS
-    wet = elevation.ravel() < 0.0
+    h = elevation.ravel()
+    wet = h < 0.0 if sea else np.zeros(len(h), dtype=bool)
     lifted[:count][wet] = (dirs[wet] * radius - centre).astype(np.float32)
     ring = skirt_ring()
     edge_wet = wet[ring]
     if np.any(edge_wet):
         # A skirt keeps its depth below the (lifted) edge.
-        drop = (elevation.ravel()[ring, None] * dirs[ring]).astype(np.float32)
+        drop = (h[ring, None] * dirs[ring]).astype(np.float32)
         lifted[count:][edge_wet] -= drop[edge_wet]
+    if liquid is not None:
+        under = ~wet & (liquid > h)
+        lifted[:count][under] = (
+            dirs[under] * (radius + liquid[under, None]) - centre
+        ).astype(np.float32)
+        edge = under[ring]
+        if np.any(edge):
+            rise = ((liquid - h)[ring, None] * dirs[ring]).astype(np.float32)
+            lifted[count:][edge] += rise[edge]
     return lifted
 
 
@@ -421,6 +471,7 @@ def _pack_vertices(
     normals: np.ndarray,
     w_bytes: np.ndarray,
     skirt_depth: float,
+    liquid: np.ndarray | None = None,
 ) -> np.ndarray:
     """:returns: grid then skirt vertices as a :data:`VERTEX_DTYPE` array"""
     ring = skirt_ring()
@@ -432,6 +483,8 @@ def _pack_vertices(
     out["biome_a"][:count] = w_bytes[:, 0:4]
     out["biome_b"][:count, 0:2] = w_bytes[:, 4:6]
     out["forest"][:count] = w_bytes[:, 6 : 6 + FOREST_BYTES]
+    out["liquid"][:count] = DRY if liquid is None else liquid
+    out["flow"][:count] = NO_FLOW
 
     skirt = out[count:]
     skirt[:] = out[ring]

@@ -192,7 +192,7 @@ def test_a_chunk_carries_the_far_forest_in_its_vertices():
     from world_builder.terrain.chunkgen import VERTEX_DTYPE, generate_chunk
     from world_builder.world_file import load_planet
 
-    assert VERTEX_DTYPE.itemsize == 40
+    assert VERTEX_DTYPE.itemsize == 48
     spec = load_planet("tiny").resolved()
     grid = grid_for(spec.radius_m)
     from world_builder.terrain.chart import dirs_from_latlon

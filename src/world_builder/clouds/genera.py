@@ -75,6 +75,7 @@ from world_builder.clouds.weather import (
     synoptic_cube,
     texel_footprint,
 )
+from world_builder.clouds.weather import _storm_stencil as texel_stencil
 from world_builder.clouds.weather import (
     upper_stream as weather_upper_stream,
 )
@@ -113,7 +114,10 @@ class Feature:
     :ivar genus: a cumulus species (:data:`CONVECTIVE_SPECIES`):
         ``"cumulonimbus"`` (depth 1 to 1.4 radii: its core, then its anvil's
         overhang; a ring of congestus to 2.2 radii; its anvil's shelf to 3
-        radii), ``"congestus"`` (depth 0.5) and the rest of
+        radii), ``"pyrocumulus"`` (an erupting volcano's: a cumulonimbus
+        whose base is held in the crater, :attr:`base_m` and
+        :attr:`vent_radius_m`, its column widening from it to its full radius
+        aloft: :func:`pyro_rows`), ``"congestus"`` (depth 0.5) and the rest of
         :data:`GENUS_DEPTHS`; or another genus of :data:`GENUS_PRESETS`
         (``"stratus"``, ``"stratocumulus"``, ``"nimbostratus"``,
         ``"altostratus"``, ``"altocumulus"``), which fills its own coverage map
@@ -122,6 +126,10 @@ class Feature:
     :ivar coverage: the share of its columns holding cloud at its core (a
         cumulonimbus's near 1: a solid tower, the noise carving its edges;
         less, and a deep column holds scattered blobs at every height)
+    :ivar base_m: a pyrocumulus's base, metres above sea level (its crater's
+        lake); 0 for the others
+    :ivar vent_radius_m: a pyrocumulus's radius at its base, metres; 0 for
+        the others
     """
 
     east_m: float
@@ -129,6 +137,8 @@ class Feature:
     radius_m: float
     genus: str
     coverage: float = 0.6
+    base_m: float = 0.0
+    vent_radius_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -409,9 +419,31 @@ HIGH_OPTICS = {
 #: cumulonimbus is depth 1 and its anvil, :func:`genus_planes`): its clouds'
 #: top rises with it (``DensityField.min_top``), a congestus's to 6.85 km.
 GENUS_DEPTHS = {"humilis": 0.0, "mediocris": 0.2, "congestus": 0.5}
+#: An erupting volcano's cloud: a cumulonimbus rooted in its crater
+PYROCUMULUS = "pyrocumulus"
+#: The genera drawn as a cumulonimbus (its core, overhang, ring and anvil)
+TOWER_SPECIES = ("cumulonimbus", PYROCUMULUS)
 #: The features of the convective genus (the weather cube's coverage and
 #: depth); every other feature's genus has a coverage map of its own.
-CONVECTIVE_SPECIES = ("cumulonimbus", *GENUS_DEPTHS)
+CONVECTIVE_SPECIES = (*TOWER_SPECIES, *GENUS_DEPTHS)
+#: The most pyrocumulus columns the march shapes (cloud_field.glsl's
+#: MAX_PYRO), the first ones of the features
+MAX_PYRO = 4
+#: A pyrocumulus's column flares from its vent to its full radius at the
+#: convective slab's top: its radius grows as this power of the share of the
+#: way up (slowly at first: a narrow stem)
+PYRO_FLARE = 2.5
+#: Its anvil's shelf is held off under this share of the way from its base
+#: to the slab's top (the shelf's own underside, 60 % up the slab, would
+#: hide its column)
+PYRO_SHELF_SHARE = 0.6
+#: A column's shaping fades out from these many tower radii to the next
+#: (the tower's ring and the weather's clouds beyond are left whole)
+PYRO_REACH = (2.0, 2.4)
+#: How far its column leans downwind at the slab's top, in tower radii at
+#: the jets' fastest (the upper wind at the tower, as its anvil's: the lean
+#: grows as the 1.5th power of the share of the way up)
+PYRO_LEAN = 0.5
 
 #: The showcase's northern row (:func:`showcase_features`): (genus,
 #: bearing east of north in degrees, distance in metres, radius in metres,
@@ -708,6 +740,59 @@ def _feature_dirs(spec: GeneraSpec) -> list[tuple[Feature, np.ndarray, float]]:
     return out
 
 
+def pyro_lean(spec: GeneraSpec, f: Feature, centre: np.ndarray) -> np.ndarray:
+    """A pyrocumulus's lean at the slab's top: :data:`PYRO_LEAN` of its
+    radius downwind (the spec's wind, else the jets' at *centre*, its speed
+    held to 1).
+
+    :returns: (3,) planet frame, metres
+    """
+    wind = (
+        np.asarray(spec.wind, dtype=np.float64)
+        if spec.wind is not None
+        else upper_wind_at(spec.weather, centre)
+    )
+    speed = float(np.hypot(*wind))
+    if speed > 1.0:
+        wind = wind / speed
+    frame = _frame(centre)
+    east, north = np.asarray(frame.east), np.asarray(frame.north)
+    return PYRO_LEAN * f.radius_m * (wind[0] * east + wind[1] * north)
+
+
+def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple, tuple]]:
+    """The pyrocumulus columns the march shapes (cloud_field.glsl's
+    ``pyroColumn``: ``uPyroSite``, ``uPyroShape``, ``uPyroLean``), the first
+    :data:`MAX_PYRO`: under each, no cloud under its base
+    (:attr:`Feature.base_m`); over it the cumulus field's noise meets the
+    threshold about a funnel (loosely: cauliflower) flaring from its vent
+    (:attr:`Feature.vent_radius_m`) to its full radius at *top_m* (the
+    convective slab's top; :data:`PYRO_FLARE`), and no anvil shelf under
+    :data:`PYRO_SHELF_SHARE` of the way up, out to :data:`PYRO_REACH` radii;
+    the column leaning downwind (:data:`PYRO_LEAN`, :func:`pyro_lean`). Its
+    vent lights its foot (cloud_shading.glsl's ``VENT_GLOW``).
+
+    :returns: [((centre x, y, z, base m), (vent radius m, radius m, top m,
+        the shelf's lowest m), (the lean at the top, planet frame, m; 0)),
+        ...]
+    """
+    rows = []
+    for f, centre, _angle in _feature_dirs(spec):
+        if f.genus != PYROCUMULUS or len(rows) == MAX_PYRO:
+            continue
+        top = max(top_m, f.base_m + 1.0)
+        shelf = f.base_m + PYRO_SHELF_SHARE * (top - f.base_m)
+        lean = pyro_lean(spec, f, centre)
+        rows.append(
+            (
+                (*map(float, centre), float(f.base_m)),
+                (float(f.vent_radius_m), float(f.radius_m), float(top), float(shelf)),
+                (*map(float, lean), 0.0),
+            )
+        )
+    return rows
+
+
 #: The step the upper wind's stream function is differenced over, metres.
 _WIND_STEP = 1000.0
 
@@ -917,6 +1002,39 @@ def genus_share(spec: GeneraSpec, name: str, size: int = GENUS_SIZE) -> np.ndarr
     return share.reshape(6, size, size).astype(np.float32)
 
 
+def _feature_reach(f: Feature) -> float:
+    """How far a convective feature's maps reach, in its radii: a tower's
+    anvil downwind (:func:`anvil_spread` at the jets' fastest), else its
+    core."""
+    if f.genus in TOWER_SPECIES:
+        return _ANVIL_REACH[1] * (1.0 + ANVIL_DOWNWIND)
+    return 1.0
+
+
+def _feature_profile(
+    f: Feature,
+    dirs: np.ndarray,
+    centre: np.ndarray,
+    angle: float,
+    wind: np.ndarray | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A convective feature's (coverage, depth, anvil spread) at *dirs*, as
+    :func:`genus_planes` draws it."""
+    distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
+    core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
+    if f.genus in TOWER_SPECIES:
+        # Depth 1 over the core and around it, where the sparser columns
+        # hold cloud mostly in the anvil's band (an overhang); congestus
+        # beyond, gone by 2.2 radii.
+        deep = 1.0 - _smoothstep(1.2, 1.6, distance)
+        ring = 1.0 - _smoothstep(1.6, 2.2, distance)
+        depth = np.maximum(deep, 0.5 * ring)
+        cover = np.maximum(f.coverage * core, _CB_RING_COVERAGE * ring)
+        return cover, depth, anvil_spread(dirs, centre, angle, wind)
+    depth = GENUS_DEPTHS.get(f.genus, 0.5) * core
+    return f.coverage * core, depth, np.zeros(len(dirs))
+
+
 @functools.cache
 def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
     """The convective genus's maps as cube maps (cached per process): the
@@ -936,31 +1054,42 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
     if not spec.background:
         convective = np.zeros(len(dirs))
     weather = _weather_channels(spec, ("depth", "shelf"), size, spec.background)
-    depth, shelf = weather[:, 0], weather[:, 1]
+    convective = np.array(convective, dtype=np.float64)  # written below
+    depth, shelf = weather[:, 0].copy(), weather[:, 1].copy()
     stratiform = genus_coverage(spec, "stratus", size).reshape(-1)
+    footprint = texel_footprint(size)
     for f, centre, angle in _feature_dirs(spec):
         if f.genus not in CONVECTIVE_SPECIES:
             continue  # a map of its own (genus_coverage)
-        distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
-        core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
-        if f.genus == "cumulonimbus":
-            # Depth 1 over the core and around it, where the sparser columns
-            # hold cloud mostly in the anvil's band (an overhang); congestus
-            # beyond, gone by 2.2 radii.
-            deep = 1.0 - _smoothstep(1.2, 1.6, distance)
-            ring = 1.0 - _smoothstep(1.6, 2.2, distance)
-            depth = np.maximum(depth, np.maximum(deep, 0.5 * ring))
-            cover = np.maximum(f.coverage * core, _CB_RING_COVERAGE * ring)
+        wind = None
+        if f.genus in TOWER_SPECIES:
             wind = (
                 np.asarray(spec.wind, dtype=np.float64)
                 if spec.wind is not None
                 else upper_wind_at(spec.weather, centre)
             )
-            shelf = np.maximum(shelf, anvil_spread(dirs, centre, angle, wind))
-        else:
-            depth = np.maximum(depth, GENUS_DEPTHS.get(f.genus, 0.5) * core)
-            cover = f.coverage * core
-        convective = np.maximum(convective, cover)
+        # Averaged over each texel's footprint (the hurricanes' prefilter,
+        # weather.synoptic_channels): its edges, a texel or two wide, would
+        # step along the texels in the bilinear lookup. Only the texels it
+        # can reach.
+        if f.genus == PYROCUMULUS:
+            # Its maps (its anvil's shelf with them) centred over its top,
+            # where its column leans to (pyro_rows): its vent within its core
+            lean = pyro_lean(spec, f, centre) / spec.weather.planet.radius_m
+            centre = (centre + lean) / np.linalg.norm(centre + lean)
+        reach = angle * _feature_reach(f) + 3.0 * footprint
+        near = np.nonzero(dirs @ centre > math.cos(min(reach, math.pi)))[0]
+        if len(near) == 0:
+            continue
+        points, weights = texel_stencil(dirs[near], footprint)
+        profile = _feature_profile(f, points, centre, angle, wind)
+        cover_f, depth_f, shelf_f = (
+            np.einsum("nt,t->n", v.reshape(len(near), len(weights)), weights)
+            for v in profile
+        )
+        convective[near] = np.maximum(convective[near], cover_f)
+        depth[near] = np.maximum(depth[near], depth_f)
+        shelf[near] = np.maximum(shelf[near], shelf_f)
     planes = np.stack([convective, depth, stratiform, shelf], axis=-1)
     return planes.reshape(6, size, size, 4).astype(np.float32)
 

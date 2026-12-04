@@ -8,7 +8,7 @@ reference profile; results in docs/source/frame_profile.md)::
         [--scene bench-sea|bench-dry]
 
 The poses are over the world file's first body (default: the home planet of
-three_planets.yaml), at its home point (world_file.SHIPPED_STARTS).
+solar_system.yaml), at its home point (world_file.SHIPPED_STARTS).
 
 At each pose (POSES below), settled, GPU-synced frames (a one-pixel
 read back after each step, as terrain_shots.py times them):

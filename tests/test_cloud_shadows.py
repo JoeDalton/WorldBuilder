@@ -35,12 +35,13 @@ from world_builder.clouds.noise import (
     with_shelf,
     with_threshold,
 )
-from world_builder.clouds.shadow_defaults import _still_motion, still_swirls
+from world_builder.clouds.shadow_defaults import _still_motion, no_pyro, still_swirls
 from world_builder.clouds.weather import (
     WeatherSpec,
     build_weather_texture,
     coverage_to_shift,
     sample_cube,
+    sample_cube_smooth,
     shift_table,
     weather_cube,
 )
@@ -316,9 +317,11 @@ def test_the_shader_cloud_shadow_is_the_cpus(window, field, table, convective, g
             sun.astype(np.float64),
             R,
             steps,
-            shift_at=lambda p: sample_cube(cube[..., 1], p),
-            depth_at=(lambda p: sample_cube(cube[..., 2], p)) if genus else None,
-            spread_at=(lambda p: sample_cube(cube[..., 3], p)) if genus else None,
+            shift_at=lambda p: sample_cube_smooth(cube[..., 1], p),
+            depth_at=(lambda p: sample_cube_smooth(cube[..., 2], p)) if genus else None,
+            spread_at=(lambda p: sample_cube_smooth(cube[..., 3], p))
+            if genus
+            else None,
         )
     )
     assert expected.min() < 0.5 and expected.max() == 1.0  # shade and sun
@@ -396,6 +399,7 @@ void main() {
         uCloudSpin=LMatrix4f.ident_mat(),
         uGenusMotion=_still_motion(),
         **still_swirls(),
+        **no_pyro(),
         sunDir=Vec3(0.0, 0.0, 1.0),
         layerParams=params,
         # Layer 0: genus 0 at level 0, its two octaves, no threshold offset
@@ -508,7 +512,7 @@ def test_clouds_shade_a_bound_node_once_ready_and_the_cpu_alike(showbase):
                 sun / np.linalg.norm(sun),
                 R,
                 8,
-                shift_at=lambda p: sample_cube(clouds.weather[..., 1], p),
+                shift_at=lambda p: sample_cube_smooth(clouds.weather[..., 1], p),
             )
         )
         np.testing.assert_allclose(got, expected, atol=0.05)
@@ -592,7 +596,7 @@ def test_a_cloud_shadow_map_is_the_march_from_the_base(window):
         def channel(k):
             if genus.weather.shape[-1] <= k:
                 return None
-            return lambda p: sample_cube(genus.weather[..., k], p)
+            return lambda p: sample_cube_smooth(genus.weather[..., k], p)
 
         def twin(levels):
             return cloud_shadow_on_sphere(

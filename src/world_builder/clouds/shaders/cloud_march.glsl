@@ -173,7 +173,7 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
                      : (f.threshHi - f.threshLo) * uDetailErosion;
     // None in a cumulonimbus's anvil (cloud_field.glsl's anvilWeight): it
     // is smooth, not the tower's lumps.
-    fullWindow *= 1.0 - anvilWeight(f, slabHeight(f, heightOf(p)), weather.y);
+    fullWindow *= 1.0 - anvilWeightAt(f, slabHeight(f, heightOf(p)), weather.y, p);
     float window = fullWindow * billows;
     if ((uCloudDebug & 4096) == 0) {  // 4096: no widening (comparisons)
         vec2 widened = edgeWidening(f.threshLo, f.threshHi,
@@ -853,7 +853,7 @@ float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
     // much of the clouds' feature (cloud_field.glsl).
     cloudLightLocal = footprint < uLightLocalFootprint;
     float density = 0.0;
-    if (detail > 0.0 && weather.r > 0.0) {
+    if (detail > 0.0 && weatherHolds(weather)) {
         float pixel = t * uPixelAngle / sqrt(float(uBlock.x * uBlock.y));
         // A recipe genus its recipe (cloud_field.glsl), the others the field
         // with its billows.
@@ -1248,7 +1248,7 @@ void main() {
                 } else {
                     weather = genusWeatherAt(g, p);
                 }
-                if (weather.r <= 0.0) {
+                if (!weatherHolds(weather)) {
                     continue;  // no cover here: nothing to read
                 }
                 int layer = g * DETAIL_LEVELS + level;

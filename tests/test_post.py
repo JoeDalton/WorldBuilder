@@ -137,13 +137,16 @@ def window(showbase):
     return showbase
 
 
-def _view(pixels: np.ndarray) -> Texture:
-    """A view's texture from (h, w) grey values 0-1, row 0 at the bottom."""
+def _view(pixels: np.ndarray, alpha: np.ndarray | None = None) -> Texture:
+    """A view's texture from (h, w) grey values 0-1, row 0 at the bottom,
+    and its alpha 0-1 (1: no heat)."""
     height, width = pixels.shape
     grey = np.round(np.clip(pixels, 0.0, 1.0) * 255.0).astype(np.uint8)
     bgra = np.empty((height, width, 4), np.uint8)
     bgra[..., :3] = grey[..., None]
     bgra[..., 3] = 255
+    if alpha is not None:
+        bgra[..., 3] = np.round(np.clip(alpha, 0.0, 1.0) * 255.0).astype(np.uint8)
     texture = Texture("view")
     texture.setup_2d_texture(width, height, Texture.T_unsigned_byte, Texture.F_rgba8)
     texture.set_ram_image(bgra.tobytes())
@@ -198,13 +201,13 @@ def target(window):
     made.destroy()
 
 
-def _chain(window, target, settings, pixels):
+def _chain(window, target, settings, pixels, alpha=None):
     size = settings.render_size(OUT)
     assert pixels.shape == (size[1], size[0])
     return PostChain(
         window.graphicsEngine,
         target.output,
-        _view(pixels),
+        _view(pixels, alpha),
         settings,
         size,
         buffer_sort=-10,
@@ -410,3 +413,128 @@ def test_set_active_stops_and_restarts_every_pass(window):
         assert all(b.is_active() for b in buffers)
     finally:
         chain.destroy()
+
+
+# ── the heat shimmer ─────────────────────────────────────────────────────
+
+
+def test_the_heat_shimmer_is_a_live_render_choice():
+    assert RenderSettings().heat_shimmer
+    assert RenderSettings().changes(RenderSettings(heat_shimmer=False)) == {
+        "heat_shimmer": "live"
+    }
+
+
+def _settled(target, chain) -> np.ndarray:
+    """A frame drawn once the new pass's texture exists, its padding read
+    (the per-frame update the depth camera runs)."""
+    target.engine.render_frame()
+    chain.update()
+    return target.draw()
+
+
+def _checks(width: int, height: int) -> np.ndarray:
+    """A 2-pixel black and white checkerboard: any shift shows."""
+    y, x = np.mgrid[0:height, 0:width]
+    return (((x // 2) + (y // 2)) % 2).astype(np.float64)
+
+
+def _heat_image(window, chain) -> np.ndarray:
+    """:returns: (h, w, 4) the heat pass's output read back, 0-1"""
+    from panda3d.core import GraphicsOutput
+
+    texture = Texture("heat_readback")
+    chain._heat.buffer.add_render_texture(texture, GraphicsOutput.RTM_copy_ram)
+    window.graphicsEngine.render_frame()
+    window.graphicsEngine.render_frame()
+    raw = np.frombuffer(texture.get_ram_image_as("RGBA"), np.uint8)
+    return raw.reshape(texture.get_y_size(), texture.get_x_size(), 4) / 255.0
+
+
+@pytest.mark.parametrize("name", ["copy", "fxaa", "fsr_forced_fxaa", "fsr_native"])
+def test_the_shimmer_moves_only_hot_pixels(window, target, name):
+    """The heat pass goes first, at the view's size: where the view's alpha
+    is 1 (no heat) it copies the view exactly, where it is 0 the pixels
+    move; switched off, its pass goes. (The passes after it read a padded
+    texture, as they read the scene buffer's, so the chain's output is
+    compared with the pass on both times.)"""
+    settings = CHAINS[name]
+    width, height = settings.render_size(OUT)
+    pixels = _checks(width, height)
+    cold = np.ones((height, width))
+    hot = cold.copy()
+    hot[:, width // 2 :] = 0.0  # the right half is hot
+    strength = 6.0 * 1440.0 / height
+    images = []
+    for alpha in (cold, hot):
+        chain = _chain(window, target, settings, pixels, alpha)
+        try:
+            target.engine.render_frame()  # the chain's buffers made
+            windows = target.engine.get_num_windows()
+            chain.set_heat(strength, 0.0, 1.0, 3.7)
+            assert chain.heat
+            assert chain.describe().split(" | ")[1].startswith("heat -> ")
+            images.append(_settled(target, chain))
+            assert target.engine.get_num_windows() == windows + 1
+            heat = _heat_image(window, chain)[:height, :width]
+            if alpha is cold:
+                assert np.array_equal(heat[..., 0], pixels)  # copied as it is
+            assert np.all(heat[..., 3] == 1.0)
+            chain.set_heat(0.0)  # off: the pass removed, the view read again
+            assert not chain.heat
+            target.engine.render_frame()
+            assert target.engine.get_num_windows() == windows
+        finally:
+            chain.destroy()
+    plain, shimmered = images
+    left = slice(0, OUT[0] // 3)
+    right = slice(OUT[0] - OUT[0] // 3, OUT[0])
+    assert np.array_equal(shimmered[:, left], plain[:, left])
+    assert np.abs(shimmered[:, right] - plain[:, right]).max() > 0.25
+    assert np.isfinite(shimmered).all()
+
+
+def test_hot_air_rises(window, target):
+    """A pixel above the heat shimmers (the rise), one below it does not."""
+    settings = CHAINS["copy"]
+    width, height = settings.render_size(OUT)
+    pixels = _checks(width, height)
+    alpha = np.ones((height, width))
+    band = slice(height // 2 - 2, height // 2 + 2)
+    alpha[band] = 0.0  # a hot band across the middle (row 0 at the bottom)
+    chain = _chain(window, target, settings, pixels, np.ones((height, width)))
+    try:
+        plain = target.draw()
+    finally:
+        chain.destroy()
+    chain = _chain(window, target, settings, pixels, alpha)
+    try:
+        chain.set_heat(6.0 * 1440.0 / height, 10.0 * 1440.0 / height, 1.0, 1.0)
+        image = target.draw()
+    finally:
+        chain.destroy()
+    moved = np.abs(image - plain).max(axis=(1, 2)) > 0.1
+    top = band.stop
+    assert moved[top : top + 6].any()  # above the band
+    assert not moved[: band.start - 1].any()  # under it
+
+
+def test_the_depth_camera_keeps_the_shimmer_across_a_new_chain(window):
+    """ReversedDepthCamera.set_heat reaches its chain, a rebuilt one, and
+    stops where the render settings turn it off."""
+    from world_builder.depth import ReversedDepthCamera
+
+    depth = ReversedDepthCamera(window, render=RenderSettings(scale=0.5))
+    try:
+        depth.set_heat(3.0, 40.0, 1.0, 2.0)
+        assert depth.chain.heat
+        depth.set_settings(RenderSettings(scale=0.75))  # a new chain
+        assert depth.chain.heat
+        depth.set_settings(RenderSettings(scale=0.75, heat_shimmer=False))
+        assert not depth.chain.heat
+        depth.set_settings(RenderSettings(scale=0.75))
+        assert depth.chain.heat
+        depth.set_heat(0.0)
+        assert not depth.chain.heat
+    finally:
+        depth.destroy()

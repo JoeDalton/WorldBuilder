@@ -14,6 +14,7 @@ import pytest
 from world_builder.clouds import march
 from world_builder.clouds.genera import Feature, GeneraSpec
 from world_builder.clouds.lightning import (
+    LIGHTNING_REACH_M,
     MAX_FLASHES,
     LightningRates,
     LightningScheduler,
@@ -119,6 +120,17 @@ def test_flashes_capped_and_nearest_first():
     assert found
 
 
+def test_far_storms_do_not_flash():
+    rates = LightningRates(strike_chance=1.0, internal_chance=1.0)
+    scheduler = LightningScheduler([_site(0)], RADIUS, rates)
+    near = np.array([0.0, 0.0, RADIUS + 0.9 * LIGHTNING_REACH_M])
+    far = np.array([0.0, 0.0, RADIUS + 1.1 * LIGHTNING_REACH_M])
+    times = np.linspace(1.0, 20.0, 50)
+    assert any(scheduler.flashes(float(t), near) for t in times)
+    assert not any(scheduler.flashes(float(t), far) for t in times)
+    assert scheduler.flashes(1.0)  # no camera: every storm
+
+
 def test_flashes_carried_by_the_wind():
     rates = LightningRates(internal_chance=1.0, strike_chance=0.0)
     scheduler = LightningScheduler([_site(0)], RADIUS, rates)
@@ -156,3 +168,17 @@ def test_flash_pass_is_the_march_without_its_main(recipes):
     assert guard < glsl.index("void main()") and glsl.rstrip().endswith(
         "#endif  // CLOUD_FLASH_PASS"
     )
+
+
+def test_a_pyrocumulus_is_a_storm_over_its_funnel():
+    """An erupting volcano's pyrocumulus holds a thunderstorm, from where its
+    funnel reaches its full radius up to the slab's top."""
+    from world_builder.clouds.genera import PYRO_SHELF_SHARE, PYROCUMULUS
+
+    pyro = Feature(0.0, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=4000.0, vent_radius_m=900.0)
+    genera = GeneraSpec(WeatherSpec(PLANET), features=(pyro,))
+    sites = storm_sites(genera, 1500.0, 12e3)
+    assert len(sites) == 1
+    assert sites[0].radius_m == pytest.approx(6e3)
+    assert sites[0].base_m == pytest.approx(4000.0 + PYRO_SHELF_SHARE * 8000.0)
+    assert sites[0].top_m == pytest.approx(12e3)

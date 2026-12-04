@@ -357,10 +357,60 @@ float heightOf(vec3 p) {
     return length(p) - planetRadius;
 }
 
+// A cube map at direction p (any length) through a cubic B-spline over its
+// texels (weather.sample_cube_smooth), not bilinear: a small feature's
+// contours (a cumulonimbus's 6 km disc on 1.85 km texels) round, not
+// diamonds along the texels. Four bilinear fetches (the B-spline's 4 x 4
+// texels in pairs: Sigg and Hadwiger, GPU Gems 2, ch. 20), in the plane of
+// p's face, where its texels are a regular grid (a tap past the face's edge
+// reads the next face's, the cube's seamless filter).
+vec4 cubeBSpline(samplerCube tex, vec3 p) {
+    vec3 a = abs(p);
+    // The face's axis (n) and its plane's two (u, v), as coordinates
+    vec3 n;
+    vec2 uv;
+    if (a.x >= a.y && a.x >= a.z) {
+        uv = p.yz / a.x; n = vec3(sign(p.x), 0.0, 0.0);
+    } else if (a.y >= a.z) {
+        uv = p.xz / a.y; n = vec3(0.0, sign(p.y), 0.0);
+    } else {
+        uv = p.xy / a.z; n = vec3(0.0, 0.0, sign(p.z));
+    }
+    float size = float(textureSize(tex, 0).x);
+    // In texels from the first texel's centre
+    vec2 c = (uv * 0.5 + 0.5) * size - 0.5;
+    vec2 i = floor(c);
+    vec2 f = c - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    // The pairs' bilinear taps, back in the face's plane
+    vec2 h0 = ((i - 1.0 + w1 / g0) + 0.5) / size * 2.0 - 1.0;
+    vec2 h1 = ((i + 1.0 + w3 / g1) + 0.5) / size * 2.0 - 1.0;
+    vec3 x0, x1, y0, y1;
+    if (n.x != 0.0) {
+        x0 = vec3(n.x, h0.x, 0.0); x1 = vec3(n.x, h1.x, 0.0);
+        y0 = vec3(0.0, 0.0, h0.y); y1 = vec3(0.0, 0.0, h1.y);
+    } else if (n.y != 0.0) {
+        x0 = vec3(h0.x, n.y, 0.0); x1 = vec3(h1.x, n.y, 0.0);
+        y0 = vec3(0.0, 0.0, h0.y); y1 = vec3(0.0, 0.0, h1.y);
+    } else {
+        x0 = vec3(h0.x, 0.0, n.z); x1 = vec3(h1.x, 0.0, n.z);
+        y0 = vec3(0.0, h0.y, 0.0); y1 = vec3(0.0, h1.y, 0.0);
+    }
+    return g0.y * (g0.x * texture(tex, x0 + y0) + g1.x * texture(tex, x1 + y0))
+         + g1.y * (g0.x * texture(tex, x0 + y1) + g1.x * texture(tex, x1 + y1));
+}
+
 // The weather at a planet-frame position: (its fbm shift, the convective
-// depth, the anvil shelf's spread), one fetch.
+// depth, the anvil shelf's spread), smooth (cubeBSpline).
 vec3 weatherAt(vec3 p) {
-    return texture(weatherMap, p).gba;
+    return cubeBSpline(weatherMap, p).gba;
 }
 
 // The clouds' local top, as a share of the slab (noise.top_fraction).
@@ -473,6 +523,106 @@ vec3 fieldBias(Field f, float h, vec3 weather) {
     return vec3(column, fill, shelf);
 }
 
+// The pyrocumulus columns (clouds.genera.pyro_rows): an erupting volcano's
+// cloud is a cumulonimbus in the maps, its base held in its crater. Round
+// it, under the slab's top, its column is the cumulus field's own, its
+// noise meeting the threshold about a funnel flaring from its vent to its
+// full radius at the top (as the PYRO_FLARE power of the share of the way
+// up: a narrow stem), its axis leaning downwind: lumps in and out of the
+// funnel (cauliflower), loosely its shape; none under its base; no anvil
+// shelf, nor the anvil's smoothing, under the shelf's lowest; out to
+// PYRO_REACH radii. Its centre (planet frame) and base (m above sea level);
+// its vent's radius, its full radius, the top and the shelf's lowest (m);
+// its lean at the top (planet frame, m).
+const int MAX_PYRO = 4;                 // genera.MAX_PYRO
+const vec2 PYRO_REACH = vec2(2.0, 2.4); // genera.PYRO_REACH
+const float PYRO_FLARE = 2.5;           // genera.PYRO_FLARE
+// What the shelf's fbm, and the column's under the base, are lowered by:
+// past the noise's range
+const float PYRO_CARVE = 2.0;
+// How fast the column's bias falls away from the funnel, a funnel radius
+// out (noise units): its noise moves the edge by its spread over this, a
+// good share of the radius (loose)
+const float PYRO_LOOSE = 0.12;
+// ... and at its vent: tight (the noise's lumps, kilometres wide, would
+// carry a vent a few hundred metres wide off its crater), loosening to
+// PYRO_LOOSE over the first PYRO_TIGHT_RISE of the way up
+const float PYRO_TIGHT = 0.6;
+const float PYRO_TIGHT_RISE = 0.3;
+// The most it rises inside the funnel (noise units): a dense core, lumpy
+const float PYRO_CORE = 0.35;
+uniform int  uPyroCount;
+uniform vec4 uPyroSite[MAX_PYRO];
+uniform vec4 uPyroShape[MAX_PYRO];
+uniform vec4 uPyroLean[MAX_PYRO];
+
+// The columns at p (planet frame): x how much they set the column's bias
+// (0-1), y its offset from the threshold's middle at the noise's mean
+// (noise units), z how much of the anvil shelf they carve away, w how much
+// of the anvil's smoothing they take off (0-1).
+vec4 pyroColumn(vec3 p) {
+    vec4 out_ = vec4(0.0, -PYRO_CARVE, 0.0, 0.0);
+    for (int i = 0; i < uPyroCount; ++i) {
+        vec4 site = uPyroSite[i];
+        vec4 shape = uPyroShape[i];
+        float along = dot(p, site.xyz);
+        if (along <= 0.0) continue;
+        vec3 off = p - along * site.xyz;          // from its axis, metres
+        if (length(off) >= PYRO_REACH.y * shape.y + length(uPyroLean[i].xyz)) continue;
+        float z = length(p) - planetRadius;
+        if (z >= shape.z) continue;                // the slab's top up
+        float rise = clamp((z - site.w) / max(shape.z - site.w, 1.0), 0.0, 1.0);
+        // From its leaning axis
+        float r = length(off - uPyroLean[i].xyz * pow(rise, 1.5));
+        float reach = 1.0 - smoothstep(PYRO_REACH.x * shape.y, PYRO_REACH.y * shape.y, r);
+        if (reach <= out_.x) continue;
+        // The funnel's radius here: the vent's at the base, flaring to the
+        // full at the top
+        float allowed = shape.x + (shape.y - shape.x) * pow(rise, PYRO_FLARE);
+        float loose = mix(PYRO_TIGHT, PYRO_LOOSE, smoothstep(0.0, PYRO_TIGHT_RISE, rise));
+        float offset = clamp(-loose * (r / allowed - 1.0), -PYRO_CARVE, PYRO_CORE);
+        // None under its base; its foot fades in over a fifth of the vent's
+        // radius above it
+        float foot = z <= site.w ? 0.0 : smoothstep(site.w, site.w + 0.2 * shape.x, z);
+        offset = mix(-PYRO_CARVE, offset, foot);
+        // Under the shelf's lowest (rising to it over its last 300 m)
+        float under = 1.0 - smoothstep(shape.w - 300.0, shape.w, z);
+        out_ = vec4(reach, offset, under * reach, under * reach);
+    }
+    return out_;
+}
+
+// How much of the anvil's smoothing (anvilWeight) is left at p: none in a
+// pyrocumulus's column (pyroColumn).
+float anvilWeightAt(Field f, float h, float depth, vec3 p) {
+    float aw = anvilWeight(f, h, depth);
+    if (aw > 0.0 && uPyroCount > 0) {
+        aw *= 1.0 - pyroColumn(p).w;
+    }
+    return aw;
+}
+
+// fieldBias with the pyrocumulus columns at p: their bias over the
+// column's (the threshold's lift kept), their shelf carved.
+vec3 fieldBiasAt(Field f, float h, vec3 weather, vec3 p) {
+    vec3 bias = fieldBias(f, h, weather);
+    if (uPyroCount > 0 && max(bias.x, bias.z) > -NO_CLOUD_LIFT) {
+        vec4 c = pyroColumn(p);
+        if (c.x > 0.0) {
+            if (bias.x > -NO_CLOUD_LIFT) {
+                float lift = weather.x - bias.x;
+                float middle = 0.5 * (f.threshLo + f.threshHi)
+                             - f.octaveMean * dot(f.octaveWeights, vec4(1.0));
+                bias.x = mix(bias.x, middle - lift + c.y, c.x);
+            }
+            if (bias.z > -NO_CLOUD_LIFT) {
+                bias.z -= PYRO_CARVE * c.z;
+            }
+        }
+    }
+    return bias;
+}
+
 // The shelf's density at slab height h for its coarse fbm v (the two
 // coarse octaves, the others' mean, the cell octave's shift), its bias
 // given (noise._shelf_density).
@@ -506,7 +656,7 @@ bool cloudColumnPhase(Field f, vec3 p, vec3 weather, int phase, bool exact,
     centre = 0.0;
     float h = slabHeight(f, heightOf(p));
     if (h <= 0.0 || h >= 1.0) return false;
-    vec3 bias = fieldBias(f, h, weather);
+    vec3 bias = fieldBiasAt(f, h, weather, p);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return false;  // no cloud here
     vec3 coord = noiseCoordAt(f, p, phase);
     // Exact early-outs: the octaves still to come add at most their maxima,
@@ -518,7 +668,7 @@ bool cloudColumnPhase(Field f, vec3 p, vec3 weather, int phase, bool exact,
     float rest = highOctavesMax(f);
     float mean = f.octaveMean * (f.octaveWeights.z + f.octaveWeights.w);
     float cell = cellShift(f, coord, weather.y);
-    float aw = anvilWeight(f, h, weather.y);
+    float aw = anvilWeightAt(f, h, weather.y, p);
     bool sheet = bias.z > -NO_CLOUD_LIFT;
     float low = aw > 0.0 || sheet ? anvilLow(f, coord) + cell : 0.0;
     shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;
@@ -829,14 +979,14 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
     if (h <= 0.0 || h >= 1.0) {
         return 0.0;
     }
-    vec3 bias = fieldBias(f, h, weather);
+    vec3 bias = fieldBiasAt(f, h, weather, position);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) {
         return 0.0;
     }
     vec3 coord = noiseCoordAt(f, position, SWIRL_OFF);
     // The anvil's and the shelf's octaves as cloudDensityAt's (mean and shift
     // carry the cell's here).
-    float aw = anvilWeight(f, h, weather.y);
+    float aw = anvilWeightAt(f, h, weather.y, position);
     bool sheet = bias.z > -NO_CLOUD_LIFT;
     float low = aw > 0.0 || sheet ? anvilLow(f, coord) : 0.0;
     float shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;
@@ -977,7 +1127,7 @@ bool cloudShadowMarch(Field f, samplerCube weatherCube, vec3 p, vec3 dir, int ma
     if (maxSteps <= 0 || !cloudShadowChord(f, p, dir, start, chord)) {
         return false;
     }
-    weather = texture(weatherCube, start).gba;
+    weather = cubeBSpline(weatherCube, start).gba;
     chord = cloudChordToTop(f, start, dir, weather, chord);
     if (chord <= 0.0) {
         return false;
@@ -1026,7 +1176,7 @@ int genusShadowLayer(int genus) {
 // others' their channel of coverage cube A or B (row 13's x: 1 or 2).
 float genusCoverageAt(int genus, vec3 p) {
     if (genus == 0) {
-        return texture(weatherMap, p).r;
+        return cubeBSpline(weatherMap, p).r;
     }
     vec4 row = layerParams[genus * GENUS_VEC4S + LAYER_VEC4S];
     vec4 cover = row.x > 1.5 ? texture(genusCoverB, p) : texture(genusCoverA, p);
@@ -1041,7 +1191,7 @@ float genusCoverageAt(int genus, vec3 p) {
 // thick end's share (RECIPE_FAMILY: FAMILY_SHARE_CHANNEL of its cube).
 vec4 genusWeatherAt(int genus, vec3 p) {
     if (genus == 0) {
-        return texture(weatherMap, p);
+        return cubeBSpline(weatherMap, p);
     }
     vec4 row = layerParams[genus * GENUS_VEC4S + LAYER_VEC4S];
     vec4 cover = row.x > 1.5 ? texture(genusCoverB, p) : texture(genusCoverA, p);
@@ -1054,6 +1204,14 @@ vec4 genusWeatherAt(int genus, vec3 p) {
         share = cover[FAMILY_SHARE_CHANNEL];
     }
     return vec4(coverage, texture(genusShift, at).r, share, 0.0);
+}
+
+// Whether a genus's weather (genusWeatherAt) may hold cloud: its coverage,
+// or the convective genus's anvil shelf spreading past its columns (its
+// alpha; the others' 0). A test on the coverage alone cut the shelf where
+// the bilinear coverage reaches 0: along the texels, a staircase.
+bool weatherHolds(vec4 weather) {
+    return weather.r > 0.0 || weather.a > 0.0;
 }
 
 // A genus's far table's texel at (u, v) in [0, 1]^2 (deckLight's layout).
@@ -1103,7 +1261,7 @@ float skyBandChord(int band, vec3 p, vec3 dir, bool cut, out float enter) {
         }
         if (genusInBand(g, band)) {
             vec4 weather = genusWeatherAt(g, start);
-            if (weather.r <= 0.0) {
+            if (!weatherHolds(weather)) {
                 continue;
             }
             top = max(top, cloudChordToTop(getField(genusShadowLayer(g)), start, dir,

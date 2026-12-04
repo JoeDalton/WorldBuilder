@@ -10,6 +10,10 @@ FSR 1                     view [-> FXAA, view size] -> EASU (output
                           size) -> RCAS -> window region
 ========================  ==============================================
 
+A heat shimmer (:meth:`PostChain.set_heat`, near lava) goes first, at the
+view's size, when it is on: the view's pixels pushed about where its alpha
+says the air is hot (``heat_shimmer.frag``).
+
 EASU and RCAS read texels by index (``texelFetch``), so the textures'
 padding to powers of two does not touch them; the copy and FXAA sample in
 the padded texture's coordinates (``texScale``, refreshed by
@@ -40,6 +44,10 @@ from panda3d.core import (
 )
 
 from world_builder.post.settings import RenderSettings
+
+#: :meth:`PostChain.set_heat`'s strength and rise are pixels of a view this
+#: many lines high: the same look at every render size
+HEAT_REFERENCE_LINES = 1440.0
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 
@@ -174,9 +182,10 @@ class PostChain:
         :param dimensions: the region's (left, right, bottom, top) in the
             window, 0-1
         :param sort: the region's sort in the window
-        :param buffer_sort: the passes' first sort (up to 3 buffers, one
-            sort each): after the view's buffer, before the window or what
-            shows the texture; None = the window's - 2
+        :param buffer_sort: the passes' first sort (up to 4 buffers, one
+            sort each: the heat shimmer's, FXAA's, EASU's, the texture's):
+            after the view's buffer, before the window or what shows the
+            texture; None = the window's - 4
         :param output_size: end in a texture of this size, pixels, instead of
             a window region (*dimensions* and *sort* unused)
         """
@@ -194,20 +203,26 @@ class PostChain:
             self.region.set_sort(sort)
             self.region.disable_clears()
         self.output_size = self._target_size()
-        first_sort = window.get_sort() - 2 if buffer_sort is None else buffer_sort
+        first_sort = window.get_sort() - 4 if buffer_sort is None else buffer_sort
+        self._first_sort = first_sort
         self._passes: list[_Pass] = []
+        # What reads the view (card, input name): the heat pass's texture
+        # instead while it runs (set_heat).
+        self._readers: list[tuple[NodePath, str]] = []
+        self._heat: _Pass | None = None
         # Cards sampling a possibly padded texture by coordinates: (card, its
         # texture), their texScale and rcpFrame refreshed by update().
         self._sampled: list[tuple[NodePath, Texture]] = []
         self.easu: NodePath | None = None
         self.fxaa = settings.fxaa_active
         if settings.fsr:
-            self._final = self._build_fsr(first_sort)
+            self._final = self._build_fsr(first_sort + 1)
         else:
             self._final = _Quad(
                 "post_present", _shader("fxaa.frag" if self.fxaa else "blit.frag")
             )
             self._sample(self._final.card, source)
+            self._readers.append((self._final.card, "sceneTex"))
         if self.region is not None:
             self.region.set_camera(self._final.camera)
         else:
@@ -216,7 +231,7 @@ class PostChain:
                 window,
                 "post_out",
                 self.output_size,
-                first_sort + 2,
+                first_sort + 3,
                 self._final,
             )
             self.texture = self._out.texture
@@ -236,6 +251,7 @@ class PostChain:
                 _Quad("post_fxaa", _shader("fxaa.frag")),
             )
             self._sample(fxaa.quad.card, self.source)
+            self._readers.append((fxaa.quad.card, "sceneTex"))
             self._passes.append(fxaa)
             easu_input = fxaa.texture
         easu = _Pass(
@@ -247,6 +263,8 @@ class PostChain:
             _Quad("post_easu", _shader("fsr_easu.frag")),
         )
         easu.quad.card.set_shader_input("inputTex", easu_input)
+        if not self.fxaa:
+            self._readers.append((easu.quad.card, "inputTex"))
         self._passes.append(easu)
         self.easu = easu.quad.card
         rcas = _Quad("post_rcas", _shader("fsr_rcas.frag"))
@@ -305,6 +323,8 @@ class PostChain:
         self.output_size = self._target_size()
         if self._out is not None:
             self._out.resize(self.output_size)
+        if self._heat is not None:
+            self._heat.resize(render_size)
         if self.fxaa and self.settings.fsr:
             self._passes[0].resize(render_size)
         if self.settings.fsr:
@@ -320,9 +340,68 @@ class PostChain:
             card.set_shader_input("texScale", (sx, sy))
             card.set_shader_input("rcpFrame", (sx / width, sy / height))
 
+    @property
+    def heat(self) -> bool:
+        """Whether the heat shimmer runs (:meth:`set_heat`)."""
+        return self._heat is not None
+
+    def set_heat(
+        self,
+        strength_px: float,
+        rise_px: float = 0.0,
+        speed: float = 0.0,
+        time: float = 0.0,
+    ) -> None:
+        """The heat shimmer, live: on with a *strength_px* over 0, off at 0
+        (its pass made or removed; what read the view reads it, or the view
+        again).
+
+        :param strength_px: the most a pixel moves, pixels of a
+            :data:`HEAT_REFERENCE_LINES`-line view
+        :param rise_px: how far above the heat the air shimmers, the same
+            pixels
+        :param speed: the eddies' drift up, their size a second
+        :param time: the clock, seconds (each frame)
+        """
+        if strength_px <= 0.0:
+            if self._heat is not None:
+                self._feed(self.source)
+                self._sampled = [
+                    (c, t) for c, t in self._sampled if c != self._heat.quad.card
+                ]
+                self._heat.destroy()
+                self._heat = None
+            return
+        if self._heat is None:
+            self._heat = _Pass(
+                self.engine,
+                self.window,
+                "post_heat",
+                self.render_size,
+                self._first_sort,
+                _Quad("post_heat", _shader("heat_shimmer.frag")),
+            )
+            self._sample(self._heat.quad.card, self.source)
+            self._feed(self._heat.texture)
+            self.update()
+        lines = self.render_size[1] / HEAT_REFERENCE_LINES
+        self._heat.quad.card.set_shader_input(
+            "uHeat", (strength_px * lines, speed, rise_px * lines, time)
+        )
+
+    def _feed(self, texture: Texture) -> None:
+        """What reads the view reads *texture* instead."""
+        cards = [card for card, _ in self._readers]
+        for card, name in self._readers:
+            card.set_shader_input(name, texture)
+        self._sampled = [(c, texture if c in cards else t) for c, t in self._sampled]
+        self.update()
+
     def set_active(self, active: bool) -> None:
         """Draw the passes, or not (a hidden mirror's): every buffer, and the
         window's region."""
+        if self._heat is not None:
+            self._heat.buffer.set_active(active)
         for p in self._passes:
             p.buffer.set_active(active)
         if self._out is not None:
@@ -351,6 +430,8 @@ class PostChain:
             chain = "copy" if (rw, rh) == (ow, oh) else "bilinear"
             if self.fxaa:
                 chain = f"FXAA + {chain}"
+        if self._heat is not None:
+            chain = f"heat -> {chain}"
         return f"{rw}x{rh} -> {ow}x{oh} | {chain}"
 
     def destroy(self) -> None:
@@ -358,6 +439,9 @@ class PostChain:
         buffer)."""
         if self.region is not None:
             self.window.remove_display_region(self.region)
+        if self._heat is not None:
+            self._heat.destroy()
+            self._heat = None
         for p in self._passes:
             p.destroy()
         self._passes = []

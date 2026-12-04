@@ -118,6 +118,19 @@ def test_genus_tops_follow_the_convective_depth() -> None:
     assert genus_tops(_field(min_top=0.25), weather, full=True).min() == 10000.0
 
 
+def test_genus_tops_hold_the_anvil_past_the_columns() -> None:
+    """The anvil's shelf spreads where the columns have no coverage (a
+    cumulonimbus's plume downwind): the slab's top there, not clear sky
+    (it was skipped in blocks of the map's texels)."""
+    weather = np.zeros((6, 2, 2, 4))
+    weather[0, 0, 0, 3] = 0.3  # shelf, no coverage
+    tops = genus_tops(_field(min_top=0.25, anvil=1.0), weather)
+    assert tops[0, 0, 0] == pytest.approx(10000.0)
+    assert np.count_nonzero(tops) == 1
+    # Without an anvil, nothing
+    assert np.count_nonzero(genus_tops(_field(min_top=0.25), weather)) == 0
+
+
 def test_cloud_top_cube_splits_genera_by_band() -> None:
     low = np.zeros((6, 16, 16))
     high = np.zeros((6, 16, 16))

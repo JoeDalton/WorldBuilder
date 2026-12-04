@@ -130,6 +130,7 @@ from world_builder.clouds.genera import (
     high_genera,
     high_jet,
     high_wind_cube,
+    pyro_rows,
 )
 from world_builder.clouds.noise import (
     DECK_LAYER,
@@ -169,6 +170,7 @@ from world_builder.clouds.shadow_defaults import (
     _no_deck_light_array,
     _no_shift,
     cloud_shadow_defaults,
+    no_pyro,
     still_swirls,
 )
 from world_builder.clouds.weather import (
@@ -190,6 +192,7 @@ from world_builder.depth import (
     depth_mode_input,
     view_test,
 )
+from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.sky.starfield import (
     CUBE_FACES,
@@ -379,7 +382,7 @@ def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarra
     its clouds' local top at the convective depth (``noise.top_fraction``,
     the slab's top where an anvil's shelf spreads), the march's own
     (cloud_field.glsl's ``thresholdLift``); 0 where the genus has no
-    coverage (the march reads nothing there).
+    coverage and no anvil shelf spreads (the march reads nothing there).
 
     :param field: its :class:`noise.DensityField` (``slab``, ``min_top``,
         ``anvil``)
@@ -392,12 +395,16 @@ def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarra
     base, thickness = field.slab
     coverage = weather[..., 0]
     top = np.full(coverage.shape, base + thickness, dtype=np.float64)
+    # The anvil's shelf spreads past the columns, over air without coverage
+    # (a cumulonimbus's plume downwind): cloud there too, to the slab's top
+    shelf = np.zeros(coverage.shape, dtype=bool)
+    if field.anvil > 0.0 and weather.shape[-1] >= 4:
+        shelf = weather[..., 3] > 0.0
     if not full and field.min_top < 1.0 and weather.shape[-1] >= 3:
         fraction = top_fraction(field, weather[..., 2])
-        if field.anvil > 0.0 and weather.shape[-1] >= 4:
-            fraction = np.where(weather[..., 3] > 0.0, 1.0, fraction)
+        fraction = np.where(shelf, 1.0, fraction)
         top = base + thickness * fraction
-    return np.where(coverage > 0.0, top, 0.0)
+    return np.where((coverage > 0.0) | shelf, top, 0.0)
 
 
 def pool_cube_max(cube: np.ndarray, size: int) -> np.ndarray:
@@ -2382,7 +2389,9 @@ class CloudMarch:
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
+        cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0),
         exposure: float = 0.9,
+        lava_light: LavaLight | None = None,
     ):
         """As :class:`planet.PlanetClouds`' arguments of the same names. It
         marches every genus of :attr:`genera.GeneraSpec.genera`
@@ -2555,6 +2564,15 @@ class CloudMarch:
         )
         # The swirls round the cyclones' eyes (cloud_swirl.glsl): none until set
         self._swirl_inputs = still_swirls()
+        # The erupting volcanoes' columns (cloud_field.glsl's uPyroSite):
+        # fixed, from the genera's pyrocumulus
+        self._pyro_inputs = no_pyro()
+        top = sum(self.genus_slab(0))
+        for k, (site, shape, lean) in enumerate(pyro_rows(self._genera_spec, top)):
+            self._pyro_inputs["uPyroSite"][k] = LVecBase4f(*site)
+            self._pyro_inputs["uPyroShape"][k] = LVecBase4f(*shape)
+            self._pyro_inputs["uPyroLean"][k] = LVecBase4f(*lean)
+            self._pyro_inputs["uPyroCount"][0] = k + 1
         #: The motion now (:meth:`set_motion`), and the one before it
         self.motion: cloud_motion.CloudMotion | None = None
         self._last_motion: cloud_motion.CloudMotion | None = None
@@ -2569,6 +2587,7 @@ class CloudMarch:
             "uGenusMotion": self._genus_motion,
             "uHighSpin": self._high_spin,
             **self._swirl_inputs,
+            **self._pyro_inputs,
             "deckLightCosMin": DECK_LIGHT_COS_MIN,
             "planetRadius": self.radius,
             "uOwnAtmosphere": -1 if atmosphere is None else int(atmosphere),
@@ -2582,6 +2601,8 @@ class CloudMarch:
             "sunBrightness": float(sun_brightness),
             "skyStrength": float(sky_strength),
             "skyOcclusion": float(sky_occlusion),
+            "uCloudAlbedo": Vec3(*(float(c) for c in cloud_albedo)),
+            **self._lava_light_inputs(lava_light),
             "exposure": float(exposure),
             "uPixelAngle": 0.001,
             "uCloudDebug": 0,
@@ -2723,6 +2744,23 @@ class CloudMarch:
     def _bind_ground_pass(self, layer: _MarchLayer) -> None:
         for bind in self._ground_binders:
             bind(layer.ground.card)
+
+    @staticmethod
+    def _lava_light_inputs(light: LavaLight | None) -> dict[str, Any]:
+        """The lava's light from below (cloud_shading.glsl's
+        ``lavaUnderglow``): none without lava."""
+        if light is None:
+            return {
+                "uLavaLightMap": no_lava_light_texture(),
+                "uCloudLavaLight": LVecBase4f(0.0, 0.0, 0.0, 0.0),
+            }
+        texture, value = light.inputs(light.glow.cloud_gain)
+        return {"uLavaLightMap": texture, "uCloudLavaLight": LVecBase4f(*value)}
+
+    def set_lava_light(self, light: LavaLight | None) -> None:
+        """Light the clouds' undersides by a lava planet's lava
+        (:class:`ocean.lava_light.LavaLight`; None: none)."""
+        self._set_inputs(**self._lava_light_inputs(light))
 
     def _set_inputs(self, **inputs: Any) -> None:
         self._inputs.update(inputs)
@@ -3022,6 +3060,7 @@ class CloudMarch:
             uCloudSpin=self._spin,
             uGenusMotion=self._genus_motion,
             **self._swirl_inputs,
+            **self._pyro_inputs,
             deckLightCosMin=DECK_LIGHT_COS_MIN,
             uCloudDebug=0,
             genusCoverA=_no_coverage(),

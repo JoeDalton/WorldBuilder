@@ -60,8 +60,10 @@ from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
-#: Atmospheres one shader can take (must match MAX_ATMOSPHERES in the GLSL).
-MAX_ATMOSPHERES = 2
+#: Atmospheres one shader can take (must match MAX_ATMOSPHERES in the GLSL):
+#: a world's bodies with air. A ray missing one costs its shaders a sphere
+#: test; its tables are a slice of the shared textures.
+MAX_ATMOSPHERES = 10
 
 
 @dataclass(frozen=True)

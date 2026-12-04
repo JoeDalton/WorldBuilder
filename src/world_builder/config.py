@@ -28,7 +28,7 @@ The few types that are not plain dataclasses have a convention:
   the world file's folder;
 - what a body gives its parts is not written in them: the weather's planet,
   the genera's weather (the cloud's own, else the default for its seed),
-  its terrain's sea (its ``ocean`` given or not) and climate (the body's
+  its terrain's sea (its ``ocean`` or ``lava`` given or not) and climate (the body's
   ``climate.temperature`` and ``climate.humidity``).
 
 ``from_config`` reads, ``to_config`` writes the same thing back
@@ -43,7 +43,7 @@ import re
 import types
 import typing
 from collections.abc import Mapping
-from dataclasses import dataclass, fields, is_dataclass
+from dataclasses import MISSING, dataclass, fields, is_dataclass
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +55,9 @@ from world_builder.clouds.synoptic.presets import WeatherPin
 from world_builder.clouds.weather import WeatherSpec
 from world_builder.sky.starfield import NEBULA_PALETTES, Starfield
 from world_builder.terrain.planet import ClimateParams, PlanetSpec
+from world_builder.terrain.rivers import River
 from world_builder.terrain.stamps import DensityPaint, Paint, Stamp
+from world_builder.terrain.volcanoes import Volcano
 
 
 class ConfigError(ValueError):
@@ -70,6 +72,8 @@ _FIELD_TYPES: dict[tuple[str, str], Any] = {
     ("PlanetSpec", "stamps"): tuple[Stamp, ...],
     ("PlanetSpec", "paints"): tuple[Paint, ...],
     ("PlanetSpec", "density_paints"): tuple[DensityPaint, ...],
+    ("PlanetSpec", "volcanoes"): tuple[Volcano, ...],
+    ("PlanetSpec", "rivers"): tuple[River, ...],
     ("WeatherSpec", "pins"): tuple[WeatherPin, ...],
     ("WeatherSpec", "zonal"): _PAIRS,
     ("WeatherSpec", "jets"): _PAIRS,
@@ -86,8 +90,21 @@ _INJECTED = {
 }
 #: Injected fields a bare terrain (read outside a body) gives itself
 _BODY_GIVES = {("PlanetSpec", "has_ocean"), ("PlanetSpec", "climate")}
+#: Optional features: a file that leaves the key out turns the feature off
+#: (the field's default), and one that is off is not written. Inside a
+#: feature's block every key is still required.
+_OPTIONAL = {
+    ("PlanetSpec", "biome_tints"),
+    ("PlanetSpec", "volcanoes"),
+    ("PlanetSpec", "rivers"),
+    ("BodyLook", "lava"),
+    ("LavaLook", "heat_shimmer"),
+    ("LavaLook", "seep"),
+    ("LavaLook", "spatter"),
+    ("LavaLook", "glow"),
+}
 #: Fields computed from the others: never in a file.
-_DERIVED = {("PlanetSpec", "sea_bias")}
+_DERIVED = {("PlanetSpec", "sea_bias"), ("PlanetSpec", "river_paths")}
 #: Fields a dataclass cannot give a type for (read by hand, below).
 _HAND_READ = {("SkyLook", "stars")}
 
@@ -463,6 +480,8 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
             if fname not in value:
                 kwargs[fname] = _injected(key, ctx, where)
                 continue
+        if fname not in value and key in _OPTIONAL:
+            continue  # the feature is off: the field's default
         if fname in value:
             if key in _HAND_READ:
                 kwargs[fname] = _stars(value[fname], where)
@@ -574,6 +593,8 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
         if key in _DERIVED:
             continue
         value = getattr(obj, f.name)
+        if key in _OPTIONAL and value == _default(f):
+            continue  # off: not written
         if key == ("WeatherSpec", "planet"):
             continue
         if key in _BODY_GIVES and ctx.planet is obj:
@@ -601,6 +622,13 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
                 for v, d in zip(value, dumped, strict=True)
             ]
     return out
+
+
+def _default(f: Any) -> Any:
+    """:returns: a dataclass field's default value"""
+    if f.default_factory is not MISSING:
+        return f.default_factory()
+    return f.default
 
 
 def _union_tagged_items(hint: Any) -> bool:

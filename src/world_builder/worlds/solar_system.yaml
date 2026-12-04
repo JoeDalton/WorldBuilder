@@ -1,4 +1,5 @@
-# Three planets: the home planet and its moon, an ice planet 3000 km across and its ring.
+# A solar system: the home planet and its moon, an ice planet 3000 km across
+# and its ring, a volcanic planet, and the Sun.
 # A world file defines the objects and nothing about running them: no quality,
 # no camera. Bodies and fields are linked files of this folder; keys beside
 # `file` (name, position, axis) replace the file's.
@@ -12,6 +13,7 @@ bodies:                           # the planets, moons and the star
   - {name: planet, file: planet.yaml, position_m: [0.0, 0.0, 0.0]}  # a body: its name, its file (its keys), where it is (metres)
   - {name: moon, file: moon.yaml, position_m: [-1865003.832969, -1094191.249821, 20888382.086984]}  # a body: its name, its file (its keys), where it is (metres)
   - {name: ice, file: ice.yaml, position_m: [60000000.0, 15000000.0, 0.0]}  # a body: its name, its file (its keys), where it is (metres)
+  - {name: volcanic, file: volcanic.yaml, position_m: [-45000000.0, 30000000.0, 4000000.0]}  # a body: its name, its file (its keys), where it is (metres)
   # The Sun, 1 AU from the home planet: its real size (0.267 degrees of radius)
   - name: sun                     # what the world finds it by
     position_m: [132809109111.572, 6880156140.133, -68512239099.682]  # its centre, world frame, metres

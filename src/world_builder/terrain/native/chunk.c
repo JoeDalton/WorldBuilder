@@ -7,7 +7,7 @@
  * - wb_chunk_surface: the inner grid's normals (chunkgen._grid_normals) and
  *   its slope at the biome scale (biomes.slope_from_normals);
  * - wb_chunk_pack: the vertex buffer (chunkgen._pack_vertices) and the box of
- *   what is drawn (chunkgen._sea_lifted).
+ *   what is drawn (chunkgen._lifted).
  *
  * Each mirrors its numpy expression's order of operations, so it gives the
  * same values but where numpy's own tan and arccos differ from the C
@@ -116,7 +116,7 @@ static int64_t ring_index(int64_t k) {
   return (QUADS - t) * VERTS;                           /* west */
 }
 
-/* chunkgen.VERTEX_DTYPE: 40 bytes. */
+/* chunkgen.VERTEX_DTYPE: 48 bytes. */
 typedef struct {
   float vertex[3];
   float normal[3];
@@ -124,7 +124,12 @@ typedef struct {
   uint8_t biome_a[4];
   uint8_t biome_b[4];
   uint8_t forest[4];
+  float liquid;
+  uint8_t flow[4]; /* a river's flow (chunkgen.flow_bytes): Python fills it */
 } Vertex;
+
+/* rivers.DRY: no river or lake over the vertex. */
+#define DRY (-1.0e9)
 
 /* Bytes per vertex of the weights given: six biome bytes, then the far
  * forest's four (forest.FOREST_BYTES). */
@@ -134,17 +139,19 @@ typedef struct {
  * (VERTS^2, 3)); weights: (VERTS^2, WEIGHT_BYTES) bytes; centre: (3,). out: VERTS^2 +
  * 4 QUADS vertices, grid then skirt. box_min, box_max: (3,) the drawn
  * vertices' box, centre-relative; with sea, grid vertices under sea level
- * are lifted to it and the skirts hang from their lifted edge. */
+ * are lifted to it and the skirts hang from their lifted edge. liquid:
+ * (VERTS^2,) a river's or lake's surface over each vertex (DRY: none), or
+ * NULL for none at all: the vertices under it are lifted to it too. */
 WB_API void wb_chunk_pack(const double *dirs, const double *elevation, const double *normals,
-                          const uint8_t *weights, const double *centre, double radius,
-                          double skirt_depth, int32_t sea, uint8_t *out, float *box_min,
-                          float *box_max) {
+                          const uint8_t *weights, const double *liquid, const double *centre,
+                          double radius, double skirt_depth, int32_t sea, uint8_t *out,
+                          float *box_min, float *box_max) {
   Vertex *v = (Vertex *)out;
   const int64_t count = (int64_t)VERTS * VERTS;
   int64_t k;
   int a;
   float lo[3] = {INFINITY, INFINITY, INFINITY}, hi[3] = {-INFINITY, -INFINITY, -INFINITY};
-  if (sizeof(Vertex) != 40) return; /* never: no padding in this layout */
+  if (sizeof(Vertex) != 48) return; /* never: no padding in this layout */
   for (k = 0; k < count; k++) {
     const double *d = dirs + 3 * k;
     double h = radius + elevation[k];
@@ -159,8 +166,16 @@ WB_API void wb_chunk_pack(const double *dirs, const double *elevation, const dou
     v[k].biome_b[1] = weights[WEIGHT_BYTES * k + 5];
     memcpy(v[k].forest, weights + WEIGHT_BYTES * k + 6, 4);
     v[k].biome_b[2] = 0, v[k].biome_b[3] = 0;
-    for (a = 0; a < 3; a++)
-      drawn[a] = sea && elevation[k] < 0.0 ? (float)(d[a] * radius - centre[a]) : v[k].vertex[a];
+    v[k].liquid = liquid ? (float)liquid[k] : (float)DRY;
+    v[k].flow[0] = v[k].flow[1] = v[k].flow[2] = 128, v[k].flow[3] = 0; /* NO_FLOW */
+    for (a = 0; a < 3; a++) {
+      if (sea && elevation[k] < 0.0)
+        drawn[a] = (float)(d[a] * radius - centre[a]);
+      else if (liquid && liquid[k] > elevation[k])
+        drawn[a] = (float)(d[a] * (radius + liquid[k]) - centre[a]);
+      else
+        drawn[a] = v[k].vertex[a];
+    }
     for (a = 0; a < 3; a++) {
       if (drawn[a] < lo[a]) lo[a] = drawn[a];
       if (drawn[a] > hi[a]) hi[a] = drawn[a];
@@ -178,7 +193,10 @@ WB_API void wb_chunk_pack(const double *dirs, const double *elevation, const dou
     s->biome_b[3] = 255;
     for (a = 0; a < 3; a++) {
       drawn[a] = s->vertex[a];
-      if (sea && elevation[e] < 0.0) drawn[a] = drawn[a] - (float)(elevation[e] * d[a]);
+      if (sea && elevation[e] < 0.0)
+        drawn[a] = drawn[a] - (float)(elevation[e] * d[a]);
+      else if (liquid && liquid[e] > elevation[e])
+        drawn[a] = drawn[a] + (float)((liquid[e] - elevation[e]) * d[a]);
       if (drawn[a] < lo[a]) lo[a] = drawn[a];
       if (drawn[a] > hi[a]) hi[a] = drawn[a];
     }
