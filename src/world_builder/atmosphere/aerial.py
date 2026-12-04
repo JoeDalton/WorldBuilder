@@ -1,5 +1,5 @@
 """
-The aerial-perspective cells (Hillaire 2020; RENDERING_PLAN.md B.4): the air
+The aerial-perspective cells (Hillaire 2020): the air
 between the camera and every cell of a 32 x 32 x 32 grid over the main
 camera's view, baked on the GPU each frame, read by ``applyAtmospheres``
 (the terrain, the near sea, the models) in place of their per-pixel march.
@@ -42,6 +42,8 @@ from panda3d.core import (
     Shader,
     WindowProperties,
 )
+
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The atlas's texels (atmosphere.glsl's AERIAL_ATLAS).
@@ -113,7 +115,7 @@ class AerialPerspective:
         bind_shadow_defaults(self.root)
         atmospheres.bind(self.root)
         atmospheres.god_ray_root(self.root)
-        self._from_clip = PTA_LMatrix4f.empty_array(1)
+        self._from_clip = filled(PTA_LMatrix4f, 1)
         self.root.set_shader_inputs(uSunDir=sun, uAerialFromClip=self._from_clip)
         maker = CardMaker("aerial")
         maker.set_frame(-1.0, 1.0, -1.0, 1.0)

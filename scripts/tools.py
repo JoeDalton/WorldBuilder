@@ -22,6 +22,8 @@ from panda3d.core import (
     loadPrcFileData,
 )
 
+from world_builder.climate import GENERA_CAPS
+from world_builder.clock import RealTimeClock
 from world_builder.post import FSR1
 from world_builder.quality import QualityLevel
 from world_builder.settings import SECTIONS, WorldSettings
@@ -92,6 +94,30 @@ def describe_window(demo: ShowBase) -> str:
     return f"{kind} {win.get_x_size()}x{win.get_y_size()}{msaa}"
 
 
+def add_clock_arguments(parser: argparse.ArgumentParser, scale: float = 0.0) -> None:
+    """The game clock's arguments (the clouds move with it): ``--cloud-time``
+    (seconds) and ``--time-scale`` (game seconds a real second; 0 frozen:
+    shots and benchmarks are taken at one time by default)."""
+    parser.add_argument(
+        "--cloud-time",
+        type=float,
+        default=0.0,
+        help="the game time the clouds start at, seconds (default 0)",
+    )
+    parser.add_argument(
+        "--time-scale",
+        type=float,
+        default=scale,
+        help=f"game seconds a real second, 0 frozen (default {scale:g})",
+    )
+
+
+def clock_from_args(args: argparse.Namespace) -> RealTimeClock:
+    """:returns: the game clock :func:`add_clock_arguments`' arguments ask
+    for"""
+    return RealTimeClock(start=args.cloud_time, scale=args.time_scale)
+
+
 def add_quality_arguments(parser: argparse.ArgumentParser) -> None:
     """The run-time arguments every script takes: ``--quality``, a
     ``--<part>-quality`` per WorldSettings section, ``--workers`` (the
@@ -111,6 +137,12 @@ def add_quality_arguments(parser: argparse.ArgumentParser) -> None:
         )
     parser.add_argument(
         "--workers", type=int, default=None, help="generation processes"
+    )
+    parser.add_argument(
+        "--genera",
+        default=None,
+        choices=sorted(GENERA_CAPS),
+        help="the clouds' genera cap, over the preset's (CloudSettings.genera)",
     )
     parser.add_argument(
         "--frame-cap",
@@ -149,6 +181,8 @@ def settings_from_args(args: argparse.Namespace) -> WorldSettings:
             settings = settings.with_section_level(section, level)
     if args.workers is not None:
         settings = settings.with_value("terrain", "workers", args.workers)
+    if getattr(args, "genera", None) is not None:
+        settings = settings.with_value("clouds", "genera", args.genera)
     if args.frame_cap is not None:
         settings = settings.with_value("display", "frame_cap", args.frame_cap)
     render = {
@@ -258,7 +292,7 @@ def prominence_view_pose(demo, radii: float | None) -> tuple | None:
     """
     world = demo.world.world
     disc = world.star_disc
-    if disc is None or disc.prominences is None or disc.prominences.count == 0:
+    if disc is None or disc.prominences is None or disc.prominences.alive_count == 0:
         return None
     from world_builder.sky.prominences import instances
 

@@ -58,7 +58,7 @@ from world_builder.sky.starfield import (
     texel_directions,
 )
 from world_builder.terrain.chart import AzimuthalEquidistantChart, latlon
-from world_builder.utils import sun_moved
+from world_builder.utils import filled, sun_moved
 
 #: The bake's step toward the sun, in texels at a face's centre (2 / n
 #: radians each, the widest): its nearest occluder (a texel's own ground
@@ -75,23 +75,6 @@ NO_CEILING = -1.0e5
 #: above its highest terrain notwithstanding: the bake stops there and
 #: leaves a ceiling over everything.
 FULL_SHADOW = 1.0e5
-
-
-def height_cube(planet, size: int, ocean: bool = True) -> np.ndarray:
-    """The planet's ground at every texel centre of a cube map, band-limited
-    to two texels (stamps included): what occludes the sun.
-
-    :param planet: a :class:`~world_builder.terrain.planet.Planet`
-    :param size: texels per face edge
-    :param ocean: the sea's surface at 0 hides the seabed
-    :returns: (6, size, size) float32, metres above sea level
-    """
-    dirs = cube_directions(size).reshape(-1, 3)
-    texel = 0.5 * math.pi * planet.spec.radius_m / size
-    heights = planet.sample_dirs(dirs, min_wavelength=2.0 * texel, apply_stamps=True)[0]
-    if ocean:
-        heights = np.maximum(heights, 0.0)
-    return heights.reshape(6, size, size).astype(np.float32)
 
 
 def ray_gain(zenith: ArrayLike, step: float, radius: ArrayLike) -> np.ndarray:
@@ -113,7 +96,7 @@ def ceiling_cube(
 ) -> np.ndarray:
     """Bake the shadow ceiling for one sun (see the module).
 
-    :param heights: (6, n, n) the ground (:func:`height_cube`), metres
+    :param heights: (6, n, n) the ground (:func:`_face_heights`' faces), metres
     :param radius: sea-level radius, metres
     :param sun: toward the sun, the planet's frame (any length)
     :param step_texels: the nearest occluder counted, in texels
@@ -195,7 +178,7 @@ def march_limits(
     size: int, radius: float, top: float, step_texels: float = STEP_TEXELS
 ) -> tuple[float, int, float, int]:
     """The march's constants for a cube map of *size* (:func:`march_ceiling`,
-    ``shadow_bake.frag``).
+    ``shadow_bake_cube.frag``).
 
     :returns: (step, radians: half a texel at a face's centre; the first
         step counted (the nearest occluder: *step_texels*); the angle from
@@ -269,7 +252,7 @@ def march_ceiling(
     top: float | None = None,
 ) -> np.ndarray:
     """The shadow ceiling at directions *dirs* by marching each toward the
-    sun over *heights*: what ``shadow_bake.frag`` bakes on the GPU, on the
+    sun over *heights*: what ``shadow_bake_cube.frag`` bakes on the GPU, on the
     CPU (its twin, for a few points). From the first counted step on (half
     a texel each, at a face's centre), a node *k* steps toward the sun
     along the great circle bounds the ceiling at its ground less the rise
@@ -278,7 +261,7 @@ def march_ceiling(
     (or at the sub-solar point). Past the angle no ground sees the sun at,
     :data:`FULL_SHADOW`.
 
-    :param heights: (6, n, n) the ground (:func:`height_cube`), metres
+    :param heights: (6, n, n) the ground (:func:`_face_heights`' faces), metres
     :param radius: sea-level radius, metres
     :param sun: toward the sun, the planet's frame (any length)
     :param dirs: (..., 3) directions, the planet's frame (any length)
@@ -553,8 +536,13 @@ def terrain_visibility(
 
 
 def _face_heights(spec, size: int, face: int, ocean: bool) -> np.ndarray:
-    """One face of :func:`height_cube`, in a worker (the planet cached
-    there): the slow part, ~2.5 us a texel."""
+    """One face of the planet's ground at every texel centre of a cube map,
+    band-limited to two texels (stamps included): what occludes the sun. In
+    a worker (the planet cached there): the slow part, ~2.5 us a texel.
+
+    :param ocean: the sea's surface at 0 hides the seabed
+    :returns: (size, size) float32, metres above sea level
+    """
     from world_builder.terrain.chunkgen import planet_for
 
     planet = planet_for(spec)
@@ -626,7 +614,7 @@ class ShadowMap:
         self._texture = Texture("terrain_shadow")
         self._texture.setup_cube_map(1, Texture.T_half_float, Texture.F_rg16)
         self._texture.set_ram_image(bytes(6 * 4))
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._on[0] = 0
         self.cube: np.ndarray | None = None  # (6, n, n, 2) metres, as baked
         self._heights_jobs: list = []
@@ -946,8 +934,8 @@ class LocalShadowMap:
         self._texture = Texture("local_terrain_shadow")
         self._texture.setup_2d_texture(1, 1, Texture.T_float, Texture.F_rg32)
         self._texture.set_ram_image(bytes(8))
-        self._on = PTA_int.empty_array(1)
-        self._chart_inputs = PTA_LVecBase4f.empty_array(4)
+        self._on = filled(PTA_int, 1)
+        self._chart_inputs = filled(PTA_LVecBase4f, 4)
         self.size = 0
         self.spacing = 50.0
         self.drawn: tuple | None = None  # (chart, (n, n, 2) map) as shown

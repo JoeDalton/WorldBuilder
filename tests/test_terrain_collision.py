@@ -54,18 +54,13 @@ def planet():
     spec = replace(
         load_planet("earthlike"),
         seed=19,
-        reference_lat_deg=REFERENCE[0],
-        reference_lon_deg=REFERENCE[1],
     )
     return Planet(spec)
 
 
 @pytest.fixture(scope="module")
 def chart(planet):
-    spec = planet.spec
-    return AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    return AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
 
 
 def _key_at(planet, direction, level):
@@ -236,9 +231,7 @@ def test_the_swell_is_solid_where_it_is_drawn(planet, sea):
 
     chunk, query, native = sea
     radius = planet.spec.radius_m
-    frame = TangentFrame.at(
-        planet.spec.reference_lat_deg, planet.spec.reference_lon_deg
-    )
+    frame = TangentFrame.at(*REFERENCE)
     grid = chunk.vertices()["vertex"][: VERTS * VERTS].astype(np.float64)
     picked = grid[[20 * VERTS + 20, 31 * VERTS + 40, 50 * VERTS + 10]] + chunk.centre
     ups = picked / np.linalg.norm(picked, axis=1, keepdims=True)

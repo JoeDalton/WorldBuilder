@@ -25,7 +25,7 @@ from world_builder.quality import QualityLevel
 
 
 def _aces_inverse(display):
-    """sea.glsl's aces_inverse: display colour to linear light (its twin,
+    """display.glsl's aces_inverse: display colour to linear light (its twin,
     toe and all)."""
     from world_builder.ocean.ocean import aces_inverse
 

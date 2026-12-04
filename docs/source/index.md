@@ -32,6 +32,8 @@ it works.
   a spec, stored nowhere: sizes, density, clumping, spins, keep-outs,
   rock shapes; its [backlog](asteroids_backlog.md) lists what could be better.
 - [Clouds](clouds.md): raymarched clouds, their density fields and shading.
+- [Plasma bolts](plasma.md): glowing electrical discharges for any effect,
+  the clouds' lightning among them.
 - [Cloud genera: a literature review](cloud_genera_research.md): the ten WMO
   genera (altitudes, sizes, looks) and the density functions the graphics
   literature draws them with.
@@ -64,6 +66,7 @@ native_build
 asteroids
 asteroids_backlog
 clouds
+plasma
 cloud_genera_research
 shadows
 render_pipeline

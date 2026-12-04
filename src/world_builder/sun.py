@@ -8,12 +8,12 @@ brightness are derived where they are used: per body, per camera, per
 tracked node or per pixel (see ``SUN_PLAN.md``).
 
 Brightness: every tuned irradiance (the terrain's sun colour, the air's
-``sun_intensity``, the clouds' ``sun_brightness``) holds at the reference
+``scattered_sunlight_gain``, the clouds' ``sun_brightness``) holds at the reference
 distance and is multiplied by::
 
     gain(d) = (d_ref / d)^2 * artist(d / R)
 
-where ``artist`` is the look's ``gain_points``, interpolated in log-log and
+where ``artist`` is the look's ``brightness_curve_points``, interpolated in log-log and
 clamped at both ends. The disc's radiance does not change with distance (only
 its solid angle does), so ``sun_radiance`` is never scaled.
 
@@ -113,7 +113,9 @@ class StarGeometry:
             raise ValueError(
                 "a star needs a reference_distance_m when the world has no home body"
             )
-        pairs = np.asarray(star.gain_points, dtype=np.float64).reshape(-1, 2)
+        pairs = np.asarray(star.brightness_curve_points, dtype=np.float64).reshape(
+            -1, 2
+        )
         self._log_d = np.log(pairs[:, 0])
         self._log_f = np.log(pairs[:, 1])
 

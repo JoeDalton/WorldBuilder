@@ -53,9 +53,9 @@ horizon in steps.
 
 **Redder sunsets on a small planet.** Sunlight grazing a 600 km planet
 crosses ~11 air masses (Earth's ~38), so it reached the terminator bright and
-barely red. `sunset_radius_m` (default Earth's, 6,371 km) takes the slant path
+barely red. `sunlight_slant_radius_m` (default Earth's, 6,371 km) takes the slant path
 as over a planet of that radius: the Chapman function's curvature argument
-is scaled by `sunset_radius_m / radius` (never below 1; the `curve` argument of
+is scaled by `sunlight_slant_radius_m / radius` (never below 1; the `curve` argument of
 `atmoDepthToward`, uniform `uAtmoExtra.y`), which lengthens grazing paths
 and leaves the sun overhead as it was (within a few tenths of a percent).
 `None` is the physical path. It applies everywhere the sun's depth is
@@ -68,7 +68,7 @@ below, at its altitude and with the sun at its own elevation, so it is lit
 in the planet's shadow (the band below the pink "Belt of Venus" opposite the
 sun is blue-grey, not black) and fades with the sky above through twilight.
 It is isotropic (no phase function), dimmed by other bodies' eclipses as the
-sky light is, and scaled by `multiple_scattering` (1, physical; uniform
+sky light is, and scaled by `multiple_scattering_gain` (1, physical; uniform
 `uAtmoExtra.x`). It replaced a flat share of the sunlight (0.12, faded by a
 guessed twilight curve): by day the new light is brighter near the horizon
 (the ground's bounce, `ground_albedo` 0.3) and bluer overhead.
@@ -84,7 +84,7 @@ when a ray crosses two atmospheres.
   its own planet's air (red at sunset, nothing in the planet's shadow).
 - **Sky:** the scattered light toward each direction, over the stars and the
   sun's disc. The eye adapts: stars fade as `exp(-sky luminance × 60)`
-  (`star_adaptation`), so they are gone by day and out at dusk. Directions
+  (`star_dimming_by_sky`), so they are gone by day and out at dusk. Directions
   that meet a planet's ground (`atmoHitsGround`) show no stars or sun, only
   the air in front.
 - **Other bodies:** a moon is a terrain like any other, seen through the
@@ -108,7 +108,7 @@ as the terrain's shader lights its ground: the sunlight through the air (none in
 sky light fading through twilight (`twilight`, the terrain's
 `smoothstep(-0.2, 0.2, cos)`). `transmittance_to_sun` is the shader's
 `atmoSunlight` on the CPU (the Chapman function, `depth_toward`, with the
-same `sunset_radius_m` scale); `in_shadow` covers airless bodies. Other
+same `sunlight_slant_radius_m` scale); `in_shadow` covers airless bodies. Other
 bodies' eclipses are `Shadows.eclipse`'s ([Shadows](shadows.md)), which
 `World.light_at` multiplies in.
 
@@ -128,7 +128,7 @@ The demo uses them each frame for:
 
 ### The tables
 
-`world_builder.atmosphere.tables` (RENDERING_PLAN.md part B; Hillaire 2020,
+`world_builder.atmosphere.tables` (Hillaire 2020,
 "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 rather than Bruneton's 4D tables, which are dearer to build and fixed per
 atmosphere). Per atmosphere, both atmospheres stacked in one RGBA16F texture
@@ -137,7 +137,7 @@ per table, bound by `Atmospheres.bind` (`uAtmoTransmittance`,
 
 | Table | Texels | Over | Values |
 |---|---|---|---|
-| Transmittance | 256 x 64 | (mu, r), Bruneton's mapping (texels crowd toward the horizon) | the sunlight through the air, `transmittance_to_sun`'s formula with the `sunset_radius_m` curvature; 0 into the ground |
+| Transmittance | 256 x 64 | (mu, r), Bruneton's mapping (texels crowd toward the horizon) | the sunlight through the air, `transmittance_to_sun`'s formula with the `sunlight_slant_radius_m` curvature; 0 into the ground |
 | Multiple scattering | 32 x 32 | (mu_s, altitude), linear | Psi_ms: the second order gathered from 64 directions (40 steps each, the ground's Lambertian bounce with them), the higher orders as `1 / (1 - f_ms)`, f_ms the share the air scatters back |
 
 They depend on the atmosphere's parameters only, fixed once added, so they
@@ -230,7 +230,7 @@ march's 4. Their sizes are the same at every preset. From space the march stays,
 fetch and the ozone a sample: +0.24 ms on the orbit pose, the cheapest frame
 (3.6 ms), left as it is.
 
-**God rays** (RENDERING_PLAN.md C.5, `AtmosphereSettings.god_rays`: off at
+**God rays** (`AtmosphereSettings.god_rays`: off at
 LOW and MID). The two bakes that march the air per texel, the aerial cells
 and the sky-view table, take the shadows of the clouds and the mountains on
 it: each sample's direct sunlight times `atmoGodRays` (`god_rays.glsl`,
@@ -272,7 +272,7 @@ absorbs: it is in the view ray's extinction (per sample, `atmoOzone`), in the
 multiple-scattering table's, and on the sunlight's path. The Chapman function
 has no form for a tent, so the ozone's depth toward the sun is marched per
 texel of the transmittance table (512 steps, over the same curved planet
-`sunset_radius_m` takes) and kept in its alpha (km): `atmoSunlight` multiplies
+`sunlight_slant_radius_m` takes) and kept in its alpha (km): `atmoSunlight` multiplies
 it in with the analytic Rayleigh and Mie, the CPU twin reads it back
 (`tables.ozone_toward`). Overhead it takes ~3 % of the sun's green, more at a
 low sun (a slightly pinker sunset light on the ground). `ozone_per_m=(0, 0, 0)`
@@ -299,7 +299,7 @@ Its shader shows:
     twinkling) and keeps its size at any resolution. A cube map would need
     ~4096 px a face to keep stars that small at 1920×1080. Each point carries
     the sky behind it (air, glow) and adds exactly what it changes once
-    tonemapped. `star_brightness` scales them (`Sky.set_star_brightness`).
+    tonemapped. `procedural_star_flux` scales them (`Sky.set_star_brightness`).
   - **the diffuse light** (`make_glow`): the band, its dust lanes and
     nebulae, smooth, so a 256 px cube map holds it, as parameters (band, nebula
     density, palette coordinate) that the shader colours. The colours are
@@ -308,7 +308,7 @@ Its shader shows:
     `Sky.set_nebula`. The nebulae's size and coverage are generation parameters
     (`nebula_scale`, `nebula_coverage`).
 - or **a painted cube map**: `load_cube_map(pattern, loader)` (SpaceFlight's
-  `models/skyboxes/purple_#.png`), its full white at `star_intensity`
+  `models/skyboxes/purple_#.png`), its full white at `painted_map_radiance`
   (linear). Rotate either with `star_hpr_deg` (`Sky.set_star_rotation`);
 - **the sun's disc**, twice its real size so it reads at any resolution,
   reddened by the air at sunset;
@@ -326,12 +326,12 @@ Its shader shows:
 
 ## Planet clouds
 
-A planet's clouds are one part, `clouds.planet.PlanetClouds` (`CloudLook` in
-a `World`): the **volume** (`clouds.march.CloudMarch`), the low clouds,
-cumulus by default (any cloud type, or the [genera](clouds.md#genera)),
+A planet's clouds are one part, `clouds.planet.PlanetClouds` (a
+`ClimateLook`'s clouds in a `World`): the **volume** (`clouds.march.CloudMarch`), the low clouds,
+the [genera](clouds.md#genera) (the convective clouds alone at LOW and MID),
 raymarched from the ground to orbit ([the raymarch](clouds.md#the-raymarch)),
-with a deck sphere (`clouds.deck`) for the sea's reflection, and optionally
-(`cirrus=True`) high cirrus above them in the march's high layer
+with a deck sphere (`clouds.deck`) for the sea's reflection, and the
+weather's high cirrus above them (`GeneraSpec.cirrus_weather`) in the march's high layer
 ([Cirrus](#cirrus)). Everything below up to "Clouds at the horizon" is about
 the low clouds. (Until 2026-11-15 they could also be drawn as billboard
 shells near the camera and the deck beyond; until Task 24 of the cloud
@@ -372,13 +372,13 @@ equation are in
 
 | Part | What it does |
 |---|---|
-| Scales (`synoptic.Scales`) | Follow the planet's radius, its rotation (`PlanetSpec.day_length_h`) and its stratification (`PlanetSpec.stratification_mps`, N·H): the deformation radius sets the cyclones' size (Eady wavelength, ~1000 km on Earth); the thermal Rossby number the Hadley cell's edge (Ω^-1/2, 30° on Earth); the Rhines/Williams spacing the number of jets, each with its storm band. The 600 km demo planet with a 6 h day behaves like a slowly turning Earth: a Hadley cell to ~49°, two or three large lows a hemisphere. |
+| Scales (`synoptic.Scales`) | Follow the planet's radius, its rotation (`PlanetSpec.day_length_h`) and its stratification (`PlanetSpec.buoyancy_height_product_mps`, N·H): the deformation radius sets the cyclones' size (Eady wavelength, ~1000 km on Earth); the thermal Rossby number the Hadley cell's edge (Ω^-1/2, 30° on Earth); the Rhines/Williams spacing the number of jets, each with its storm band. The 600 km demo planet with a 6 h day behaves like a slowly turning Earth: a Hadley cell to ~49°, two or three large lows a hemisphere. |
 | Jets (`synoptic.jets`) | Each jet's axis meanders as three Rossby waves, `c = U − β/K²`: long waves near still, short ones travelling east. Troughs and ridges come from it. |
 | Systems (`synoptic.systems`) | A train of lows per storm band, born just downstream of their jet's troughs and riding its wave (Norwegian or Shapiro–Keyser life cycles); migratory, blocking and permanent subtropical highs (on the eastern flanks of the ocean basins); cut-off lows; tropical cyclones born over warm sea, recurving, dying at landfall. Each has a closed-form track and life; the population at a time comes from seeded slots, with no state. |
 | Pressure and wind (`synoptic.fields`) | A zonal climatology plus a kernel per system (Holland's profile for tropical cyclones); geostrophic wind, the gradient wind in a tropical cyclone, friction at the surface, the trades near the equator. |
 | Fronts (`synoptic.fronts`) | Warm, cold and occluded fronts per low, shaped by its stage. |
-| Genera (`synoptic.rules`) | What each zone holds: the warm front's Ci → Cs → As → Ns shield, the cold front's Cb line, the warm sector's St/Sc, the comma head, the dry slot, the cold air's open cells, a high's clear core and its Sc deck over cold sea, a tropical cyclone's eye, eyewall and bands, air-mass convection. Stable air (under a shield, in a warm sector) calms the fair-weather cumulus. |
-| Background | Fair-weather cumulus by latitude (the wet tropics, the storm tracks, the clear subtropics between: `synoptic.rules.zonal_cover`), scaled by the planet's humidity, hot dry land cleared, the sea adding a little, slopes facing the systems' surface wind lifting cloud (their lee losing it); a mesoscale texture curled round the systems, which also breaks up their decks and shields. The sum goes through a contrast (`weather.contrast`: a smooth step at `CLOUD_EDGE`), so the sky is clear or cloudy, with the texture drawing the boundaries, not a thin cover everywhere. **Tunables:** `WeatherSpec.cloud_amount` (a bias: +0.1 is about 10 points more cloud, -0.1 less), `cloud_contrast` (the step's half-width: larger, softer and more uniform), `cirrus_amount` (the cirrus's bias). On Earth the drawn low cloud covers 0.41-0.43 of the planet, 37-39 % clear, 32-35 % overcast, 70-73 % of the subtropics clear (`scripts/weather_report.py`'s bands). |
+| Genera (`synoptic.rules`) | What each zone holds: the warm front's Ci → Cs → As → Ns shield, the cold front's Cb line, the warm sector's St/Sc, the comma head, the dry slot, the cold air's open cells, a high's clear core and its Sc deck over cold sea, a tropical cyclone's own pattern in place of the background within its reach (`tropical_structure`: a clear eye, a full eyewall, three log-spiral rain bands with clear gaps winding cyclonically inward, an overcast core, a thin cirrostratus canopy with more open outflow arms and cirrus on their outer reaches; its texels evaluated at the genus maps' own resolution and averaged over a texel's footprint, a Gaussian of one texel: an edge sharper than a texel would show as a staircase along them, `weather.synoptic_channels`), air-mass convection. Stable air (under a shield, in a warm sector) calms the fair-weather cumulus. |
+| Background | Fair-weather cumulus by latitude (the wet tropics, the storm tracks, the clear subtropics between: `synoptic.rules.zonal_cover`), scaled by the planet's humidity, hot dry land cleared, the sea adding a little, slopes facing the systems' surface wind lifting cloud (their lee losing it); a mesoscale texture curled round the systems, which also breaks up their decks and shields. The sum goes through a contrast (`weather.contrast`: a smooth step at `CLOUD_EDGE`), so the sky is clear or cloudy, with the texture drawing the boundaries, not a thin cover everywhere. **Tunables** (a world file's `climate.weather.clouds.cover` and `cirrus_family`): `background_bias` (`WeatherSpec.cloud_amount`: +0.1 is about 10 points more cloud, -0.1 less), `edge_softness` (`cloud_contrast`: the step's half-width: larger, softer and more uniform), the cirrus family's `background_bias` (`cirrus_amount`). On Earth the drawn low cloud covers 0.41-0.43 of the planet, 37-39 % clear, 32-35 % overcast, 70-73 % of the subtropics clear (`scripts/weather_report.py`'s bands). |
 | Presets (`synoptic.presets`) | `WeatherSpec.pins`: a fair high, a warm front approaching, a cold front, a squall line, overcast and drizzle, a hurricane or thunderstorms pinned at a coordinate. Each is a role relative to a system, placed so; the jets bend round it and the free systems form round it. A pin the planet cannot hold raises with the reason. |
 
 `weather.synoptic_cube` (6 × 256² × 11, ~3.7 km a texel on a 600 km planet)
@@ -402,7 +402,7 @@ PRESET ...]` draws each shipped planet's weather three ways, for tuning: the
 globe under all its cloud, the genera by colour, and a surface chart
 (isobars every 4 hPa, fronts with their symbols, the jets' axes, the
 systems' centres). A world file gives the weather's time and pins
-(`clouds.weather.time_s`, `pins`: [World files](world_file.md)).
+(`climate.weather.snapshot_time_s`, `pins`: [World files](world_file.md)).
 
 ### Near: the raymarch
 
@@ -530,7 +530,7 @@ gamma, and paled sunsets to gold through it.
 Measured on the demo at 1.3 km with the sun 80° up, the brightest horizon
 tops went from (0.86, 0.84, 0.75) to (0.89, 0.87, 0.83) displayed; near
 clouds kept their contrast. Ruled out on the way: the sunlight's own tint
-(`sunset_radius_m`, `grazingLight`, `cloudTwilight`), since with only the air
+(`sunlight_slant_radius_m`, `grazingLight`, `cloudTwilight`), since with only the air
 in front turned off the clouds came out white; and too
 few samples of that air per vertex (as orange with 8 as with 4).
 
@@ -555,8 +555,8 @@ misses the other air costs a sphere test; the home clouds are unchanged.
 
 ### Cirrus
 
-High cirrus over the cumulus (`PlanetClouds(cirrus=True)`, or
-`CloudLook(cirrus=True)` in a `World`) is drawn by the march's **high
+High cirrus over the low clouds (`GeneraSpec.cirrus_weather`, always in a
+`World` with clouds) is drawn by the march's **high
 layer** ([clouds.md, "The high layer"](clouds.md#the-high-layer)): thin ice
 cloud in a slab of its own, 11-12.5 km up (`genera.HIGH_SLAB`), crossed in
 one read per crossing, not in steps, as flow streaks along the upper wind
@@ -605,7 +605,8 @@ shader (texture bombing: about 30 candidates a pixel on a 3D lattice).
 
 ### Not yet
 
-- **Wind:** the clouds are static.
+- **Wind:** the clouds drift, morph and boil with the game time through a
+  weather that stands still ([Motion](clouds.md#motion)).
 - **The cirrus casts no shadow**, on the cumulus or on the ground.
 - **One cumulus-like type per planet** without the genera (cumulus in the
   demo), with the cirrus above it.

@@ -1,4 +1,4 @@
-// God rays (RENDERING_PLAN.md C.5): the shadows of the clouds and the
+// God rays (atmosphere.md, "God rays"): the shadows of the clouds and the
 // mountains on the air, taken by the bakes that march it per texel (the
 // aerial-perspective cells; atmosphere.glsl's atmoGodRays in atmoSegment's
 // direct sun). Include after atmosphere.glsl and the clouds' cloud_field.glsl

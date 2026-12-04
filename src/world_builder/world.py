@@ -15,7 +15,8 @@ the air, the sky, the clouds, the lights and the sea's frame.
 Usage, for code that builds its world itself (``load_world`` does this from
 a file)::
 
-    from world_builder.world import BodyLook, CloudLook, OceanLook, StarLook, World
+    from world_builder.climate import ClimateLook
+    from world_builder.world import BodyLook, OceanLook, StarLook, World
 
     world = World(
         app,
@@ -24,7 +25,7 @@ a file)::
                 "planet",
                 spec,
                 atmosphere=AtmosphereParams(),
-                clouds=CloudLook(altitude_m=2200.0),
+                climate=ClimateLook.of(spec),  # its temperatures, weather, clouds
                 ocean=OceanLook(),
                 mass_kg=5.97e24,
             ),
@@ -103,14 +104,20 @@ from world_builder.asteroids.field import AsteroidField
 from world_builder.asteroids.haze import ring_depth
 from world_builder.asteroids.spec import Annulus, FieldSpec, KeepOut
 from world_builder.atmosphere import AtmosphereParams, Atmospheres, in_shadow
-from world_builder.clouds.cloud import CloudType
+from world_builder.climate import (
+    ClimateLook,
+    CloudsLook,
+    clouds_seed,
+    genera_spec,
+    weather_spec,
+)
+from world_builder.clouds.cloud import CloudSettings
 from world_builder.clouds.cover import TAG as COVER_TAG
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.light_volume import CloudLightVolumes
 from world_builder.clouds.planet import PlanetClouds, check_layers
 from world_builder.clouds.shadow_map import CloudShadowMaps
-from world_builder.clouds.weather import WeatherSpec
 from world_builder.depth import ReversedDepthCamera, system_far, view_size
 from world_builder.display import FrameCap
 from world_builder.gravity import Gravity
@@ -188,7 +195,7 @@ class StarLook:
         reference distance; the air reddens it where it must
     :ivar reference_distance_m: the distance *colour* (and every other tuned
         brightness) is meant at, metres; None = the home body's
-    :ivar gain_points: the artist's curve over the inverse square:
+    :ivar brightness_curve_points: the artist's curve over the inverse square:
         (distance in the star's radii, factor) pairs, distances increasing,
         interpolated in log-log and clamped at both ends; () = none
     :ivar surface: its disc's look (:class:`StarSurfaceLook`: limb
@@ -209,7 +216,7 @@ class StarLook:
 
     colour: tuple[float, float, float] = (2.6, 2.5, 2.35)
     reference_distance_m: float | None = None
-    gain_points: tuple[tuple[float, float], ...] = ()
+    brightness_curve_points: tuple[tuple[float, float], ...] = ()
     surface: StarSurfaceLook | None = field(kw_only=True)
     corona: CoronaLook | None = field(kw_only=True)
     prominences: ProminenceLook | None = field(kw_only=True)
@@ -223,11 +230,13 @@ class StarLook:
             raise ValueError(
                 f"reference_distance_m: {self.reference_distance_m!r} is not positive"
             )
-        distances = [d for d, _ in self.gain_points]
-        if any(not v > 0.0 for pair in self.gain_points for v in pair):
-            raise ValueError("gain_points: distances and factors must be positive")
+        distances = [d for d, _ in self.brightness_curve_points]
+        if any(not v > 0.0 for pair in self.brightness_curve_points for v in pair):
+            raise ValueError(
+                "brightness_curve_points: distances and factors must be positive"
+            )
         if any(b <= a for a, b in zip(distances, distances[1:])):
-            raise ValueError("gain_points: distances must be increasing")
+            raise ValueError("brightness_curve_points: distances must be increasing")
 
 
 @dataclass(frozen=True)
@@ -277,41 +286,13 @@ class SkyLook:
     """
 
     stars: Starfield | Texture | None = None
-    star_intensity: float = 0.6
-    star_brightness: float = 8.0
+    painted_map_radiance: float = 0.6
+    procedural_star_flux: float = 8.0
     nebula: NebulaStyle = NebulaStyle()
     sun_radiance: tuple[float, float, float] = (4000.0, 3800.0, 3500.0)
     exposure: float = 0.9
     star_hpr_deg: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    star_adaptation: float = 60.0
-
-
-@dataclass(frozen=True)
-class CloudLook:
-    """A body's planet clouds: :class:`PlanetClouds`' arguments of the same
-    names.
-
-    :ivar altitude_m: the low clouds' base above sea level, metres; None = the
-        cloud type's
-    :ivar cirrus: the weather's high cirrus above them, drawn by the march's
-        high layer (:attr:`genera.GeneraSpec.cirrus_weather`); False = none.
-        Its slab (:data:`genera.HIGH_SLAB`) must clear the low clouds', its
-        top stay in the air
-    :ivar genera: the low clouds by genus (stratus, cumulus to
-        cumulonimbus; :class:`GeneraSpec`, a placeholder for the weather);
-        None = one cloud type
-    """
-
-    altitude_m: float | None = None
-    cloud_type: CloudType = CloudType.CUMULUS
-    cirrus: bool = False
-    weather: WeatherSpec | None = None
-    seed: int = 7
-    sun_brightness: float = 2.8
-    sky_strength: float = 0.35
-    sky_occlusion: float = 0.55
-    exposure: float = 0.9
-    genera: GeneraSpec | None = None
+    star_dimming_by_sky: float = 60.0
 
 
 @dataclass(frozen=True)
@@ -324,23 +305,23 @@ class OceanLook:
     """
 
     water_colour: tuple[float, float, float] = (0.02, 0.06, 0.14)
-    ripple_strength: float = 0.02
-    wind_dir: tuple[float, float] = (1.0, 0.0)
-    wind_strength: float = 0.5
+    reflection_ripple_strength: float = 0.02
+    wave_wind_direction: tuple[float, float] = (1.0, 0.0)
+    wave_wind_alignment: float = 0.5
     swell_amplitude_m: float = 20.0
-    swell_scale_per_m: float = 0.004
+    swell_frequency_per_m: float = 0.004
     swell_drift_per_s: float = 0.1
-    fm_depth_rad: float = 0.2
+    swell_phase_modulation_rad: float = 0.2
     shallow_colour: tuple[float, float, float] = SHALLOW_WATER_COLOR
     shallow_depth_m: float = SHALLOW_WATER_DEPTH_M
     foam_colour: tuple[float, float, float] = (0.8, 0.8, 0.8)
     foam_depth_m: float = 2.5
     foam_spacing_m: float = 0.6
     foam_speed_rad_per_s: float = 1.2
-    foam_strength: float = 0.85
+    foam_opacity: float = 0.85
     swell_depth_m: tuple[float, float] = (5.0, 60.0)
-    near_band_m: tuple[float, float] = (12000.0, 18000.0)
-    anchor_range_m: float = 50000.0
+    near_look_fade_altitudes_m: tuple[float, float] = (12000.0, 18000.0)
+    wave_reanchor_distance_m: float = 50000.0
     tuned_elevation_deg: float = 35.0
 
     #: The fields that are not Sea's arguments: the world's own
@@ -360,10 +341,16 @@ class BodyLook:
     :ivar mass_kg: its mass, in the units of the gravity constant given to
         :meth:`World.gravity_field` (keyword only: it has no default)
     :ivar atmosphere: its air; None = airless (needs terrain)
-    :ivar clouds: its planet clouds; None = none (needs air)
-    :ivar ocean: its sea's near look; None = the terrain draws its sea as
-        flat water only (either needs ``spec.has_ocean``)
-    :ivar ambient: the sky light on its ground, linear: the sky's with air,
+    :ivar climate: its temperatures and humidity (given to its terrain:
+        they replace ``spec.climate``), weather, winds and clouds
+        (:class:`climate.ClimateLook`; :meth:`climate.ClimateLook.of` keeps
+        the spec's own); None = the spec's own climate, no weather. A
+        weather needs air
+    :ivar ocean: its sea's near look (needs ``spec.has_ocean``); None = the
+        terrain draws a code-built planet's sea as flat water only. A world
+        file has no such sea: its ``has_ocean`` is the body's ``ocean``
+        being given, so a body written without one reads back dry
+    :ivar ground_ambient_light: the sky light on its ground, linear: the sky's with air,
         next to nothing without
     :ivar exposure: its terrain's exposure (shared tonemap)
     :ivar radius_m: its radius, metres: needed without a spec, the spec's
@@ -376,9 +363,9 @@ class BodyLook:
     spec: PlanetSpec | None
     position_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     atmosphere: AtmosphereParams | None = None
-    clouds: CloudLook | None = None
+    climate: ClimateLook | None = None
     ocean: OceanLook | None = None
-    ambient: tuple[float, float, float] = (0.34, 0.44, 0.64)
+    ground_ambient_light: tuple[float, float, float] = (0.34, 0.44, 0.64)
     exposure: float = 0.9
     mass_kg: float = field(kw_only=True)
     radius_m: float | None = field(default=None, kw_only=True)
@@ -390,7 +377,7 @@ class BodyLook:
                 raise ValueError(
                     f"{self.name}: a body without terrain needs a positive radius"
                 )
-            for part in ("atmosphere", "clouds", "ocean"):
+            for part in ("atmosphere", "climate", "ocean"):
                 if getattr(self, part) is not None:
                     raise ValueError(f"{self.name}: its {part} needs terrain")
         else:
@@ -403,6 +390,15 @@ class BodyLook:
                 )
             if self.star is not None:
                 raise ValueError(f"{self.name}: a star has no terrain")
+            if (
+                self.climate is not None
+                and self.spec.climate != self.climate.terrain_climate
+            ):
+                object.__setattr__(
+                    self,
+                    "spec",
+                    replace(self.spec, climate=self.climate.terrain_climate),
+                )
 
 
 @dataclass(frozen=True)
@@ -417,12 +413,12 @@ class FieldLook:
     :ivar orientation: world from field, unit quaternion (w, x, y, z): a
         ring lies in the field's xy plane
     :ivar keep_outs: room no rock enters, added to the spec's
-    :ivar ambient: the sky light on its rocks, linear; None = the world's
+    :ivar rock_ambient_light: the sky light on its rocks, linear; None = the world's
         ``space_ambient``
     :ivar exposure: its exposure (shared tonemap)
     :ivar far_m: no rock farther is drawn (they fade into its haze); None =
         as far as each is drawn by its size
-    :ivar haze: draw the rocks not drawn as a haze
+    :ivar draw_far_rocks_as_haze: draw the rocks not drawn as a haze
     """
 
     name: str
@@ -430,10 +426,10 @@ class FieldLook:
     position_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     orientation: tuple[float, float, float, float] = (1.0, 0.0, 0.0, 0.0)
     keep_outs: tuple[KeepOut, ...] = ()
-    ambient: tuple[float, float, float] | None = None
+    rock_ambient_light: tuple[float, float, float] | None = None
     exposure: float = 0.9
     far_m: float | None = None
-    haze: bool = True
+    draw_far_rocks_as_haze: bool = True
 
 
 # ── the parts of one body ────────────────────────────────────────────────────
@@ -524,6 +520,19 @@ class Body:
 
 
 # ── the world ────────────────────────────────────────────────────────────────
+
+
+def _clouds_of(look: BodyLook) -> CloudsLook | None:
+    """:returns: a body's clouds (its climate's weather's), None without"""
+    if look.climate is None or look.climate.weather is None:
+        return None
+    return look.climate.weather.clouds
+
+
+def _genera_of(look: BodyLook, settings: CloudSettings) -> GeneraSpec:
+    """:returns: the engine's clouds by genus of a body with clouds (its
+    weather's)"""
+    return genera_spec(look.climate, weather_spec(look.climate, look.spec), settings)
 
 
 class World:
@@ -622,18 +631,18 @@ class World:
         if len(set(field_names)) != len(field_names):
             raise ValueError(f"field names must differ: {field_names}")
         for look in bodies:
-            if look.clouds is not None and look.atmosphere is None:
-                raise ValueError(f"{look.name}: clouds need an atmosphere")
-            if look.clouds is not None:
-                # Before anything is built (PlanetClouds checks it too)
-                cl = look.clouds
+            has_weather = look.climate is not None and look.climate.weather is not None
+            if has_weather and look.atmosphere is None:
+                raise ValueError(f"{look.name}: a weather needs an atmosphere")
+            if _clouds_of(look) is not None:
+                # Before anything is built (PlanetClouds checks it too), as
+                # the genera at every cap: a file runs at every quality
+                every = CloudSettings(genera="all")
                 try:
                     check_layers(
-                        cl.cloud_type,
-                        cl.altitude_m,
-                        cl.cirrus,
+                        _genera_of(look, every),
+                        _clouds_of(look).convective_base_altitude_m,
                         look.atmosphere.height_m,
-                        cl.genera,
                     )
                 except ValueError as error:
                     raise ValueError(f"{look.name}: {error}") from None
@@ -781,7 +790,7 @@ class World:
                 atmosphere=index,
                 sun_direction=tuple(body_sun),
                 sun_colour=tuple(self._sun_colour * body_gain),
-                ambient=tuple(np.asarray(look.ambient) * body_gain),
+                ambient=tuple(np.asarray(look.ground_ambient_light) * body_gain),
                 exposure=look.exposure,
                 materials=materials,
                 position=look.position_m,
@@ -812,7 +821,7 @@ class World:
             body.shadow_map.bind(terrain.root)
             if self.casters is not None:
                 self.casters.bind(terrain.root)
-            if look.clouds is not None:
+            if _clouds_of(look) is not None:
                 body.clouds = self._make_clouds(look, index, body)
                 body.clouds.bind_shadow_inputs(terrain.root)  # their shadow
                 # What hides the sun from them: other bodies, the rings, the
@@ -868,7 +877,11 @@ class World:
         self.fields: list[AsteroidField] = []
         self._field_looks = list(fields)
         for look in fields:
-            ambient = self._space_ambient if look.ambient is None else look.ambient
+            ambient = (
+                self._space_ambient
+                if look.rock_ambient_light is None
+                else look.rock_ambient_light
+            )
             self.fields.append(
                 AsteroidField(
                     app,
@@ -886,7 +899,7 @@ class World:
                     materials=materials,
                     far_m=look.far_m,
                     name=look.name,
-                    haze=look.haze,
+                    haze=look.draw_far_rocks_as_haze,
                 )
             )
             built = self.fields[-1]
@@ -924,13 +937,13 @@ class World:
                 render,
                 stars,
                 self.atmospheres,
-                star_intensity=sky.star_intensity,
-                star_brightness=sky.star_brightness,
+                painted_map_radiance=sky.painted_map_radiance,
+                procedural_star_flux=sky.procedural_star_flux,
                 nebula=sky.nebula,
                 sun_radiance=sky.sun_radiance,
                 exposure=sky.exposure,
                 star_hpr_deg=sky.star_hpr_deg,
-                star_adaptation=sky.star_adaptation,
+                star_dimming_by_sky=sky.star_dimming_by_sky,
                 settings=self.settings.sky,
             )
             self.shadows.bind(self.sky.node)
@@ -1024,26 +1037,25 @@ class World:
         return lighting
 
     def _make_clouds(self, look: BodyLook, atmosphere: int, body: Body) -> PlanetClouds:
-        cl = look.clouds
+        cl = _clouds_of(look)
+        light = cl.lighting
         clouds = PlanetClouds(
             self.app.render,
             look.spec.radius_m,
             self.executor,
+            _genera_of(look, self.settings.clouds),
             position=look.position_m,
             atmospheres=self.atmospheres,
             atmosphere=atmosphere,
-            cloud_type=cl.cloud_type,
-            altitude_m=cl.altitude_m,
-            cirrus=cl.cirrus,
-            planet=look.spec,
-            weather=cl.weather,
-            seed=cl.seed,
+            altitude_m=cl.convective_base_altitude_m,
+            seed=clouds_seed(cl, look.spec),
             settings=self.settings.clouds,
-            sun_brightness=cl.sun_brightness,
-            sky_strength=cl.sky_strength,
-            sky_occlusion=cl.sky_occlusion,
-            exposure=cl.exposure,
-            genera=cl.genera,
+            sun_brightness=light.cloud_sunlight_gain,
+            sky_strength=light.cloud_skylight_gain,
+            sky_occlusion=light.cloud_base_skylight,
+            exposure=look.exposure,
+            wind=cl.motion,
+            clock=self._clock,
         )
         clouds.set_sun(body.sun_direction, sun_colour=(body.sun_gain,) * 3)
         return clouds
@@ -1283,9 +1295,9 @@ class World:
     def temperature_at(self, point_world: ArrayLike) -> float:
         """The air temperature at a point, degrees Celsius: the nearest
         body's climate at sea level under it (its terrain's
-        :class:`~world_builder.terrain.planet.ClimateParams`: mean, regional
-        patches, latitude), cooled by its lapse rate over the height above
-        sea level, not below absolute zero.
+        :class:`~world_builder.terrain.planet.TemperatureParams`: mean,
+        regional patches, latitude), cooled by its altitude cooling over the
+        height above sea level, not below absolute zero.
 
         Not modelled yet (0 until it is): open space, bodies without
         terrain (the star), day and night, seasons, the upper atmosphere.
@@ -1430,7 +1442,7 @@ class World:
         sun = body.sun_direction
         gain = self.star_geometry.gain_at(points)[:, None]
         sun_colour = self._sun_colour * gain
-        ambient = np.asarray(body.look.ambient, float) * gain
+        ambient = np.asarray(body.look.ground_ambient_light, float) * gain
         if body.atmosphere is not None:
             return self.atmospheres.light_at(
                 body.atmosphere,
@@ -1583,7 +1595,7 @@ class World:
             body.terrain.set_sun(
                 tuple(body.sun_direction),
                 tuple(self._sun_colour * body.sun_gain),
-                tuple(np.asarray(body.look.ambient) * body.sun_gain),
+                tuple(np.asarray(body.look.ground_ambient_light) * body.sun_gain),
             )
             if body.clouds is not None:
                 body.clouds.set_sun(body.sun_direction, sun_colour=(body.sun_gain,) * 3)
@@ -1594,7 +1606,11 @@ class World:
                 body.models.set_sun(body.sun_direction, self._sun_colour)
         self.space_models.set_sun(self._sun, self._sun_colour)
         for look, built in zip(self._field_looks, self.fields):
-            ambient = self._space_ambient if look.ambient is None else look.ambient
+            ambient = (
+                self._space_ambient
+                if look.rock_ambient_light is None
+                else look.rock_ambient_light
+            )
             built.set_sun(
                 geometry.direction_at(built.position),
                 self._sun_colour,
@@ -1665,7 +1681,7 @@ class World:
             if body.models is not None:
                 body.models.set_exposure(exposure)
             if body.clouds is not None:
-                body.clouds.set_exposure(body.look.clouds.exposure * factor)
+                body.clouds.set_exposure(exposure)
         self.space_models.set_exposure(SPACE_MODEL_EXPOSURE * factor)
         for look, built in zip(self._field_looks, self.fields):
             built.set_exposure(look.exposure * factor)
@@ -1765,6 +1781,9 @@ class World:
                 body.ocean.set_depth_mode(depth.mode)
             if body.clouds is not None:
                 body.clouds.use_depth_camera(self.app, depth)
+                if body.clouds.bolts is not None:
+                    # Lightning's bolts behind a cloud fade by it
+                    self.track_translucent(body.clouds.bolts.root)
         for asteroids in self.fields:
             asteroids.haze.set_depth_mode(depth.mode)
 
@@ -2145,7 +2164,7 @@ class World:
                     body.atmosphere, sea, tuned
                 )
             body.ocean_reference = sun * math.sin(elevation) + np.asarray(
-                body.look.ambient
+                body.look.ground_ambient_light
             )
         # As lit as before the split (the sum is clipped), shared as the
         # sun and the sky share it.

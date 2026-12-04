@@ -1,7 +1,6 @@
 """
 Where a frame's time goes, per part, at fixed poses of a world file (the
-reference profile, RENDERING_PLAN.md part A; results in
-docs/source/frame_profile.md)::
+reference profile; results in docs/source/frame_profile.md)::
 
     python scripts/frame_profile.py [WORLD.yaml] [--pose NAME ...] [--size "W H"]
         [--quality LEVEL] [--frames N] [--offscreen] [--pipelined]
@@ -9,7 +8,7 @@ docs/source/frame_profile.md)::
         [--scene bench-sea|bench-dry]
 
 The poses are over the world file's first body (default: the home planet of
-three_planets.yaml), at its reference point.
+three_planets.yaml), at its home point (world_file.SHIPPED_STARTS).
 
 At each pose (POSES below), settled, GPU-synced frames (a one-pixel
 read back after each step, as terrain_shots.py times them):
@@ -115,9 +114,8 @@ SUN_VIEWS = {"sun_10r": 10.0, "sun_3r": 3.0, "sun_1_2r": 1.2}
 
 def _poses(demo: WorldDemo) -> dict:
     """:returns: name -> (lat, lon, altitude, heading, pitch, body index), over
-    the first body's reference point"""
-    spec = demo.home.look.spec
-    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
+    the demo's home point"""
+    lat, lon = demo.home_point
     radius = demo.home.radius
     return {
         "ground": (lat, lon, 800.0, 0.0, 0.0, 0),
@@ -325,6 +323,7 @@ def main() -> None:
         help="a bench scene (BENCH_SCENES) and its poses instead of the default",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
     args = parser.parse_args()
     tools.window_config("Frame profile", args.size, args.offscreen, vsync=False)
@@ -332,7 +331,7 @@ def main() -> None:
     path = args.world
     if args.scene:
         path = _bench_world(path, BENCH_SCENES[args.scene])
-    demo = WorldDemo(path, settings=settings)
+    demo = WorldDemo(path, settings=settings, clock=tools.clock_from_args(args))
     demo.setFrameRateMeter(False)
     print(tools.describe_window(demo))
     win = demo.win

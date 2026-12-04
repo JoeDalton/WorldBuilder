@@ -5,7 +5,7 @@ Local flat maps of the planet sphere, and latitude/longitude.
 into flat metres (x east, y north): distances from that point are exact, and
 the sideways stretch is c^2/6 at angular distance c (0.12 % at 50 km on a
 600 km planet). Stamps and paints are each defined in their own chart; level
-files give positions in chart metres around their reference point; the
+files give positions in chart metres around lat 0, lon 0; the
 demo's ocean is anchored to the ground through one. The terrain itself is
 sampled on the cube-sphere (:mod:`cubesphere`), not on a chart.
 

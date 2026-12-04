@@ -46,12 +46,33 @@ _FACES = np.array(
 )
 
 
+#: The faces' axes (:data:`_FACES`), for the other cube maps' builders
+CUBE_FACES = _FACES
+
+
 def cube_directions(size: int) -> np.ndarray:
     """:returns: (6, size, size, 3) unit directions of every texel centre,
     [face, row (t), column (s)]"""
     c = (np.arange(size) + 0.5) / size * 2.0 - 1.0
     tc, sc = np.meshgrid(c, c, indexing="ij")
     out = np.empty((6, size, size, 3))
+    for face, (major, s_axis, t_axis) in enumerate(_FACES):
+        d = major + sc[..., None] * s_axis + tc[..., None] * t_axis
+        out[face] = d / np.linalg.norm(d, axis=-1, keepdims=True)
+    return out
+
+
+def padded_cube_directions(size: int) -> np.ndarray:
+    """:func:`cube_directions` with a texel all round each face, in its plane
+    extended past its edges, so a bilinear lookup near an edge reads both
+    sides of the seam instead of clamping to its own face.
+
+    :returns: (6, size + 2, size + 2, 3) unit directions; texel ``i`` of
+        :func:`cube_directions` is ``i + 1`` here
+    """
+    c = (np.arange(-1, size + 1) + 0.5) / size * 2.0 - 1.0
+    tc, sc = np.meshgrid(c, c, indexing="ij")
+    out = np.empty((6, size + 2, size + 2, 3))
     for face, (major, s_axis, t_axis) in enumerate(_FACES):
         d = major + sc[..., None] * s_axis + tc[..., None] * t_axis
         out[face] = d / np.linalg.norm(d, axis=-1, keepdims=True)
@@ -130,7 +151,7 @@ class StarCatalogue:
 
     :ivar dirs: (n, 3) float32 unit directions in the star map's frame
     :ivar flux: (n,) float32 brightness (linear radiance of a pixel the star
-        covers whole, before :class:`Sky`'s ``star_brightness``)
+        covers whole, before :class:`Sky`'s ``procedural_star_flux``)
     :ivar colour: (n, 3) float32 linear tint, about unit luminance
     """
 
@@ -259,18 +280,21 @@ class Starfield:
     def __init__(
         self,
         seed: int = 3,
-        stars: int = 14000,
+        star_count: int = 14000,
         galactic_pole: ArrayLike = (0.25, -0.55, 0.8),
         glow_size: int = 256,
         nebula_scale: float = 1.0,
         nebula_coverage: float = 0.5,
-        red: float = 0.25,
-        blue: float = 0.25,
+        red_star_share: float = 0.25,
+        blue_star_share: float = 0.25,
     ) -> None:
         """See :func:`make_stars` and :func:`make_glow` for the parameters
-        (*stars* is :func:`make_stars`' *count*, *glow_size* :func:`make_glow`'s
-        *size*); both share *seed* and *galactic_pole*."""
-        self.catalogue = make_stars(seed, stars, galactic_pole, red, blue)
+        (*star_count*, *red_star_share* and *blue_star_share* are
+        :func:`make_stars`' *count*, *red* and *blue*, *glow_size*
+        :func:`make_glow`'s *size*); both share *seed* and *galactic_pole*."""
+        self.catalogue = make_stars(
+            seed, star_count, galactic_pole, red_star_share, blue_star_share
+        )
         self._glow_args = (seed, galactic_pole, nebula_scale, nebula_coverage)
         self.glow_size = int(glow_size)
         # Made when first asked for (~0.4 s at 256), at the size the sky uses.

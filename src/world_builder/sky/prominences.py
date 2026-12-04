@@ -5,7 +5,7 @@ Each is a 3D volume made of fine threads: an **arch** (a tube along a
 circular arc between two feet on the surface), an **arcade** (several arches
 side by side), a **hedgerow** (a sheet of near-vertical threads under an arc).
 Some arches **erupt**: half way through their life they lift, swell and twist
-as they fade. They are procedural: ``count`` slots, each holding one
+as they fade. They are procedural: ``alive_count`` slots, each holding one
 prominence at a time, which rises, lives and fades over its lifetime and is
 replaced by a new one elsewhere; their feet in the sunspot latitudes (5 to 35
 degrees), in the star's own frame (they turn with it). Everything is a
@@ -27,6 +27,8 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import ArrayLike
+
+from world_builder.utils import filled
 
 __all__ = [
     "PROMINENCE_MAX",
@@ -81,64 +83,66 @@ class ProminenceLook:
     """The star's prominences (world file ``prominences``, beside
     ``is_star: true``). Sizes in its radii.
 
-    :ivar count: how many are alive at once (0 to 12)
+    :ivar alive_count: how many are alive at once (0 to 12)
     :ivar gain_display: their brightness as shown (a radius of full density and
         glow 1 through, before the tonemap: over ~1 they burn yellow to white,
         under it deep red)
     :ivar colour: their glow, linear
     :ivar opacity_per_radius: their optical depth a radius of full density through (how
         much they hide what is behind)
-    :ivar arch: the share of arches (single loops)
-    :ivar arcade: the share of arcades (several loops side by side)
-    :ivar hedgerow: the share of hedgerows (sheets of near-vertical threads)
-    :ivar erupt: the share of arches that erupt (lift, swell, twist, fade)
+    :ivar single_loop_share: the share of arches (single loops)
+    :ivar arcade_share: the share of arcades (several loops side by side)
+    :ivar hedgerow_share: the share of hedgerows (sheets of near-vertical threads)
+    :ivar eruption_share: the share of arches that erupt (lift, swell, twist, fade)
     :ivar height_radii: their tops over the surface, (least, most)
     :ivar span_heights: their feet apart, in their heights, (least, most): from 2 a
         half circle, under it taller than wide
-    :ivar thickness: a loop's tube radius against its height
+    :ivar tube_radius_ratio: a loop's tube radius against its height
     :ivar arcade_loops: an arcade's loops, (least, most)
     :ivar arcade_spacing_diameters: its loops apart, in tube diameters
-    :ivar threads: threads across a tube
+    :ivar threads_per_tube: threads across a tube
     :ivar thread_contrast: how much the threads stand out (0: a smooth tube)
-    :ivar foot_glow: how much brighter at the feet than at the top
+    :ivar foot_brightening: how much brighter at the feet than at the top
     :ivar flow_speed_radii_per_s: the gas streaming down the threads (radii a second)
     :ivar lifetime_s: one's life, seconds, (least, most)
     :ivar eruption_speed_radii_per_s: an eruption's lift, radii a second
     :ivar seed: their seed
     """
 
-    count: int = 6
+    alive_count: int = 6
     gain_display: float = 60.0
     colour: tuple[float, float, float] = (1.0, 0.15, 0.04)
     opacity_per_radius: float = 30.0
-    arch: float = 0.45
-    arcade: float = 0.35
-    hedgerow: float = 0.2
-    erupt: float = 0.3
+    single_loop_share: float = 0.45
+    arcade_share: float = 0.35
+    hedgerow_share: float = 0.2
+    eruption_share: float = 0.3
     height_radii: tuple[float, float] = (0.04, 0.15)
     span_heights: tuple[float, float] = (1.6, 3.0)
-    thickness: float = 0.2
+    tube_radius_ratio: float = 0.2
     arcade_loops: tuple[int, int] = (3, 6)
     arcade_spacing_diameters: float = 1.6
-    threads: float = 6.0
+    threads_per_tube: float = 6.0
     thread_contrast: float = 1.0
-    foot_glow: float = 1.5
+    foot_brightening: float = 1.5
     flow_speed_radii_per_s: float = 3e-4
     lifetime_s: tuple[float, float] = (1800.0, 7200.0)
     eruption_speed_radii_per_s: float = 3e-4
     seed: int = 7
 
     def __post_init__(self) -> None:
-        if not 0 <= self.count <= PROMINENCE_MAX:
-            raise ValueError(f"count: {self.count} is not in [0, {PROMINENCE_MAX}]")
+        if not 0 <= self.alive_count <= PROMINENCE_MAX:
+            raise ValueError(
+                f"alive_count: {self.alive_count} is not in [0, {PROMINENCE_MAX}]"
+            )
         for name in (
             "gain_display",
             "opacity_per_radius",
-            "arch",
-            "arcade",
-            "hedgerow",
+            "single_loop_share",
+            "arcade_share",
+            "hedgerow_share",
             "thread_contrast",
-            "foot_glow",
+            "foot_brightening",
             "flow_speed_radii_per_s",
             "eruption_speed_radii_per_s",
         ):
@@ -146,10 +150,14 @@ class ProminenceLook:
                 raise ValueError(f"{name}: must not be negative")
         if any(not c >= 0.0 for c in self.colour):
             raise ValueError("colour: must not be negative")
-        if not self.arch + self.arcade + self.hedgerow > 0.0:
-            raise ValueError("kinds: arch, arcade, hedgerow cannot all be 0")
-        if not 0.0 <= self.erupt <= 1.0:
-            raise ValueError(f"erupt: {self.erupt} is not a share in [0, 1]")
+        if not self.single_loop_share + self.arcade_share + self.hedgerow_share > 0.0:
+            raise ValueError(
+                "single_loop_share, arcade_share, hedgerow_share: cannot all be 0"
+            )
+        if not 0.0 <= self.eruption_share <= 1.0:
+            raise ValueError(
+                f"eruption_share: {self.eruption_share} is not a share in [0, 1]"
+            )
         for name in ("height_radii", "span_heights", "lifetime_s"):
             lo, hi = getattr(self, name)
             if not 0.0 < lo <= hi:
@@ -157,7 +165,11 @@ class ProminenceLook:
         lo, hi = self.arcade_loops
         if not 1 <= lo <= hi:
             raise ValueError(f"arcade_loops: needs 1 <= least <= most, not {lo}, {hi}")
-        for name in ("thickness", "arcade_spacing_diameters", "threads"):
+        for name in (
+            "tube_radius_ratio",
+            "arcade_spacing_diameters",
+            "threads_per_tube",
+        ):
             if not getattr(self, name) > 0.0:
                 raise ValueError(f"{name}: must be positive")
         seed = self.seed
@@ -242,9 +254,9 @@ def _slot(look: ProminenceLook, slot: int) -> tuple[float, float]:
 def _generation(look: ProminenceLook, slot: int, generation: int) -> dict:
     """What a slot's prominence of one generation is drawn as."""
     rng = np.random.default_rng([look.seed, slot, generation & 0xFFFFFFFF, 1])
-    shares = np.array([look.arch, look.arcade, look.hedgerow])
+    shares = np.array([look.single_loop_share, look.arcade_share, look.hedgerow_share])
     kind = ProminenceKind(int(rng.choice(3, p=shares / shares.sum())))
-    erupting = bool(kind is ProminenceKind.ARCH and rng.uniform() < look.erupt)
+    erupting = bool(kind is ProminenceKind.ARCH and rng.uniform() < look.eruption_share)
     latitude = math.radians(rng.uniform(*LATITUDES)) * (
         1 if rng.uniform() < 0.5 else -1
     )
@@ -281,7 +293,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     )
     grow = float(_smoothstep(0.0, GROWTH, phase))
     height = g["height"] * (0.25 + 0.75 * grow)
-    tube = look.thickness * g["height"]
+    tube = look.tube_radius_ratio * g["height"]
     twist = 0.0
     if g["erupting"] and phase > ERUPTION_START:
         lift = look.eruption_speed_radii_per_s * (phase - ERUPTION_START) * life
@@ -322,7 +334,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     )
     # The threads' flow, in the noise volume's texels along them (wrapped:
     # exact in float32), down from the top toward the feet.
-    across = look.threads * THREAD_TEXELS / (2.0 * tube)  # texels a radius
+    across = look.threads_per_tube * THREAD_TEXELS / (2.0 * tube)  # texels a radius
     flow_rate = (
         look.flow_speed_radii_per_s * across / THREAD_ELONGATION
     )  # texels a second
@@ -361,7 +373,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
 def instances(look: ProminenceLook, time: float) -> list[Instance]:
     """:returns: the prominences alive at *time* (seconds), one a slot, in
     the star's frame"""
-    return [_instance(look, slot, float(time)) for slot in range(look.count)]
+    return [_instance(look, slot, float(time)) for slot in range(look.alive_count)]
 
 
 def pack(insts: list[Instance]) -> np.ndarray:
@@ -396,9 +408,9 @@ def thread_mean() -> float:
 def shader_look(look: ProminenceLook) -> tuple[float, float, float, float]:
     """``uPromLook``: threads, thread contrast, foot glow, the threads' mean."""
     return (
-        float(look.threads),
+        float(look.threads_per_tube),
         float(look.thread_contrast),
-        float(look.foot_glow),
+        float(look.foot_brightening),
         thread_mean(),
     )
 
@@ -435,9 +447,11 @@ def density(
     x = rel @ axis
     y = rel @ up
     phi = np.arctan2(x, y)
-    across = look.threads * THREAD_TEXELS / (2.0 * w)
+    across = look.threads_per_tube * THREAD_TEXELS / (2.0 * w)
     along = across / THREAD_ELONGATION
-    kept = _smoothstep(1.5, 4.0, 2.0 * w / look.threads / np.maximum(footprint, 1e-9))
+    kept = _smoothstep(
+        1.5, 4.0, 2.0 * w / look.threads_per_tube / np.maximum(footprint, 1e-9)
+    )
     kind = int(k[0] + 0.5)
     zero = np.zeros(q.shape[:-1])
     if kind == ProminenceKind.HEDGEROW:
@@ -450,7 +464,7 @@ def density(
             [x * across, d * across, height * along + f[0]], axis=-1
         )
         dens = np.where(inside, shape * thin * _threads(tex, kept, look) * k[3], 0.0)
-        glow = 1.0 + look.foot_glow * (1.0 - np.clip(height / f[1], 0.0, 1.0))
+        glow = 1.0 + look.foot_brightening * (1.0 - np.clip(height / f[1], 0.0, 1.0))
         return dens, np.where(inside & (shape > 0.0), glow, 0.0) + zero
     if k[1] > 1.5:
         half = 0.5 * (k[1] - 1.0)
@@ -472,7 +486,9 @@ def density(
     dens = np.where(
         on & (shape > 0.0), shape * thin * _threads(tex, kept, look) * k[3], 0.0
     )
-    glow = np.where(on & (shape > 0.0), 1.0 + look.foot_glow * (1.0 - 2.0 * s), 0.0)
+    glow = np.where(
+        on & (shape > 0.0), 1.0 + look.foot_brightening * (1.0 - 2.0 * s), 0.0
+    )
     return dens, glow
 
 
@@ -534,7 +550,7 @@ class ProminenceInputs:
 
         from world_builder.magma import make_volume_texture
 
-        self._array = PTA_LVecBase4f.empty_array(PROMINENCE_MAX * PROMINENCE_VEC4S)
+        self._array = filled(PTA_LVecBase4f, PROMINENCE_MAX * PROMINENCE_VEC4S)
         node.set_shader_input("uProm", self._array)
         node.set_shader_input("uPromVolume", make_volume_texture())
         self._node = node

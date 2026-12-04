@@ -41,18 +41,13 @@ def planet():
     spec = replace(
         load_planet("earthlike"),
         seed=19,
-        reference_lat_deg=REFERENCE[0],
-        reference_lon_deg=REFERENCE[1],
     )
     return Planet(spec)
 
 
 @pytest.fixture(scope="module")
 def chart(planet):
-    spec = planet.spec
-    return AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    return AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
 
 
 @pytest.fixture(scope="module")
@@ -339,7 +334,7 @@ def test_stamps_ignore_the_rest_of_the_planet(planet, bump):
     placement = Placement(
         lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
-    stamp = Stamp(bump, placement, height_scale_m=50.0, blend="add")
+    stamp = Stamp(bump, placement, height_scale_m=50.0, blend_mode="add")
     antipode = -TangentFrame.at(*REFERENCE).up
     dirs = np.array([antipode, TangentFrame.at(0.0, 0.0).up])
     with np.errstate(all="raise"):
@@ -352,15 +347,15 @@ def test_stamp_blends(planet, bump):
         lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
     centre, outside = (0.0, 0.0), (0.0, 900.0)
-    add = Stamp(bump, placement, height_scale_m=50.0, blend="add")
+    add = Stamp(bump, placement, height_scale_m=50.0, blend_mode="add")
     assert _stamped(planet, add, *centre)[0] == pytest.approx(150.0, abs=0.5)
     assert _stamped(planet, add, *outside)[0] == 100.0
     replace_ = Stamp(
-        bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend="replace"
+        bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend_mode="replace"
     )
     assert _stamped(planet, replace_, *centre)[0] == pytest.approx(60.0, abs=0.5)
     flatten = Stamp(
-        bump, placement, height_scale_m=0.0, height_offset_m=2.0, blend="flatten"
+        bump, placement, height_scale_m=0.0, height_offset_m=2.0, blend_mode="flatten"
     )
     assert _stamped(planet, flatten, 200.0, 0.0)[0] == pytest.approx(42.0)
     soft = Stamp(
@@ -368,7 +363,7 @@ def test_stamp_blends(planet, bump):
         placement,
         height_scale_m=0.0,
         height_offset_m=0.0,
-        blend="replace",
+        blend_mode="replace",
         falloff_m=200.0,
     )
     edge = _stamped(planet, soft, np.array([0.0, 450.0, 499.0]), np.zeros(3))
@@ -386,14 +381,16 @@ def test_stamp_max_and_min_blends(planet, bump):
         lat_deg=REFERENCE[0], lon_deg=REFERENCE[1], width_m=1000.0, height_m=1000.0
     )
     high = Stamp(
-        bump, placement, height_scale_m=50.0, height_offset_m=90.0, blend="max"
+        bump, placement, height_scale_m=50.0, height_offset_m=90.0, blend_mode="max"
     )
     assert _stamped(planet, high, 0.0, 0.0)[0] == pytest.approx(140.0, abs=0.5)
     assert _stamped(planet, high, 0.0, 450.0)[0] == pytest.approx(100.0, abs=0.5)
-    low = Stamp(bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend="min")
+    low = Stamp(
+        bump, placement, height_scale_m=50.0, height_offset_m=10.0, blend_mode="min"
+    )
     assert _stamped(planet, low, 0.0, 0.0)[0] == pytest.approx(60.0, abs=0.5)
     with pytest.raises(ValueError, match="unknown blend"):
-        Stamp(bump, placement, blend="multiply")
+        Stamp(bump, placement, blend_mode="multiply")
 
 
 def test_rotated_stamp(planet, tmp_path):
@@ -402,13 +399,12 @@ def test_rotated_stamp(planet, tmp_path):
     path = tmp_path / "bar.png"
     write_png(path, image)
     placement = Placement(
-        planet.spec.reference_lat_deg,
-        planet.spec.reference_lon_deg,
+        *REFERENCE,
         1000.0,
         250.0,
         rotation_deg=90.0,
     )
-    stamp = Stamp(str(path), placement, height_scale_m=10.0, blend="add")
+    stamp = Stamp(str(path), placement, height_scale_m=10.0, blend_mode="add")
     # Rotated a quarter turn, the bar runs north-south.
     assert _stamped(planet, stamp, 0.0, 400.0)[0] == pytest.approx(110.0)
     assert _stamped(planet, stamp, 400.0, 0.0)[0] == 100.0
@@ -419,9 +415,7 @@ def test_paint_forces_biomes(planet, tmp_path):
     image[:, :16] = (128, 128, 128)  # west half: rock
     path = tmp_path / "paint.png"
     write_png(path, image)
-    placement = Placement(
-        planet.spec.reference_lat_deg, planet.spec.reference_lon_deg, 1000.0, 1000.0
-    )
+    placement = Placement(*REFERENCE, 1000.0, 1000.0)
     paint = Paint(str(path), placement, colours=(("#808080", "rock"),))
     chart = AzimuthalEquidistantChart(*REFERENCE, planet.spec.radius_m)
     dirs = chart.to_dirs(np.array([-300.0, 300.0]), np.array([0.0, 0.0]))
@@ -439,7 +433,7 @@ def test_the_home_planet_loads_and_its_stamps_show():
     assert spec.radius_m == 600e3
     planet = Planet(spec)
     pad = spec.stamps[2]
-    assert pad.blend == "flatten"
+    assert pad.blend_mode == "flatten"
     # Around the pad's centre the ground is level, at its base height.
     chart = AzimuthalEquidistantChart(
         pad.placement.lat_deg, pad.placement.lon_deg, spec.radius_m
@@ -456,9 +450,7 @@ def test_cliff_lake():
     """Water at sea level, deep up to a near-vertical cliff on the north shore."""
     spec = home_spec()
     query = TerrainQuery(Planet(spec), include_ocean=False)
-    chart = AzimuthalEquidistantChart(
-        spec.reference_lat_deg, spec.reference_lon_deg, spec.radius_m
-    )
+    chart = AzimuthalEquidistantChart(*REFERENCE, spec.radius_m)
     y = np.arange(2000.0, 3600.0, 2.0)
     line = at(chart, np.full_like(y, -4500.0), y, 1000.0)
     h = query.ground_height_at(line)

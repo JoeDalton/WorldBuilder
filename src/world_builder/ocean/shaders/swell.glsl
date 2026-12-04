@@ -103,12 +103,3 @@ float swellDepthFactor(float depth) {
 
 // The field's mean, which faded octaves tend to (each layer's is 1/2).
 #define SWELL_MEAN 0.25
-
-// The water's height above sea level at a point over seabed this deep, for a
-// resolution (maxFreq; terrain.vert's is its chunk's): about the sea level,
-// and exactly at it where the swell is too fine for the chunk.
-float swellHeight(vec3 P, float depth, float maxFreq) {
-    vec3 g;
-    return uSwellAmplitude * swellDepthFactor(depth)
-         * (swellField(P, maxFreq, g) - SWELL_MEAN);
-}

@@ -10,8 +10,8 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from cloud_fixtures import TEST_FIELD, TEST_OPTICS
 
-from world_builder.clouds.cloud import PRESETS, CloudType
 from world_builder.clouds.field_setup import (
     OctaveBand,
     _noise,
@@ -49,7 +49,7 @@ from world_builder.world_file import load_planet
 R = 600e3
 
 
-RAW = replace(PRESETS[CloudType.CUMULUS].field, slab=(2200.0, 1000.0))
+RAW = replace(TEST_FIELD, slab=(2200.0, 1000.0))
 
 
 @pytest.fixture(scope="module")
@@ -141,7 +141,7 @@ def test_dropping_octaves_keeps_the_coverage(field, peaks, table, coverage):
     full = _column_coverage(field, weather, octaves=4)
     for octaves in (3, 2):
         offset = octave_offset(peaks, sphere_column_peaks(_noise(7), RAW, R, octaves))
-        shell = OctaveBand(0, (1.0, 1.0), 1.0, octaves, offset)
+        shell = OctaveBand(octaves, offset)
         measured = _column_coverage(shell.field_of(field), weather, octaves)
         assert measured == pytest.approx(full, abs=0.02), octaves
 
@@ -189,7 +189,7 @@ def test_the_weather_opens_and_closes_the_deck(field, cube):
 
 # ── The far deck's lighting ───────────────────────────────────────────────────
 
-OPTICS = PRESETS[CloudType.CUMULUS].optics
+OPTICS = TEST_OPTICS
 
 
 def test_the_sun_march_counts_only_the_slab(field, table):
@@ -423,7 +423,7 @@ def test_every_genus_has_a_deck_in_the_reflection():
     genus's weather, density and far table, and skips a hidden genus."""
     from panda3d.core import NodePath
 
-    from world_builder.clouds.deck import CLOUD_BIN, deck_nodes
+    from world_builder.clouds.deck import DECK_BIN, deck_nodes
 
     root = NodePath("root")
     slabs = [(600.0, 1600.0), (100.0, 700.0), (4700.0, 1300.0)]
@@ -435,7 +435,7 @@ def test_every_genus_has_a_deck_in_the_reflection():
         vertex = np.frombuffer(bytes(memoryview(vdata.get_array(0))), np.float32)[:3]
         assert np.linalg.norm(vertex) == pytest.approx(R + base + 0.5 * thickness)
         assert not deck.get_shader_input("uDeckGenus").get_blank()
-        assert deck.get_bin_name() == CLOUD_BIN
+        assert deck.get_bin_name() == DECK_BIN
     # The highest (genus 2) first, then genus 0, then the lowest
     assert [d.get_bin_draw_order() for d in decks] == [1, 2, 0]
     from world_builder.clouds.deck import _SHADERS

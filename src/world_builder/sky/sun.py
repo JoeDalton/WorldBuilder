@@ -60,6 +60,7 @@ from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.sky import sun_surface
 from world_builder.sky.corona import CoronaLook, shader_inputs
 from world_builder.sky.prominences import ProminenceInputs, ProminenceLook, instances
+from world_builder.utils import filled
 
 if TYPE_CHECKING:
     from world_builder.sky.sky import Sky
@@ -144,8 +145,9 @@ class StarSurfaceLook:
     (world file ``sun.surface``). Sizes are shares of its radius; gains of
     the disc's light.
 
-    :ivar limb_u: limb darkening's linear term, per channel (r, g, b)
-    :ivar limb_v: its quadratic term: ``I = 1 - u (1 - mu) - v (1 - mu)^2``
+    :ivar limb_darkening_linear: limb darkening's linear term, per channel (r, g, b)
+    :ivar limb_darkening_quadratic: its quadratic term:
+        ``I = 1 - u (1 - mu) - v (1 - mu)^2``
         (the limb redder with u larger in blue), normalised to a uniform
         disc's light
     :ivar gain_glare: the lens glare's radiance at the disc's edge, as a share of
@@ -156,7 +158,7 @@ class StarSurfaceLook:
     :ivar magma: its surface: granules, supergranules, their flow and
         temperatures (:class:`~world_builder.magma.MagmaLook`, sizes in
         its radii; no default: a star states its temperatures)
-    :ivar spot_cover: the spots' share of their latitude bands (5 to 35
+    :ivar sunspot_coverage: the spots' share of their latitude bands (5 to 35
         degrees)
     :ivar gain_faculae: the faculae's brightening at the limb
 
@@ -167,19 +169,22 @@ class StarSurfaceLook:
     """
 
     magma: MagmaLook
-    limb_u: tuple[float, float, float] = (0.45, 0.62, 0.78)
-    limb_v: tuple[float, float, float] = (0.15, 0.13, 0.08)
+    limb_darkening_linear: tuple[float, float, float] = (0.45, 0.62, 0.78)
+    limb_darkening_quadratic: tuple[float, float, float] = (0.15, 0.13, 0.08)
     gain_glare: float = 1e-4
     pole: tuple[float, float, float] = (0.0, 0.0, 1.0)
     rotation_period_s: float = 2.19e6
     seed: int = 7
-    spot_cover: float = 0.02
+    sunspot_coverage: float = 0.02
     gain_faculae: float = 0.3
 
     def __post_init__(self) -> None:
         mean = self.limb_mean()
         if np.any(mean <= 0.0):
-            raise ValueError("limb_u, limb_v: the disc would give no light")
+            raise ValueError(
+                "limb_darkening_linear, limb_darkening_quadratic: the disc would "
+                "give no light"
+            )
         for name in (
             "gain_glare",
             "rotation_period_s",
@@ -187,15 +192,18 @@ class StarSurfaceLook:
         ):
             if getattr(self, name) < 0.0:
                 raise ValueError(f"{name}: must not be negative")
-        if not 0.0 <= self.spot_cover <= 1.0:
-            raise ValueError("spot_cover: a share in [0, 1]")
+        if not 0.0 <= self.sunspot_coverage <= 1.0:
+            raise ValueError("sunspot_coverage: a share in [0, 1]")
         if not np.linalg.norm(self.pole) > 0.0:
             raise ValueError("pole: cannot be the zero vector")
 
     def limb_mean(self) -> np.ndarray:
         """:returns: (3,) the limb-darkened disc's mean intensity against its
         centre's: 1 - u / 3 - v / 6 (the integral of I over the disc's area)"""
-        u, v = np.asarray(self.limb_u), np.asarray(self.limb_v)
+        u, v = (
+            np.asarray(self.limb_darkening_linear),
+            np.asarray(self.limb_darkening_quadratic),
+        )
         return 1.0 - u / 3.0 - v / 6.0
 
 
@@ -345,10 +353,10 @@ class StarImpostor:
         self.node.set_bin(SKY_BIN, SUN_DRAW_ORDER)
         # The disc's depth hides the stars behind it, and what is beyond it.
         self.node.set_depth_write(True)
-        self._disc = PTA_LVecBase4f.empty_array(1)
+        self._disc = filled(PTA_LVecBase4f, 1)
         self._disc[0] = LVecBase4f(0.0, 0.0, 1.0, 1e9)
         self._floats = {
-            name: PTA_float.empty_array(1)
+            name: filled(PTA_float, 1)
             for name in ("uSunCap", "uSunModelRadius", "uSunPixelAngle")
         }
         # The sky's too: it draws the glare (sun_surface.glsl's sunLightAlong).
@@ -356,7 +364,7 @@ class StarImpostor:
         sky.node.set_shader_input("uSunPixelAngle", self._floats["uSunPixelAngle"])
         for name in ("uSunCap", "uSunModelRadius"):
             self.node.set_shader_input(name, self._floats[name])
-        self._frame = PTA_LMatrix4f.empty_array(1)
+        self._frame = filled(PTA_LMatrix4f, 1)
         self._frame[0] = LMatrix4f.ident_mat()
         self._time = 0.0
         #: world -> the sun's own frame now (``sun_frame``; turned with it)
@@ -409,7 +417,6 @@ class StarImpostor:
             uCoronaDipole=LVecBase4f(*inputs["uCoronaDipole"]),
             uCoronaShape=LVecBase4f(*inputs["uCoronaShape"]),
             uCoronaColour=LVecBase3f(*inputs["uCoronaColour"]),
-            uCoronaField=int(inputs["uCoronaField"]),
             uCoronaSeed=int(corona.seed),
             uCoronaGain=float(inputs["uCoronaGain"]),
             uCoronaSteps=int(settings.corona_steps),
@@ -445,8 +452,8 @@ class StarImpostor:
         self.surface = surface
         # Normalised: the darkened disc gives a uniform one's light.
         self.node.set_shader_inputs(
-            uLimbU=LVecBase3f(*surface.limb_u),
-            uLimbV=LVecBase3f(*surface.limb_v),
+            uLimbU=LVecBase3f(*surface.limb_darkening_linear),
+            uLimbV=LVecBase3f(*surface.limb_darkening_quadratic),
             uSunLimbScale=LVecBase3f(*(1.0 / surface.limb_mean())),
         )
         glare = float(surface.gain_glare) if self._settings.glare else 0.0
@@ -463,9 +470,9 @@ class StarImpostor:
         self.node.set_shader_inputs(
             uSunDetail=int(self._settings.detail),
             uSpots=LVecBase4f(
-                sun_surface.spot_threshold(surface.spot_cover, surface.seed),
+                sun_surface.spot_threshold(surface.sunspot_coverage, surface.seed),
                 surface.gain_faculae,
-                surface.spot_cover,
+                surface.sunspot_coverage,
                 0.0,
             ),
         )

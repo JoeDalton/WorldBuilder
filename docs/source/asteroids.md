@@ -34,7 +34,7 @@ frame**: the field's own centre and axes.
 | Clumping | `Clumping(scale_m, coverage, softness, octaves)` | Patchiness: rocks gather where a 3D noise is high. |
 | Sizes | `sizes_m`, a `Distribution` | The rocks' bounding radii. |
 | Spin | `SpinSpec(rate_rad_per_s, axis, size_exponent, tumble)` | How they turn. |
-| Shapes | `ShapeSpec(prototypes)` | How many distinct shapes. |
+| Shapes | `ShapeSpec(prototype_count)` | How many distinct shapes. |
 | Material | `MaterialSpec(ice_fraction, patch_scale_radii)` | Each rock's share of ice, laid out in patches of that size. See [Ice patches](#ice-patches). |
 | Keep-outs | `KeepOut(centre_m, radius_m, end_m=None)` | Balls or capsules no rock enters. |
 
@@ -78,7 +78,7 @@ sets the density, not the rocks: a rock's chance to exist is multiplied by
 `smoothstep(t - softness, t + softness, fbm(x))`. `scale_m` is the noise's
 largest wavelength, the clusters' spacing. `coverage` is the share of space
 populated; the threshold `t` is derived from it through the measured
-distribution of the noise. `softness` is how gradually a cluster's edge
+distribution of the noise. `cluster_edge_softness` is how gradually a cluster's edge
 fades, in noise units: 0.02 is sharp, 0.3 very soft.
 
 The rocks' sizes are not tied to the noise, so the density, the clumping and
@@ -89,15 +89,15 @@ the size distribution are three independent knobs.
 Each rock turns at a constant rate about a fixed axis.
 
 - **Rate** is drawn for the smallest rocks, and scales as (radius /
-  smallest)^-`size_exponent`: big rocks turn slower. At the default 1.5, a
+  smallest)^-`spin_size_exponent`: big rocks turn slower. At the default 1.5, a
   2 km rock turns about 250 times slower than a 50 m one, as in SpaceFlight's
   current field.
-- **Axes** are `Isotropic()`, or `AroundAxis(axis, kappa)`: von
+- **Axes** are `Isotropic()`, or `AroundAxis(axis, axis_concentration)`: von
   Mises–Fisher around one direction, for a ring's rocks turning with its
-  orbit. kappa 10 keeps most within about 25° of it, 100 within about 8°.
-- **Tumble** (`Tumble(fraction, cone_angle_rad, ratio)`): a share of the rocks
+  orbit. An axis_concentration (kappa) of 10 keeps most within about 25° of it, 100 within about 8°.
+- **Tumble** (`Tumble(tumbling_share, cone_angle_rad, precession_ratio)`): a share of the rocks
   move as free symmetric tops. Their body z axis sweeps a cone about the
-  fixed axis while they turn about it. `ratio` is I1/I3 - 1 for moments of
+  fixed axis while they turn about it. `precession_ratio` is I1/I3 - 1 for moments of
   inertia I1 = I2 and I3 about body z; it is positive for an elongated rock.
 
 `asteroids/motion.py` has the closed form: q(t) = rot(axis, precession · t) ·
@@ -114,7 +114,7 @@ of a field: `Scatter.rocks_in_cells`, `rocks_in_box`, `rocks_near`,
 class, prototype, centre, radius, q0, axis, precession, spin, ice.
 
 - **Size classes.** Radii [lo, 2 lo), [2 lo, 4 lo), and so on up to the
-  sizes' hi. Class k scatters in cubic cells of edge `cell_factor` × its
+  sizes' hi. Class k scatters in cubic cells of edge `scatter_cell_factor` × its
   smallest radius (8 by default). Big rocks are sparse in big cells, so each
   class can be asked for out to its own distance: a 2 km rock is seen from
   much farther than a 50 m one.
@@ -150,22 +150,22 @@ on the very edge of existing may differ.
 
 ## Rock shapes
 
-Every rock is one of the field's prototypes (`ShapeSpec.prototypes`, 32 by
+Every rock is one of the field's prototypes (`ShapeSpec.prototype_count`, 32 by
 default), turned and scaled. A prototype is a radius function of direction
 (`asteroids/shape.py`), in units of the rock's bounding radius. Its body
 depends on its family (`ShapeSpec.family`: the first 40 % of the prototypes,
-`round_prototypes`, are round; the others split by `crooked_shares`):
+`round_prototype_share`, are round; the others split by `crooked_kind_shares`):
 
 | Family | Body | Like |
 |---|---|---|
-| round | An ellipsoid, semi-axes (short, middle, 1), its long axis along body z (a tumbling rock's symmetry axis; `elongation` draws short / long), with big bulges and dents (`bulges`: 2 octaves of noise, 2 radii long). | Most big asteroids |
+| round | An ellipsoid, semi-axes (short, middle, 1), its long axis along body z (a tumbling rock's symmetry axis; `elongation` draws short / long), with big bulges and dents (`bulge_amplitude`: 2 octaves of noise, 2 radii long). | Most big asteroids |
 | binary | Two ellipsoidal lobes, the small one `lobe_ratio` of the big one, its axis up to 40° off the big one's, overlapping by `lobe_overlap` at the centre, joined by a smooth maximum (a waist, not a crease), each with its own lumps. | Toutatis, Itokawa |
-| bent | An elongated ellipsoid (`crooked_elongation`) seen through bent directions (its ends curve aside, `bend`) and twisted ones (`warp`, low-frequency noise, faded out at the tips). | 54509 YORP |
-| fragment | An ellipsoid clipped by `facets` planes (`facet_depth` deep), joined by a smooth minimum: flat faces, rounded edges. Half the lumps and craters. | Collision shards |
+| bent | An elongated ellipsoid (`crooked_elongation`) seen through bent directions (its ends curve aside, `bend_amount`) and twisted ones (`direction_twist`, low-frequency noise, faded out at the tips). | 54509 YORP |
+| fragment | An ellipsoid clipped by `fragment_facet_count` planes (`facet_depth` deep), joined by a smooth minimum: flat faces, rounded edges. Half the lumps and craters. | Collision shards |
 
 On every family:
 
-- lumpy fbm noise (`lumps`, `lump_scale_radii`) and faint ridged noise (`ridges`),
+- lumpy fbm noise (`lump_amplitude`, `lump_scale_radii`) and faint ridged noise (`ridge_amplitude`),
   evaluated on the body's surface (not by direction: on an elongated rock's
   long sides, or a fragment's faces, noise by direction stretches into
   streaks);
@@ -176,7 +176,7 @@ On every family:
 
 **Size picks the family.** Small rocks are mostly crooked, big ones mostly
 round, as real bodies round under their own gravity: a rock is round with
-the chance `round_share` (15 % at the smallest size, 85 % at the largest,
+the chance `round_chance_by_size` (15 % at the smallest size, 85 % at the largest,
 log-linear between; `ShapeSpec.round_chance`), then one of its family's
 prototypes. The scatter draws both from the same uniform as before,
 through a table of the chance over the radius (numpy and C alike, no log).
@@ -465,7 +465,7 @@ around the camera. Two things scale with it:
 - **Rocks held.** At 2 pixels, the ring holds half a million rocks around
   the camera for 15,000 drawn: the held budget (300,000 at HIGH) keeps the
   CPU's share to about 5 ms a frame.
-- **Cells.** Bigger cells (`cell_factor`) mean fewer of them, but the hard
+- **Cells.** Bigger cells (`scatter_cell_factor`) mean fewer of them, but the hard
   core compares every candidate with its neighbours' (cost per rock: 5 µs at
   8, 111 µs at 32): keep the default.
 

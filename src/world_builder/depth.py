@@ -54,6 +54,7 @@ from panda3d.core import (
 )
 
 from world_builder.post import PostChain, RenderSettings, target_texture
+from world_builder.utils import filled
 
 #: Camera bit of the objects' shadow map's camera
 #: (:class:`world_builder.shadows.casters.CasterMap`): render is hidden from
@@ -167,7 +168,7 @@ DEPTH_REVERSED_11 = 2
 
 #: The one ``uDepthMode`` every renderer binds (a node's own inputs win over
 #: render's, so each binds this same array): the reversed camera writes it.
-_DEPTH_MODE = PTA_int.empty_array(1)
+_DEPTH_MODE = filled(PTA_int, 1)
 
 
 def depth_mode_input() -> PTA_int:

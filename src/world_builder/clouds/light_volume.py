@@ -1,5 +1,5 @@
 """
-The clouds' light volume (RENDERING_PLAN.md part C; EVE-Redux's
+The clouds' light volume (shadows.md; EVE-Redux's
 ``LightVolume``): for every voxel of the clouds' sky bands around the camera,
 the optical depth of all their genera together toward the sun and straight
 up, baked on the GPU, for the raymarch to light its clouds by (in place of
@@ -68,12 +68,14 @@ from panda3d.core import (
     FrameBufferProperties,
     GraphicsOutput,
     GraphicsPipe,
+    LMatrix4f,
     LVecBase3f,
     LVecBase4f,
     NodePath,
     OmniBoundingVolume,
     OrthographicLens,
     PTA_int,
+    PTA_LMatrix4f,
     PTA_LVecBase3f,
     PTA_LVecBase4f,
     SamplerState,
@@ -83,20 +85,26 @@ from panda3d.core import (
 )
 
 from world_builder.clouds.march import band_masks, sky_bands
+from world_builder.clouds.motion import MOTION_ROWS, stale, turn_chart_rows
 from world_builder.clouds.noise import (
     CLOUD_SHADOW_STEP_SCALE,
+    MAX_GENERA,
     _slab_density,
     cell_shift,
+    field_coords,
     march_pairs,
     mix_pairs,
     recipe_density_from,
     recipe_terms,
     shadow_calibration,
 )
+from world_builder.clouds.shadow_defaults import still_swirls
 from world_builder.terrain.chart import TangentFrame, latlon
-from world_builder.utils import sun_moved
+from world_builder.utils import filled, sun_moved
 
 SHADER_PATH = Path(__file__).parent / "shaders"
+#: ``uGenusMotion``'s rows (cloud_field.glsl)
+MOTION_SLOTS = (MAX_GENERA + 1) * MOTION_ROWS
 #: Shells through each sky band (a volume of one band: through its slab).
 SLICES = 32
 #: Tiles a row of the atlas (slices / COLUMNS rows).
@@ -290,13 +298,18 @@ def _genus_density(
     if genus.recipe is not None:
         recipe = genus.recipe
         terms = recipe_terms(
-            volume, genus.cells, recipe, positions, radius, genus.octaves,
+            volume,
+            genus.cells,
+            recipe,
+            positions,
+            radius,
+            genus.octaves,
             recipe.optics.sun_step_length,
-        )  # fmt: skip
+        )
         return recipe_density_from(recipe, *terms, at(genus.shift_at))
     base, thickness = spec.slab
     h = (np.linalg.norm(positions, axis=-1) - radius - base) / max(thickness, 1e-3)
-    coords = positions * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
+    coords = field_coords(positions, spec)
     pairs = march_pairs(volume, coords, spec)
 
     convective = at(genus.depth_at)
@@ -401,13 +414,25 @@ class _Atlas:
         self.buffer.set_clear_color_active(False)  # slices kept between frames
         self.buffer.set_active(False)
         self.region = self.buffer.make_display_region()
-        self.chart = PTA_LVecBase4f.empty_array(4)
+        self.chart = filled(PTA_LVecBase4f, 4)
         #: (centre's up, sun, steps, layer, reach, base) baked; None: not whole
         self.baked: tuple | None = None
+        #: The clouds' motion it was baked at (None: none) and its chart as
+        #: baked: the readers' chart turns with the clouds since
+        #: (:func:`motion.turn_chart_rows`)
+        self.motion: Any = None
+        self.chart_rows: np.ndarray | None = None
 
-    def set_chart(self, chart: list) -> None:
+    def set_chart(self, chart: Any) -> None:
         for k, row in enumerate(chart):
-            self.chart[k] = LVecBase4f(*row)
+            self.chart[k] = LVecBase4f(*(float(v) for v in row))
+
+    def follow(self, motion: Any) -> None:
+        """Turn the readers' chart with the clouds from its bake's motion
+        to *motion* (none: as baked)."""
+        if self.chart_rows is None or self.motion is None or motion is None:
+            return
+        self.set_chart(turn_chart_rows(self.chart_rows, self.motion.spin, motion.spin))
 
     def destroy(self, output: Any) -> None:
         output.get_engine().remove_window(self.buffer)
@@ -451,14 +476,22 @@ class _Volume:
         card.set_depth_test(False)
         card.set_depth_write(False)
         card.set_shader(_bake_shader())
-        self._sun = PTA_LVecBase3f.empty_array(1)
-        self._steps = PTA_int.empty_array(1)
-        self._chart = PTA_LVecBase4f.empty_array(4)
+        self._sun = filled(PTA_LVecBase3f, 1)
+        self._steps = filled(PTA_int, 1)
+        self._chart = filled(PTA_LVecBase4f, 4)
+        # The clouds' motion the bake started with, kept the same way
+        self._spin = filled(PTA_LMatrix4f, 1)
+        self._spin[0] = LMatrix4f.ident_mat()
+        self._motion_rows = filled(PTA_LVecBase4f, MOTION_SLOTS)
+        self._swirls = still_swirls()
         card.set_shader_inputs(
             sunDir=self._sun,
             uLightSteps=self._steps,
             uLightChart=self._chart,
             uLightStepScale=STEP_SCALE,
+            uCloudSpin=self._spin,
+            uGenusMotion=self._motion_rows,
+            **self._swirls,
         )
         self.camera = self.root.attach_new_node(Camera(name, OrthographicLens()))
         for atlas in self.atlases:
@@ -489,10 +522,13 @@ class _Volume:
             atlas.baked = None
         self._baking = None
 
-    def wanted(self, want: tuple) -> bool:
+    def wanted(self, want: tuple, motion: Any = None) -> bool:
         """Whether *want* (centre's up, sun, steps, layer, reach, base's
-        radius) differs from what the front holds past the tolerances."""
+        radius) differs from what the front holds past the tolerances, or
+        the clouds moved past theirs (:func:`motion.stale`)."""
         if self.front is None or self.front.baked is None:
+            return True
+        if stale(self.front.motion, motion):
             return True
         up, sun, steps, layer, reach, base = want
         centre, baked_sun, baked_steps, baked_layer, baked_reach, _ = self.front.baked
@@ -505,8 +541,17 @@ class _Volume:
             or layer != baked_layer
         )
 
-    def start(self, want: tuple, chart: list) -> None:
-        """Start baking *want* into the atlases the front is not."""
+    def start(
+        self,
+        want: tuple,
+        chart: list,
+        motion: Any = None,
+        snapshot: tuple | None = None,
+    ) -> None:
+        """Start baking *want* into the atlases the front is not, the
+        clouds as they are at *motion* (*snapshot*: their spin,
+        ``uGenusMotion`` rows and swirls,
+        :meth:`march.CloudMarch.motion_snapshot`)."""
         raw, target = [atlas for atlas in self.atlases if atlas is not self.front][:2]
         for atlas in (raw, target):
             atlas.baked = None
@@ -520,6 +565,16 @@ class _Volume:
             self._chart[k] = LVecBase4f(*row)
         self._sun[0] = LVecBase3f(*map(float, want[1]))
         self._steps[0] = int(want[2])
+        if snapshot is not None:
+            spin, rows, swirls = snapshot
+            self._spin[0] = spin
+            for k, row in enumerate(rows):
+                self._motion_rows[k] = row
+            for name, values in swirls.items():
+                for k, row in enumerate(values):
+                    self._swirls[name][k] = row
+        target.motion = motion
+        target.chart_rows = np.asarray(chart, dtype=np.float64)
         self._baking = (raw, target, want, 0)
 
     def step(self, per_frame: int) -> _Atlas | None:
@@ -599,7 +654,7 @@ class CloudLightVolumes:
         self._output = output
         self._clouds = clouds
         self._to_ram = to_ram
-        self._on = PTA_int.empty_array(1)
+        self._on = filled(PTA_int, 1)
         self._nodes: list[NodePath] = []
         self._caster_bound: Any = None
         self.volume: _Volume | None = None
@@ -702,10 +757,14 @@ class CloudLightVolumes:
         top = clouds.radius + bands[-1][0] + bands[-1][1]
         reach = light_reach(rho, base, top)
         want = (up, sun.copy(), self.steps, layer, reach, base)
-        if not volume.baking and volume.wanted(want):
+        motion = getattr(clouds, "motion", None)
+        if not volume.baking and volume.wanted(want, motion):
             chart = light_chart(up, base, top - base, reach, self.tile, len(bands))
-            volume.start(want, chart)
+            snapshot = getattr(clouds, "motion_snapshot", lambda: None)()
+            volume.start(want, chart, motion, snapshot)
             volume.step(per_frame)
+        if volume.front is not None:
+            volume.front.follow(motion)
         self._on[0] = int(volume.front is not None)
         if done is not None:
             self._rebind_all()

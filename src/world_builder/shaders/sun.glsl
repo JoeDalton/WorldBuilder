@@ -10,7 +10,7 @@
 // is a sphere:
 // the direction to its centre, asin(R / d), and
 //     gain = (d_ref / d)^2 * artist(d / R)
-// where artist is the look's gain_points (SunGeometry.gain_lut: texel i at
+// where artist is the look's brightness_curve_points (SunGeometry.gain_lut: texel i at
 // u = i / (n - 1) over [log lo, log hi] of d / R, clamped).
 
 #ifndef SUN_GLSL

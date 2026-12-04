@@ -19,13 +19,13 @@ matching its spacing, so it never aliases the stamp.
 
 A paint mask is a colour image whose colours map to biomes (``colours``). It
 forces those biomes where painted, blurred by ``falloff`` metres, blended by
-``strength``. Pixels matching no colour leave the procedural biomes alone.
+``paint_opacity``. Pixels matching no colour leave the procedural biomes alone.
 
 A density paint is a grayscale image of the vegetation density (black none,
 white full: ``forest``'s trees, bushes and rocks, and the far forest),
 Serious Sam 4's "spray-painting" of forests [SS4 s.22]: it replaces the
 procedural density where painted, blurred by ``falloff`` metres, blended by
-``strength`` and by the image's alpha if it has one.
+``paint_opacity`` and by the image's alpha if it has one.
 
 Images load through Panda's PNMImage (in workers too) and are cached per
 process by path and modification time.
@@ -120,7 +120,7 @@ class Stamp:
     :ivar placement: where it lies
     :ivar height_scale_m: metres per full-white pixel
     :ivar height_offset_m: metres added to every pixel
-    :ivar blend: one of :data:`BLENDS`
+    :ivar blend_mode: one of :data:`BLENDS`
     :ivar falloff_m: metres over which it fades in from its edges
     """
 
@@ -128,12 +128,14 @@ class Stamp:
     placement: Placement
     height_scale_m: float = 1000.0
     height_offset_m: float = 0.0
-    blend: str = "add"
+    blend_mode: str = "add"
     falloff_m: float = 0.0
 
     def __post_init__(self):
-        if self.blend not in BLENDS:
-            raise ValueError(f"unknown blend {self.blend!r}, expected one of {BLENDS}")
+        if self.blend_mode not in BLENDS:
+            raise ValueError(
+                f"unknown blend {self.blend_mode!r}, expected one of {BLENDS}"
+            )
 
     def apply(
         self,
@@ -167,13 +169,13 @@ class Stamp:
         value = ndimage.map_coordinates(image, [row, col], order=1, mode="nearest")
         stamped = self.height_offset_m + self.height_scale_m * value
         current = elevation[inside]
-        if self.blend == "replace":
+        if self.blend_mode == "replace":
             target = stamped
-        elif self.blend == "add":
+        elif self.blend_mode == "add":
             target = current + stamped
-        elif self.blend == "max":
+        elif self.blend_mode == "max":
             target = np.maximum(current, stamped)
-        elif self.blend == "min":
+        elif self.blend_mode == "min":
             target = np.minimum(current, stamped)
         else:  # flatten
             target = base + stamped
@@ -191,17 +193,17 @@ class Paint:
     :ivar placement: where it lies
     :ivar colours: ((hex colour, biome name), ...)
     :ivar falloff_m: blur radius, metres, softening painted edges
-    :ivar strength: 1 forces the painted biomes, less blends them in
-    :ivar tolerance: colour distance (0-1 per channel, Euclidean) that counts
-        as a match, for JPEG-ish or anti-aliased masks
+    :ivar paint_opacity: 1 forces the painted biomes, less blends them in
+    :ivar colour_match_tolerance: colour distance (0-1 per channel,
+        Euclidean) that counts as a match, for JPEG-ish or anti-aliased masks
     """
 
     mask: str
     placement: Placement
     colours: tuple[tuple[str, str], ...]
     falloff_m: float = 0.0
-    strength: float = 1.0
-    tolerance: float = 0.12
+    paint_opacity: float = 1.0
+    colour_match_tolerance: float = 0.12
 
     def __post_init__(self):
         for _colour, biome in self.colours:
@@ -229,7 +231,7 @@ class Paint:
             self.mask,
             _mtime(self.mask),
             self.colours,
-            self.tolerance,
+            self.colour_match_tolerance,
             self.falloff_m,
             self.placement.width_m,
         )
@@ -241,7 +243,9 @@ class Paint:
             ],
             axis=1,
         )
-        coverage = np.clip(paint.sum(axis=1, keepdims=True), 0.0, 1.0) * self.strength
+        coverage = (
+            np.clip(paint.sum(axis=1, keepdims=True), 0.0, 1.0) * self.paint_opacity
+        )
         out = weights.astype(np.float64).copy()
         normalised = paint / np.maximum(paint.sum(axis=1, keepdims=True), 1e-6)
         out[inside] = out[inside] * (1.0 - coverage) + normalised * coverage
@@ -256,13 +260,13 @@ class DensityPaint:
         channel, if any, says where it paints
     :ivar placement: where it lies
     :ivar falloff_m: blur radius, metres, softening painted edges
-    :ivar strength: 1 replaces the procedural density, less blends it in
+    :ivar paint_opacity: 1 replaces the procedural density, less blends it in
     """
 
     mask: str
     placement: Placement
     falloff_m: float = 0.0
-    strength: float = 1.0
+    paint_opacity: float = 1.0
 
     def apply(self, dirs: np.ndarray, density: np.ndarray, radius: float) -> np.ndarray:
         """Paint the density.
@@ -286,7 +290,7 @@ class DensityPaint:
         row, col = self.placement.pixel(u[within], v[within], value.shape)
         painted = ndimage.map_coordinates(value, [row, col], order=1, mode="nearest")
         cover = ndimage.map_coordinates(alpha, [row, col], order=1, mode="constant")
-        cover = np.clip(cover, 0.0, 1.0) * self.strength
+        cover = np.clip(cover, 0.0, 1.0) * self.paint_opacity
         out = np.asarray(density, dtype=np.float64).copy()
         out[inside] = out[inside] * (1.0 - cover) + np.clip(painted, 0.0, 1.0) * cover
         return out

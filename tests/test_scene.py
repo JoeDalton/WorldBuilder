@@ -11,11 +11,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cloud_fixtures import convective_only
 from panda3d.core import NodePath, Texture
 
 from world_builder.atmosphere import AtmosphereParams, Atmospheres
 from world_builder.clouds.cloud import CloudSettings
 from world_builder.clouds.march import CloudMarch
+from world_builder.clouds.weather import WeatherSpec
 from world_builder.depth import (
     REFLECTION_CAMERA_MASK,
     ReversedDepthCamera,
@@ -157,7 +159,11 @@ def test_sea_updates_and_mirrors_the_camera(window, sea):
 
 def test_the_near_look_stops_above_its_band(window, sea):
     made, terrain, camera = sea
-    high = camera / np.linalg.norm(camera) * (R + made.near_band_m[1] + 100.0)
+    high = (
+        camera
+        / np.linalg.norm(camera)
+        * (R + made.near_look_fade_altitudes_m[1] + 100.0)
+    )
     made.update(high)
     assert made.near == 0.0 and not made.refl_buffer.is_active()
     assert made._frame_inputs["uSeaNear"][0] == 0.0
@@ -533,7 +539,7 @@ def clouds(showbase):
         executor,
         altitude=2200.0,
         settings=CloudSettings(octave_bands=2),
-        planet=load_planet("forest"),
+        genera=convective_only(WeatherSpec(load_planet("forest"), seed=11)),
     )
     yield made, executor
     made.remove()
@@ -656,7 +662,7 @@ def test_atmosphere_steps_are_shared_live():
 def test_sky_settings_thin_the_stars(showbase):
     from world_builder.sky import SkySettings, Starfield
 
-    starfield = Starfield(stars=400, glow_size=16)
+    starfield = Starfield(star_count=400, glow_size=16)
     sky = Sky(showbase.render, starfield)
     try:
         # No settings: the starfield's own glow, not a new one.

@@ -10,6 +10,7 @@
 #pragma include "../../clouds/shaders/cloud_field.glsl"
 #pragma include "cube_faces.glsl"
 #pragma include "object_light.glsl"
+#pragma include "../../shaders/lightning_light.glsl"
 
 uniform vec3  uCamPos;            // the main camera, render frame
 uniform vec3  uSunDir;            // toward the sun, render frame
@@ -181,13 +182,6 @@ void airAlong(vec3 relPos, vec3 L, out vec3 transmittance, out vec3 inscatter) {
 #endif
     inscatter = applyAtmospheres(vec3(0.0), dir, dist, L);
     transmittance = applyAtmospheres(vec3(1.0), dir, dist, L) - inscatter;
-}
-
-// The exposure and the display encoding of a radiance seen through the air.
-vec4 displayEncoded(vec3 C) {
-    C *= uExposure;
-    return vec4(uTonemap == 1 ? aces_tonemap(C)
-                              : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
 }
 
 // Aerial perspective (the air between the camera and the point, of every

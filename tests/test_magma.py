@@ -132,7 +132,7 @@ SCALE = MagmaScale(size_radii=0.01, weight=1.0, period_s=600.0)
         ({"scales": (SCALE,) * (MAGMA_MAX_SCALES + 1)}, "at most 4"),
         ({"scales": (replace(SCALE, weight=0.0),)}, "weight"),
         ({"flow_texels": -0.1}, "flow_texels"),
-        ({"flow_scale": 0.5}, "flow_scale"),
+        ({"steering_noise_scale": 0.5}, "steering_noise_scale"),
         ({"contrast": 0.0}, "contrast"),
         ({"contrast": 1.5}, "contrast"),
         ({"seed": -1}, "seed"),
@@ -290,8 +290,10 @@ def _repeat(inputs):
 
     i = inputs.breaker
     axis = inputs.rotations[i][0]  # the surface's direction to the lattice's x
-    flow_scale = inputs.look.flow_scale  # a whole number of volumes
-    period = flow_scale * MAGMA_VOLUME_SIZE / inputs.scales[i, 0]  # surface units
+    steering_noise_scale = inputs.look.steering_noise_scale  # a whole number of volumes
+    period = (
+        steering_noise_scale * MAGMA_VOLUME_SIZE / inputs.scales[i, 0]
+    )  # surface units
     rng = np.random.default_rng(11)
     p = rng.uniform(-50.0, 50.0, size=(4000, 3)) * period
     normal = np.broadcast_to(np.cross(axis, (0.3, 0.5, 0.8)), p.shape)
@@ -367,13 +369,15 @@ def test_a_one_kelvin_range_is_its_colour_everywhere():
 
 def test_a_scale_s_mean_is_its_flowed_height_s(monkeypatch):
     """What a faded scale is drawn as: the mean of its flowed height for
-    the look's own flow and flow_scale (its steering read near its own at a
-    flow_scale of 1: their slopes and heights go together)."""
+    the look's own flow and steering_noise_scale (its steering read near its own at a
+    steering_noise_scale of 1: their slopes and heights go together)."""
     from world_builder.magma import MagmaInputs, _scale_heights
 
     # the second scale: the first, the heaviest, has the repeat breakers
     scales = (SOLAR_MAGMA.scales[0], replace(SOLAR_MAGMA.scales[0], weight=0.5))
-    look = replace(SOLAR_MAGMA, scales=scales, flow_texels=3.0, flow_scale=1.0)
+    look = replace(
+        SOLAR_MAGMA, scales=scales, flow_texels=3.0, steering_noise_scale=1.0
+    )
     inputs = MagmaInputs(look)
     p = _sphere(200000, 12) * 3.0
     times = np.random.default_rng(13).uniform(0.0, 1e4, len(p))

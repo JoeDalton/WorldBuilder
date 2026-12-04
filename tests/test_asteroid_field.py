@@ -333,7 +333,7 @@ def _one_class_population(radius: float = 100.0) -> Population:
         shape=Box((4000.0, 4000.0, 4000.0)),
         density=Density(4.0),
         sizes_m=Distribution.constant(radius),
-        shapes=ShapeSpec(prototypes=1),
+        shapes=ShapeSpec(prototype_count=1),
     )
     pop = Population(Scatter(spec))
     pop.update(np.zeros(3), np.full(1, 10_000.0))
@@ -390,7 +390,7 @@ def test_the_native_visible_pass_is_numpys():
         if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
             pytest.fail("the native library is required but not built")
         pytest.skip("native library not built")
-    scatter = Scatter(_small_field(shapes=ShapeSpec(prototypes=3)))
+    scatter = Scatter(_small_field(shapes=ShapeSpec(prototype_count=3)))
     pops = [Population(scatter), Population(scatter)]
     ranges = np.full(len(scatter.classes), 2500.0)
     rng = np.random.default_rng(4)
@@ -453,7 +453,7 @@ def test_nearer_rocks_get_finer_levels_with_hysteresis():
 
 
 def test_buckets_group_the_slots():
-    spec = _small_field(shapes=ShapeSpec(prototypes=3))
+    spec = _small_field(shapes=ShapeSpec(prototype_count=3))
     pop = Population(Scatter(spec))
     pop.update(np.zeros(3), np.full(len(pop.scatter.classes), 10_000.0))
     errors = np.tile([0.1, 0.0], (3, 1))
@@ -549,8 +549,8 @@ def built_field(window):
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
         sizes_m=Distribution.uniform(80.0, 150.0),
-        shapes=ShapeSpec(prototypes=2),
-        spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
+        shapes=ShapeSpec(prototype_count=2),
+        spin=SpinSpec(Distribution.constant(0.3), spin_size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),
     )
     field = AsteroidField(
@@ -655,7 +655,7 @@ def test_the_rocks_held_keep_to_their_budget(showbase):
     from world_builder.terrain.workers import ChunkExecutor
 
     executor = ChunkExecutor(backend="inline", inline_budget=8)
-    spec = _small_field(shapes=ShapeSpec(prototypes=2))
+    spec = _small_field(shapes=ShapeSpec(prototype_count=2))
     settings = AsteroidSettings(
         max_lod=16, normal_size=64, texture_size=256, held_budget=20_000
     )
@@ -753,8 +753,8 @@ def far_field(window):
         shape=Box((3000.0, 3000.0, 3000.0)),
         density=Density(10.0),
         sizes_m=Distribution.uniform(80.0, 150.0),
-        shapes=ShapeSpec(prototypes=2),
-        spin=SpinSpec(Distribution.constant(0.3), size_exponent=0.0),
+        shapes=ShapeSpec(prototype_count=2),
+        spin=SpinSpec(Distribution.constant(0.3), spin_size_exponent=0.0),
         material=MaterialSpec(Distribution.constant(0.1)),
     )
     field = AsteroidField(

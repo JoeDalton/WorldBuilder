@@ -1,7 +1,7 @@
 """
 The deck: a sphere at the clouds' slab carrying their far field (the
 expected coverage and its light), for the sea's reflection and the cloud
-bins it draws in. Moved out of :mod:`sphere` (the billboards).
+bins it draws in.
 """
 
 from __future__ import annotations
@@ -27,13 +27,10 @@ from world_builder.terrain.cubesphere import face_dirs
 _SHADERS = Path(__file__).parent / "shaders"
 
 
-#: Cull bins, between opaque (20) and transparent (30), after the sky's (21,
-#: ``sky.SKY_BIN_SORT``): the deck's first, then one back-to-front bin per
-#: shell, the coarsest first.
-CLOUD_BIN = "cloud_sphere"
-
-
-_CLOUD_BIN_SORT = 22
+#: The decks' cull bin, between opaque (20) and transparent (30), after the
+#: sky's (21, ``sky.SKY_BIN_SORT``).
+DECK_BIN = "cloud_deck"
+_DECK_BIN_SORT = 22
 
 
 #: Quads per face edge of the deck sphere.
@@ -42,9 +39,9 @@ DECK_QUADS = 48
 
 def _ensure_bin():
     manager = CullBinManager.get_global_ptr()
-    if manager.find_bin(CLOUD_BIN) == -1:
+    if manager.find_bin(DECK_BIN) == -1:
         # In a fixed order: two decks (a genus's) are ordered by their caller.
-        manager.add_bin(CLOUD_BIN, CullBinManager.BT_fixed, _CLOUD_BIN_SORT)
+        manager.add_bin(DECK_BIN, CullBinManager.BT_fixed, _DECK_BIN_SORT)
 
 
 def deck_mesh(
@@ -88,7 +85,7 @@ def deck_nodes(
     cloud.frag as that genus (``uDeckGenus``): the sea's reflection of every
     genus, as the convective clouds' has always been. The first under
     *parent*, the others under it (they follow it about); in
-    :data:`CLOUD_BIN`, the highest drawn first (the reflection sees them from
+    :data:`DECK_BIN`, the highest drawn first (the reflection sees them from
     below: the farthest first, so each composites over the one behind).
 
     :param radius: the planet's, metres
@@ -103,7 +100,7 @@ def deck_nodes(
         deck = under.attach_new_node(deck_mesh(radius + middle))
         deck.set_shader(deck_shader())
         deck.set_two_sided(True)
-        deck.set_bin(CLOUD_BIN, order.index(genus))
+        deck.set_bin(DECK_BIN, order.index(genus))
         deck.set_shader_input("uDeckGenus", genus)
         decks.append(deck)
     return decks

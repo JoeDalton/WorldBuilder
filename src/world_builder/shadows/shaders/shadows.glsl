@@ -65,10 +65,6 @@ uniform vec4  uCasterBias;
 // side, 0: none).
 uniform sampler2D uCasterDepth;
 uniform vec4  uCasterSoft;
-// How far along the sun's ray a cloud billboard looks for the clouds that
-// shade it, past its own march (cloud_field.glsl's cloudFarDepth), metres;
-// 0 = no farther (ShadowSettings.cloud_far_reach).
-uniform float uCloudFarReach;
 
 const float SHADOW_PI = 3.14159265;
 // The sky's light left in a total eclipse, as a share of its light by day:

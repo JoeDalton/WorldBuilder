@@ -52,7 +52,6 @@ FACE_FRAMES = np.array(
     ],
     dtype=np.float64,
 )
-FACE_NAMES = ("+X", "-X", "+Y", "-Y", "+Z", "-Z")
 
 Key = tuple[int, int, int, int]
 
@@ -197,17 +196,6 @@ class CubeGrid:
     def param(self, k: ArrayLike) -> np.ndarray:
         """:returns: face parameter of level-0 indices (exact)"""
         return (2.0 * np.asarray(k, dtype=np.float64) - self.n0) / self.n0
-
-    def index_coords(self, key: Key, border: int = 0) -> np.ndarray:
-        """Level-0 indices of a chunk's sample columns (or rows).
-
-        :param key: the chunk
-        :param border: extra samples on each side
-        :returns: (VERTS + 2 border,) int64 indices for the u axis; the v
-            axis is the same with j for i, see :meth:`grid_indices`
-        """
-        level, _, i, _ = key
-        return (i * QUADS + np.arange(-border, VERTS + border, dtype=np.int64)) << level
 
     def grid_indices(self, key: Key, border: int = 0) -> tuple[np.ndarray, np.ndarray]:
         """:returns: (ka, kb), level-0 indices of the columns and rows, each

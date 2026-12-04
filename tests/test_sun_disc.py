@@ -70,7 +70,10 @@ def test_the_edge_is_antialiased_over_a_pixel():
 def test_the_limb_is_darker_and_redder_and_the_disc_as_bright():
     look = SOLAR_SURFACE
     mu = np.linspace(0.0, 1.0, 2001)
-    light = limb_darkening(mu, look.limb_u, look.limb_v) / look.limb_mean()
+    light = (
+        limb_darkening(mu, look.limb_darkening_linear, look.limb_darkening_quadratic)
+        / look.limb_mean()
+    )
     centre, limb = light[-1], light[0]
     assert (limb < centre).all()
     assert limb[0] / limb[2] > centre[0] / centre[2]  # redder at the limb
@@ -81,7 +84,7 @@ def test_the_limb_is_darker_and_redder_and_the_disc_as_bright():
 
 def test_a_surface_that_gives_no_light_is_refused():
     with pytest.raises(ValueError, match="no light"):
-        replace(SOLAR_SURFACE, limb_u=(3.0, 3.0, 3.0))
+        replace(SOLAR_SURFACE, limb_darkening_linear=(3.0, 3.0, 3.0))
 
 
 def test_the_cap_is_the_disc_and_a_few_pixels():

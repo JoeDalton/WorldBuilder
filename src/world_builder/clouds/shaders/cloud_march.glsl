@@ -1,8 +1,7 @@
 // A planet's low clouds, raymarched (clouds.march): the view (the reversed
 // camera's whole range) in one march, at a fraction of its resolution. The
-// density field, its lighting and the far field are the billboards' and the
-// deck's (cloud_field.glsl, cloud_shading.glsl); the march replaces their
-// overdraw: each pixel steps along its own ray through the slab, from the near
+// density field, its lighting and the far field are shared with the deck
+// (cloud_field.glsl, cloud_shading.glsl): each pixel steps along its own ray through the slab, from the near
 // plane to the scene (the view's depth, last frame's), and stops once the
 // cloud is opaque: a
 // cloud near the camera spares the march the clouds behind it.
@@ -59,13 +58,13 @@ uniform int   uGenusMask;        // the genera drawn, a bit each, the high gener
 uniform int   uLayerCount;       // a genus's detail levels (its bands, then its far one)
 uniform sampler2D uBlueNoise;    // march.blue_noise, 64 x 64, the steps' jitter
 uniform int   uFrame;            // this pixel's visits: moves its steps' jitter (march.visit_of)
-// The edges' billows (what the billboards' sprites carry): a fine billowy
+// The edges' billows (what the billboards' sprites carried): a fine billowy
 // noise, uDetailScale times the field's first octave, moving the threshold
 // by up to uDetailErosion of its window, about its mean uBillowMean.
 uniform float uDetailScale;
 uniform float uDetailErosion;
 uniform float uBillowMean;
-uniform float uBillowGain;       // march.billow_stats: the blobs' spread, as the ridged noise's
+uniform float uBillowGain;       // march.billow_gain: the blobs' spread, as the ridged noise's
 uniform float uBillowRawMean;    // the noise volume's own mean
 // The billows bent by a curl noise (noise.curl_noise_volume, RGB as (c + 1) / 2):
 // by up to uCurlStrength of the billows' noise units, its features uCurlFrequency
@@ -74,8 +73,17 @@ uniform sampler3D uCurlNoise;
 uniform float uCurlStrength;
 uniform float uCurlFrequency;
 uniform ivec2 uBlock;            // view pixels per march pixel, across and up
+// The clouds' highest top over each texel and its neighbours, metres above
+// sea level, a channel a sky band (march.cloud_top_cube; nearest), 0 where
+// no genus of the band has coverage; and how far along the ground a texel's
+// value holds (march.cloud_top_skip), metres.
+uniform samplerCube uCloudTops;
+uniform float uCloudTopSkip;
 uniform ivec2 uOffset;           // the pixel traced in each block this frame
 uniform vec2  uViewSize;         // the view, pixels
+// The swirls' variant's rectangle (NDC: x0, y0, x1, y1; past the view:
+// none): it draws within, the plain march outside (march.set_swirl_rect)
+uniform vec4  uSwirlRect;
 
 layout(location = 0) out vec4 fragColour;
 layout(location = 1) out vec4 fragDistance;
@@ -149,6 +157,8 @@ const float BILLOW_FINER_WEIGHT = 0.5;
 // the density of its mean. Thresholding the mean drew far clouds as smooth
 // sharp blobs (their outline the coarse octaves' alone); widening it leaves
 // their edges soft and frayed, as the detail averaged over a pixel would.
+float billowAt(Field f, vec3 p, float unit, float footprint, int phase);
+
 float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     float unit = NOISE_FEATURE_UNITS / f.noiseScale.x;
     vec2 kept = vec2(resolved(unit / f.octaveScales.z, footprint),
@@ -183,14 +193,30 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     if (most <= 0.0 || window <= 0.0) {
         return most;
     }
-    vec3 coord = BILLOW_TURN * ((p * f.noiseScale + f.noiseOrigin)
-                                * (f.octaveScales.x * uDetailScale));
-    // Bent by the curl noise: the lumps swirl instead of sitting on the value
-    // noise's lattice (divergence-free, so their mean and spread hold).
-    if (uCurlStrength > 0.0) {
-        vec3 bend = texture(uCurlNoise, coord * (uCurlFrequency / noiseSize)).rgb;
-        coord += uCurlStrength * (2.0 * bend - 1.0);
+    // The swirl's two phases' where both weigh (cloud_swirl.glsl), in a loop:
+    // the billows' code once
+    int phases = swirlBlends(p) ? 2 : 1;
+    float billow = 0.0, first = 0.0;
+    for (int k = 0; k < phases; k++) {
+        billow = billowAt(f, p, unit, footprint, phases == 2 ? k : SWIRL_HEAVIER);
+        if (k == 0) first = billow;
     }
+    if (phases == 2) billow = swirlBlend(first, billow, uBillowMean);
+    return max(smoothstep(f.threshLo, f.threshHi, raw - window * billow) * fill, shelf);
+}
+
+// The billows' value at p (marchDensity's), at a swirl phase.
+float billowAt(Field f, vec3 p, float unit, float footprint, int phase) {
+    vec3 coord = BILLOW_TURN * (noiseCoordAt(f, p, phase) * (f.octaveScales.x * uDetailScale));
+    // Bent by the curl noise: the lumps swirl instead of sitting on the value
+    // noise's lattice (divergence-free, so their mean and spread hold). The
+    // swirls ride with the cloud; the lumps boil through them
+    // (f.billowShift: clouds.motion), and deform as they pass.
+    vec3 bend = vec3(0.5);
+    if (uCurlStrength > 0.0) {
+        bend = texture(uCurlNoise, coord * (uCurlFrequency / noiseSize)).rgb;
+    }
+    coord += f.billowShift + uCurlStrength * (2.0 * bend - 1.0);
     // Round lumps: two scales of the noise itself, carving where it is high.
     // (The ridged noise, 1 - |2n - 1|, carved along sheets, which show as
     // streaks across a cloud seen edge-on.) Its mean and spread are the ridged
@@ -199,9 +225,8 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     finer = mix(uBillowRawMean, finer,
                 resolved(unit / (f.octaveScales.x * uDetailScale * BILLOW_FINER_SCALE),
                          footprint));
-    float billow = uBillowMean + uBillowGain * (sampleNoise(coord) - uBillowRawMean
-                                                + BILLOW_FINER_WEIGHT * (finer - uBillowRawMean));
-    return max(smoothstep(f.threshLo, f.threshHi, raw - window * billow) * fill, shelf);
+    return uBillowMean + uBillowGain * (sampleNoise(coord) - uBillowRawMean
+                                        + BILLOW_FINER_WEIGHT * (finer - uBillowRawMean));
 }
 
 #ifdef CLOUD_HIGH
@@ -218,9 +243,13 @@ uniform vec3 uHighCap;
 // the cirrostratus's halo and z the cirrus's (genera.HighOptics.halo), w:
 // the cirrus's tufts' mean (march.cirrus_means).
 uniform vec4 uHighShape;
-// The cirrostratus's and the cirrocumulus's stretch axis: the upper wind
-// at the genera's focus, planet frame, unit (genera.high_jet).
+// The cirrocumulus's rows' axis, and the high layer's where the upper wind
+// is calm: the upper wind at the genera's focus, planet frame, unit
+// (genera.high_jet). (The cirrus and the cirrostratus follow the wind's own
+// form: highWind.)
 uniform vec3 uHighJet;
+// The high layer's wind turn (clouds.motion: CloudMotion.high_spin).
+uniform mat3 uHighSpin;
 uniform vec4 uHighPhase;  // noise.phase_weights of its optics, and its forward g
 uniform vec4 uHighLight;  // x: its multiple scattering, y: its shadow strength
 
@@ -233,7 +262,7 @@ const float THIN_GRAZING_PATH = 4.0;
 const float HIGH_MIN_INCIDENCE = 0.05;
 
 // The cirrostratus (march.CS_*): a veil with features CS_FEATURE metres
-// across the jet, CS_STRETCH times longer along it, its density moved about
+// across the upper wind, CS_STRETCH times longer along it, its density moved about
 // 1 by CS_VEIL_GAIN of the noise's spread; faint fibres CS_FIBRE metres
 // across, CS_FIBRE_STRETCH times longer, CS_FIBRE_GAIN.
 const float CS_FEATURE = 25000.0;
@@ -252,12 +281,6 @@ const float CC_RIPPLE = 600.0;
 const float CC_RIPPLE_GAIN = 1.0;
 const float CC_FILL = 4000.0;
 const float CC_FILL_GAIN = 2.0;
-
-// p squeezed along the jet by stretch: features stretch times longer
-// along it (as recipePosition does along the recipe genera's axis).
-vec3 alongJet(vec3 p, float stretch) {
-    return p - dot(p, uHighJet) * (1.0 - 1.0 / stretch) * uHighJet;
-}
 
 // ── The cirrus (march.CI_*; clouds.md, "The cirrus") ──
 // The upper wind (genera.high_wind_cube): xyz the wind (planet frame, the
@@ -511,13 +534,22 @@ float cirrusStreaks(vec3 q, vec3 dir, float pixel, float cover) {
 
 // The cirrostratus's veil at the sheet point q, footprint metres there
 // (march.slab_footprint): nearly uniform, about 1, slow swells and faint
-// fibres along the jet, each faded out where the footprint does not
+// fibres along the upper wind (highWind: across it the stream function, as
+// the cirrus's, so they curve with the flow: round a tropical cyclone's
+// canopy, along its outflow), each faded out where the footprint does not
 // resolve it.
 float cirrostratusVeil(vec3 q, float footprint) {
-    float swell = sampleNoise(alongJet(q, CS_STRETCH) * (NOISE_FEATURE_UNITS / CS_FEATURE)
-                              + vec3(0.71, 0.23, 0.47) * noiseSize) - uBillowRawMean;
-    float fibre = sampleNoise(alongJet(q, CS_FIBRE_STRETCH) * (NOISE_FEATURE_UNITS / CS_FIBRE)
-                              + vec3(0.17, 0.83, 0.29) * noiseSize) - uBillowRawMean;
+    vec4 wind = highWindAt(q);
+    vec3 up = normalize(q);
+    vec3 flow = wind.xyz - dot(wind.xyz, up) * up;
+    float speed = length(flow);
+    vec3 across = cross(up, speed > 1e-4 ? flow / speed : uHighJet);
+    float swell = sampleNoise(cirrusFlow(q, wind.w, across, speed, vec3(0.0), CS_FEATURE,
+                                         CS_FEATURE * CS_STRETCH, vec3(0.71, 0.23, 0.47)))
+                - uBillowRawMean;
+    float fibre = sampleNoise(cirrusFlow(q, wind.w, across, speed, vec3(0.0), CS_FIBRE,
+                                         CS_FIBRE * CS_FIBRE_STRETCH, vec3(0.17, 0.83, 0.29)))
+                - uBillowRawMean;
     return max(0.0, 1.0 + CS_VEIL_GAIN * swell * resolved(CS_FEATURE, footprint))
          * max(0.0, 1.0 + CS_FIBRE_GAIN * fibre * resolved(CS_FIBRE, footprint));
 }
@@ -614,6 +646,7 @@ float macroCover(float c, vec3 p, float footprint, float mean) {
     if (kept < 0.02) {
         return c;
     }
+    p = uCloudSpin * p;  // the far masses go with the wind too
     vec3 q = p * (NOISE_FEATURE / MACRO_FEATURES.x) + MACRO_OFFSET;
     vec3 r = OCTAVE_3_TURN * (p * (NOISE_FEATURE / MACRO_FEATURES.y)) + OCTAVE_2_OFFSET;
     float z = (k0 * (sampleNoise(q) - mean) + k1 * (sampleNoise(r) - mean))
@@ -691,20 +724,26 @@ void highCrossing(vec2 seg, vec3 dir, inout float transmittance,
     // without the step's: the samples are no comb of steps)
     float perMetre = uPixelAngle / sqrt(float(uBlock.x * uBlock.y));
     vec3 up = normalize(q);
+    // The patterns ride the upper wind (uHighSpin: clouds.motion), read at
+    // the turned point (not swirled round a cyclone's eye: its canopy's
+    // streaks follow the local upper wind, highWind, and the swirls' code
+    // costs the march's registers); their coverage (above) and light
+    // (below) at q.
+    vec3 drifted = uHighSpin * q;
     vec3 density = vec3(0.0);
     if (cover.r > 0.0) {
         // The coverage thins the patches (cirrusStreaks): its density only
         // fades in at the coverage's edge
         density.r = smoothstep(0.0, CI_COVER_EDGE, cover.r)
-                  * cirrusStreaks(q, dir, ts * perMetre, cover.r);
+                  * cirrusStreaks(drifted, dir, ts * perMetre, cover.r);
     }
     // The sheet's footprint: stretched along the view by the slant
     float footprint = ts * perMetre / max(abs(dot(up, dir)), HIGH_MIN_INCIDENCE);
     if (cover.g > 0.0) {
-        density.g = cover.g * cirrostratusVeil(q, footprint);
+        density.g = cover.g * cirrostratusVeil(drifted, footprint);
     }
     if (cover.b > 0.0) {
-        density.b = cover.b * cirrocumulusGrains(q, footprint);
+        density.b = cover.b * cirrocumulusGrains(drifted, footprint);
     }
     vec3 parts = uHighExtinction * density * min(len, THIN_GRAZING_PATH * uHighSlab.y);
     float total = parts.r + parts.g + parts.b;
@@ -786,7 +825,7 @@ float interleavedGradient(vec2 pixel) {
 // where a pixel spans more than the clouds' features, their expected
 // coverage (the deck's) as a homogeneous slab whose vertical crossing takes
 // the deck's alpha. Out: how much of its own self-shadowing the sample keeps
-// (shading: 0 its averages, cloudRadiance) and its far coverage.
+// (shading: 0 its averages, cloudRadianceAt) and its far coverage.
 float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
                    out float shading, out float farCoverage) {
     if (((uGenusMask >> g) & 1) == 0) {
@@ -843,6 +882,55 @@ float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
     return density;
 }
 
+// How far along a ray a band's genera (a bit each) all keep their shapes
+// (genusDensity's shading 1: a pixel under 0.15 of the feature): beyond, a
+// genus's far mean fills its whole slab, which emptySkip must not cut (a far
+// convective field's mean packed under its local top instead aliased into
+// blocks seen from orbit, the march's long far steps hitting or missing it).
+float nearReach(int genera) {
+    float reach = 1e30;
+    for (int g = 0; g < MAX_GENERA; ++g) {
+        if (((genera >> g) & 1) == 0) {
+            continue;
+        }
+        Field f = getField(g * DETAIL_LEVELS);  // its levels share the scale
+        float feature = NOISE_FEATURE_UNITS / (f.noiseScale.x * f.octaveScales.x);
+#ifdef CLOUD_RECIPES
+        if ((f.recipe & RECIPE_WORLEY) != 0) {
+            feature = min(feature, f.cellSize);
+        }
+#endif
+        reach = min(reach, 0.15 * feature / uPixelAngle);
+    }
+    return reach;
+}
+
+// Clear air (empty-space skipping): a sample above its band's highest
+// cloud top there (uCloudTops) has no cloud, and neither has the sky within
+// uCloudTopSkip of it along the ground and above that top. Returns how far
+// along the ray (unit dir) from p that holds, 0 where p may hold a cloud:
+// rising, the ground's reach; sinking, until the ray could come down to the
+// top (a straight line's height stays above its tangent's, on the safe
+// side). The march's steps through a convective band's 8 km above
+// fair-weather cumulus, or where its weather has no coverage, were most of
+// the genera's cost (95 % of their steps; clouds.md, "Empty-space
+// skipping").
+float emptySkip(vec3 p, vec3 dir, int band) {
+    if ((uCloudDebug & 32768) != 0) {
+        return 0.0;  // no skipping (comparisons)
+    }
+    float above = heightOf(p) - texture(uCloudTops, p)[band];
+    if (above <= 0.0) {
+        return 0.0;
+    }
+    float mu = dot(dir, normalize(p));
+    float skip = uCloudTopSkip / sqrt(max(1.0 - mu * mu, 1e-6));
+    if (mu < 0.0) {
+        skip = min(skip, above / -mu);
+    }
+    return skip;
+}
+
 // Whether the light taken litAt metres along the ray is stale at t
 // (uLightRefresh): t past growth x litAt and past litAt + the least distance.
 bool lightStale(float t, float litAt) {
@@ -850,6 +938,7 @@ bool lightStale(float t, float litAt) {
         && t > max(uLightRefresh.y * litAt, litAt + uLightRefresh.x);
 }
 
+#ifndef CLOUD_FLASH_PASS  // cloud_flash_pass.glsl has a main of its own
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy) * uBlock + uOffset;
     if (any(greaterThanEqual(vec2(pixel), uViewSize))) {
@@ -858,6 +947,12 @@ void main() {
     // A recipe genus's far edges widen as the field's (edgeWidening)
     recipeWiden = (uCloudDebug & 4096) == 0;
     vec2 ndc = (vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0;
+    bool swirled = all(greaterThanEqual(ndc, uSwirlRect.xy)) && all(lessThan(ndc, uSwirlRect.zw));
+#ifdef CLOUD_SWIRL
+    if (!swirled) discard;
+#else
+    if (swirled) discard;
+#endif
     vec3 nearPoint = unproject(vec3(ndc, depthNearZ()));
     vec3 farPoint = unproject(vec3(ndc, depthFarNdc()));
     vec3 dir = normalize(farPoint - nearPoint);
@@ -1042,6 +1137,7 @@ void main() {
         // a test of the band per sample, cost 0.1-0.6 ms more between the
         // towers (cloud_bench --genera, 2560 x 1440).
         bool alone = (genera & (genera - 1)) == 0;
+        float skipReach = nearReach(genera);  // emptySkip's
         int only = 0;  // its genus
         while (only < MAX_GENERA - 1 && ((genera >> only) & 1) == 0) {
             ++only;
@@ -1055,8 +1151,14 @@ void main() {
             }
             float t = a + dt * jitter;
             steps++;
-            int level = layerAt(t);
             vec3 p = camPos + dir * t;
+            float skip = t < skipReach ? emptySkip(p, dir, bandOf[s]) : 0.0;
+            if (skip > 0.0) {
+                a = max(a + dt, t + skip);
+                ++emptySteps;
+                continue;
+            }
+            int level = layerAt(t);
             float shading, farCoverage;
             int layer = only * DETAIL_LEVELS + level;
             if (layer != current) {
@@ -1112,8 +1214,14 @@ void main() {
             }
             float t = a + dt * jitter;
             steps++;
-            int level = layerAt(t);
             vec3 p = camPos + dir * t;
+            float skip = t < skipReach ? emptySkip(p, dir, bandOf[s]) : 0.0;
+            if (skip > 0.0) {
+                a = max(a + dt, t + skip);
+                ++emptySteps;
+                continue;
+            }
+            int level = layerAt(t);
             float shading, farCoverage;
             float height = heightOf(p);
             float sigma = 0.0;
@@ -1207,8 +1315,7 @@ void main() {
     if ((uCloudDebug & 8) != 0) {
         colour = vec3(0.8);
     } else {
-        // No air of its own planet in front of the cloud, unlike the
-        // billboards': a marched cloud keeps its own colour at any distance
+        // No air of its own planet in front of the cloud: a marched cloud keeps its own colour at any distance
         // (atmosphere.md, "Clouds at the horizon"). The sun's reddening is in
         // its light already. Another planet's air (the camera's, this planet
         // seen from its ground) dims it and adds its light, as over that
@@ -1221,3 +1328,4 @@ void main() {
     fragColour = vec4(colour * alpha, alpha);  // premultiplied "over"
     fragDistance = vec4(weightedDistance / covered / KM, sceneKm, 0.0, 1.0);
 }
+#endif  // CLOUD_FLASH_PASS

@@ -28,15 +28,14 @@ A planet's clouds are one part,
 [`PlanetClouds`](../../src/world_builder/clouds/planet.py), drawn as two layers
 by two techniques:
 
-- a **volume**: the low clouds, cumulus by default (any `CloudType`), or the
-  [genera](#genera), raymarched as one union
+- a **volume**: the low clouds, the [genera](#genera) (the convective
+  clouds alone at LOW and MID), raymarched as one union
   ([`march.py`](../../src/world_builder/clouds/march.py), `CloudMarch`) from
   the ground to orbit. It needs the depth camera
   (`PlanetClouds.use_depth_camera`, which a `World` calls). Around it:
   - [`field_setup.py`](../../src/world_builder/clouds/field_setup.py): what
     the field is built from, shared by the march and its tables: the noise
-    volume (`_noise`), the resolved field and its weather (`planet_field`,
-    `planet_weather`), the coverage calibration (the column peaks, `_peaks`,
+    volume (`_noise`), a genus's resolved field (`planet_field`), the coverage calibration (the column peaks, `_peaks`,
     and the shift tables by depth), the deck's light table, the march's
     distance bands of octaves (`OctaveBand`, `octave_bands`) and
     `sun_visibility`, the clouds' shade on the CPU for what the CPU lights;
@@ -44,9 +43,9 @@ by two techniques:
     lays the march's result over the view (`composite_card`);
   - [`deck.py`](../../src/world_builder/clouds/deck.py): the **deck**, a
     sphere at mid-slab carrying the far field (`deck_mesh`, `deck_shader`,
-    its bin `CLOUD_BIN`), drawn only in the sea's reflection;
+    its bin `DECK_BIN`), drawn only in the sea's reflection;
     `shaders/cloud.frag` is its fragment stage;
-- optionally (`PlanetClouds(cirrus=True)`), the weather's **cirrus** in the
+- with `GeneraSpec.cirrus_weather` (a world's clouds always), the weather's **cirrus** in the
   march's [high layer](#the-high-layer), streaks along the upper wind.
 
 The part checks the rules the layers must keep (`check_layers`): the high
@@ -86,7 +85,7 @@ like:
 
   Coverage is not orthogonal to cloud type. Thresholding a 1/f field is a
   percolation transition: low coverage gives isolated puffs, high a connected
-  sheet with holes (`CUMULUS` at 0.9 is genuinely stratus-like). It costs
+  sheet with holes (a convective genus at 0.9 is genuinely stratus-like). It costs
   too: a covered column is also cloudy over a taller stretch of its slab, so
   more of the march's steps land in cloud and fewer rays turn opaque early
   over open sky.
@@ -133,9 +132,9 @@ like:
 [`cloud.py`](../../src/world_builder/clouds/cloud.py) holds the types and
 what they cost:
 
-- **`PRESETS`** maps `CloudType` (`CUMULUS`/`STRATUS`/`CIRRUS`/`CUMULONIMBUS`,
-  and `CONVECTIVE`, [the genera](#genera)'s) to a `CloudSpec`: a field and its
-  optics. Every shape parameter lives in the field.
+- **`PRESETS`** maps `CloudType` (`CONVECTIVE` and `STRATUS`, the
+  [genera](#genera)'s fields, and `CIRRUS`, the high layer's ice optics) to a
+  `CloudSpec`: a field and its optics. Every shape parameter lives in the field.
 - **Extinction** is the field's own: the view ray takes the field's density
   per metre of path, times `VIEW_EXTINCTION_SCALE` (below), and the sun march
   the field's density unscaled. (The billboards, removed 2026-11-15, had to
@@ -254,8 +253,12 @@ field where it is and has no shells to crossfade.
 [`genera.py`](../../src/world_builder/clouds/genera.py) adds the low and
 middle genera (stratus, stratocumulus, nimbostratus, altostratus and
 altocumulus) and the convective continuum from fair-weather cumulus through
-congestus to cumulonimbus (`PlanetClouds(genera=GeneraSpec(...))`, `CloudLook.genera`,
-a world file's `clouds.genera`; opt-in in `cloud_bench.py --genera`). Its maps are
+congestus to cumulonimbus (`PlanetClouds(genera=GeneraSpec(...))`; a world's clouds always, from its
+`climate` (`climate.genera_spec`), the genera drawn capped by
+`CloudSettings.genera`: `convective` (the convective clouds alone, the
+cheapest), `stratiform`, `all`; `cloud_bench.py` draws the convective
+clouds alone unless `--genera`). It is the only path: the one-type march
+(a lone cumulus field, `cloud_type` and `cirrus`) was removed 2026-12-04. Its maps are
 the weather's (`weather.synoptic_cube`, see [the weather](atmosphere.md)): the
 convective coverage, depth and anvil shelf from its fronts, lows, highs and
 tropical cyclones, and two genera's coverage (`genera.WEATHER_GENERA`,
@@ -427,7 +430,7 @@ genera): a cloud's depth, which sets its top, changes over tens of metres, and
 read once a kilometre it showed as horizontal bands across every cloud seen
 level (a step in its sun depth and sky reach at each read). The fair-weather
 march kept the kilometre until the synoptic weather made its depth change as
-fast; the bands came back on the shipped worlds (`genera: null`).
+fast; the bands came back on the shipped worlds (then without genera).
 
 **The depth** (`DensityField.min_top`, `anvil`, `cell_weight`, all neutral
 by default):
@@ -562,7 +565,7 @@ cumulus from 1 km over the start, along its bearing; a low sheet (St, Sc,
 Ns) from 60 m over the ground under its centre, looking along its bearing 6
 degrees over its far edge (its underside the ceiling, its outline in the
 lower third); the altostratus from by its near edge, looking at it against
-the sun (`SHOWCASE_AGAINST_SUN`: its "ground glass"); the altocumulus from
+the sun (its "ground glass"); the altocumulus from
 under its centre, as the low sheets (its pattern of patches is its
 identity). From the start the
 stratus, 38 km off, was a line 1.5 degrees up; from just outside its near
@@ -574,8 +577,7 @@ takes 8.6-12.5 ms, above the showcase's 60 FPS: the cumulus row 12.2-12.5
 ms, the southern sheets 8.6 (St) to 10.4 ms (Sc) (performance §37, "Phase
 5 summary").
 
-**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear; it is
-the genus framework's, docs/superpowers/plans/2026-11-15-cloud-genera.md).
+**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an
 anvil shelf where they are deepest, but are not yet stretched downwind as a
 feature's is. The plume is straight: the wind is read at the tower, not
@@ -702,8 +704,7 @@ sheet hid the sun; now its disc shows, dimmed, and the far table lets
 8-60 % of the noon sun through a full sheet, tested) and lit as ice
 (`GenusPreset.optics`: sky fill 0.2, an ice cloud's forward lobe). Its slab
 sits above the altocumulus's 3.5-3.8 km: a sample inside two genera's
-slabs evaluates both. Its showcase pose looks at it against the sun
-(`terrain_shots.SHOWCASE_AGAINST_SUN`).
+slabs evaluates both. Its showcase pose looks at it against the sun.
 
 A faint contour crossed the sheet near that pose's far side, in the
 flat-colour debug view too (an alpha step, not lighting). Not the steps
@@ -837,8 +838,7 @@ anvil's top and the high layer never share a sample. Real cirrus spans about
 6-12 km at mid-latitudes; here it must clear the anvils. Inside the slab one
 band could give each genus a height of its own later.
 `planet.check_layers` refuses a high slab whose base is not above the union's
-top, or whose top is not inside the air (with the weather's cirrus, without
-genera too: `check_layers(..., cirrus=True)`). `PlanetClouds.top_radius`
+top, or whose top is not inside the air. `PlanetClouds.top_radius`
 counts the high slab while it is drawn.
 
 Rejected:
@@ -915,11 +915,10 @@ the sun's outline plain through it, its 22° halo):
   genera's focus (`GeneraSpec.wind`, else `upper_wind_at`), one axis for the
   whole layer, as the recipe genera's shared axis. Far from the focus
   (thousands of kilometres) the stretch drifts off the local wind. The
-  cirrus follows the wind's own form on the GPU (below); the cirrostratus
-  and the cirrocumulus keep the one axis (their stretch, `alongJet`, and
-  the cirrocumulus's ripple phase, `dot(q, jet)`, are linear in the
-  position: with an axis that turns over the planet, `|q|` of 600 km times
-  its turn would shear them).
+  cirrus and the cirrostratus follow the wind's own form on the GPU
+  (`highWind`, below); the cirrocumulus keeps the one axis (its ripple
+  phase, `dot(q, jet)`, is linear in the position: with an axis that turns
+  over the planet, `|q|` of 600 km times its turn would shear it).
 
 **The cirrocumulus** (`cover.b`; the WMO: small white flakes, grains or
 ripples without shading, regularly arranged, each under 1° wide):
@@ -1064,15 +1063,11 @@ Its poses stand under its near edge, 55 km north
 `genus_cirrus_overhead` (under its centre, straight up: its pattern
 top-down), `genus_cirrus_grazing` (10° up).
 
-**The weather's cirrus** (`CloudLook.cirrus`): the
+**The weather's cirrus**: the
 planet's cirrus, from `weather.cirrus_cover_map` and the upper wind, is
-the march's (`PlanetClouds(cirrus=True)`, `CloudLook(cirrus=True)`). With
-the genera it sets `GeneraSpec.cirrus_weather`: the cover map fills cube
-B's channel 1, under the features, and compiles the high layer. Without
-genera (one cloud type: a `CloudLook` without `genera`, `cloud_bench.py`) the march takes a high layer of the weather's cirrus
-alone (`genera.weather_cirrus`: a `GeneraSpec` with no genus and no
-feature, only its high layer read), over its one type, on the clouds' own
-weather. It is left off in the showcase, which has a cirrus feature of its
+the march's when `GeneraSpec.cirrus_weather` is set (a world's clouds
+always): the cover map fills cube B's channel 1, under the features, and
+compiles the high layer. It is left off in the showcase, which has a cirrus feature of its
 own, which the weather's would bury.
 
 `PlanetClouds.set_genus_visible("cirrus", ...)` shows or hides the march's cirrus, the weather's and the
@@ -1258,6 +1253,34 @@ cloud). Here each pixel steps along its own ray:
   maximum somewhere in any 500 m, so no bound on it falls under the
   threshold (the exact bound, from the texels each octave's filter
   touches, did in 0.004 % of the cells).
+- **Empty-space skipping** (`emptySkip`; `march.cloud_top_cube`): what *can*
+  be proven clear is the sky the weather leaves empty, where a genus has no
+  coverage, and above a convective field's local top (its convective depth's,
+  `noise.top_fraction`; the slab's where an anvil spreads). A coarse cube map
+  (`uCloudTops`, 64 texels a face, about 14 km on a 600 km planet) holds, for
+  each sky band, the highest its genera reach over each texel *and its
+  neighbours* (pooled from the weather, then dilated a texel all round,
+  across the faces' seams). A sample above it is in clear air, and so is
+  everything within `cloud_top_skip` of it along the ground at that height
+  (a texel's narrowest span, less a margin): the march jumps that far along
+  the ray (or down to the map's top, for a descending ray), one texture read
+  instead of the field's. The steps' grid is unchanged where it samples: a
+  skipped stretch only moves the next sample to the first step past it. The
+  test (`test_clouds_top_map.py`) checks that no point within the skip reads
+  a higher top than the sample's texel. It is built once with the weather.
+  It skips only out to where the band's genera keep their shapes
+  (`nearReach`: genusDensity's shading still 1): farther, a genus's far mean
+  fills its whole slab as a homogeneous haze, which the skip must not cut.
+  (Packing that mean under the local top instead aliased into blocks seen
+  from orbit, the far steps hitting or missing a thin layer.)
+  Why it matters: the march's cost follows its steps through the bands'
+  volume, not the cloud's. The genera's convective band is 8.3 km tall
+  (2,200-10,500 m, for the towers) against the old one-type cumulus's 1 km, and the
+  stratus adds a second band; at the same weather 95 % of the genera's
+  steps were in clear air, 77-88 % of them above the local top seen from
+  above, 92 % under no cover seen from the ground. With the skip the genera's
+  march costs about what that one-type march did (see "What it costs").
+  `uCloudDebug` bit 32768 turns it off, for comparisons.
 - **The field** with the octaves of its distance band
   (`CloudSettings.shell_octaves` over the `octave_bands` bands of
   `field_setup.octave_bands`, each twice as far as the last; a band's
@@ -1389,9 +1412,8 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    flies (a lumpy anvil's base at a grazing angle from inside the slab), and
    the clamp cut that lag into grain wherever its box of noisy samples
    happened to be narrow. Unreal's clouds refresh each pixel once a cycle for
-   flying through them. `CloudSettings.march_refresh_moving` (off) traces
-   twice the pixels while moving (`MOVING_BLOCKS`, back after `MOVING_HOLD`
-   still frames): no less grain measured, each sample as noisy. The samples'
+   flying through them. (Tracing twice the pixels while moving was tried and
+   removed: no less grain measured, each sample as noisy.) The samples'
    mean and spread are taken over the 4 × 4 about the pixel, each weighted by
    a radial bump of its distance, (1 − (d / 2)²)², nothing from two samples
    away (`STATS_REACH`; `march.stats_window` on the CPU): a sample enters and
@@ -1427,13 +1449,16 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    returned lies in front. The resolved distance alone lagged the fresh
    samples, and flying forward it put the clouds behind the ground under them:
    the depth test cut 90 % of a stratus and slid its edge against the
-   mountains, and a fast descent lost half its clouds (performance.md §28;
-   `CloudMarch` layers' `scene_cut` switches it off, to compare).
+   mountains, and a fast descent lost half its clouds (performance.md §28).
 
 **Their shadow on the ground** comes from one more pass of the march's
 (`_GroundShadow`, `ground_shadow.frag`): from the same depth (the view's,
 last frame's), at half the view's resolution, the clouds' shadow at each texel's scene point (all the
 genera's: `planetCloudShadow`, as the terrain's per pixel), and the distance there.
+Ground under the bands reads the shadow maps; ground inside the bands' shell
+(above the lowest base: 600 m with the stratus) reads their levels past it
+(`cloudMapLevelsAt`, as the clouds' own lighting), and marches only where the
+maps do not hold it: marching there cost the genera 0.4 ms at `clouds_low`.
 The terrain and the sea read it back by their distance (`groundShadowAt`) and
 shade it per pixel only where no texel agrees, and in the sea's reflection
 (shadows.md, "The clouds' shadow on the view's ground"; performance.md §33).
@@ -1445,7 +1470,240 @@ in pixels.
 
 **What it costs** (performance §20, §23, §32, §35): measured against the
 billboards while they lived, 1.3-2 times their cost over open sky on a weak
-GPU, the same inside the slab, two-fifths in a dense cloud.
+GPU, the same inside the slab, two-fifths in a dense cloud. The `convective`
+cap (LOW, MID) against `stratiform` (HIGH) and the one-type cumulus march it
+replaced, three_planets at HIGH settings, 2560 x 1440, median frame of 120,
+2026-12-04 (`frame_profile.py --genera`): ground 11.1 / 12.2 / 11.6 ms,
+in_clouds 10.3 / 11.2 / 9.9, clouds_low 11.6 / 12.2 / 12.8, high 8.9 / 9.4 /
+9.0: the convective clouds alone cost what the cumulus field did.
+
+## Motion
+
+[`motion.py`](../../src/world_builder/clouds/motion.py) moves the clouds
+with the game time: the world's clock (`load_world(clock=...)`, a callable
+returning seconds, frozen while the game is paused: SpaceFlight's
+`GameTimeManager.get_current_time`; `world_builder.clock.RealTimeClock` for
+an app without one). The clouds at a time are a pure function of it: no state
+builds up on the GPU, a game can jump to any time, and the CPU's mirrors
+(`density_on_sphere` and the rest) stay exact. The design and the literature:
+[the design](../superpowers/specs/2026-12-02-cloud-motion-design.md).
+
+**The weather stays where it is**: the weather, coverage and genus cubes do
+not move (rebuilding them takes seconds). Only the noise the clouds are cut
+from moves through them, so clouds form at the upwind edges of the covered
+areas and fade at the downwind ones. Measured on the CPU (10 m/s, a 40 km
+square of cumulus): 1 % of the cloud columns appear and 1 % vanish a minute
+beyond what the wind carried, 5 % in ten minutes; at the planet's steepest
+coverage edge 16 % vanish in ten minutes. Nothing pops: the life of the sky
+is the morph and the boiling below, not the edges. A hand-placed feature (a
+cumulonimbus) stays where it is while its turrets drift through it.
+
+Three motions, each an offset in noise space, so none costs a texture fetch
+(`CloudWind`, world file `climate.weather.clouds.motion`; null: still):
+
+- **The wind**, the weather's own (`motion.weather_winds`, resolved once
+  into `Winds`, `PlanetClouds.winds`): the low clouds' its geostrophic wind
+  aloft (the pressure systems' steering flow,
+  `synoptic.fields.wind(surface=False)`), the high layer's its upper wind
+  (the meandering jets, `genera.upper_wind_at`) at the fastest jet's speed,
+  both read at one point. It turns the whole noise about the
+  planet's centre: the noise is read at `uCloudSpin * p`, the weather at `p`
+  (`noiseCoord`, `recipePosition`, `macroCover`; the cirrus's patterns at
+  `uHighSpin * q`). A rotation keeps every cloud's height anywhere on the
+  sphere (a flat offset would tilt out of the horizontal, 10 degrees at
+  100 km on a 600 km planet). The winds are read at the planet's origin,
+  lat 0 lon 0 (the genera's focus: a world's is the origin), and blow so
+  over the whole planet (one rotation each): a calm there (a high's
+  centre) is a calm everywhere.
+- **The morph** (`morphing_rate_factor`): octave 2 drifts against octave 1, at
+  `MORPH_SHARE` (0.1) of the wind, `MORPH_TURN_DEG` (60 degrees) off it. The
+  shapes change instead of sliding rigidly, as in the two reference
+  Shadertoys the user found (the base and the detail scrolled at different
+  velocities). Octave 1 and the 8 km cell octave go with the wind alone.
+- **The boiling** (`boiling_rate_factor`, a factor on `BOIL_MPS`, metres a second by
+  genus or cloud type: cumulus 1.5, convective 2, cumulonimbus 3,
+  stratocumulus and altocumulus 0.3, altostratus 0.1, stratus, nimbostratus
+  and cirrus 0): octaves 3 and 4 and the march's billows rise through the
+  cloud, each with a sideways churn of its own (`BOIL_PARTS`), so they slide
+  past each other. The billows' curl stays with the cloud, so the lumps
+  deform as they rise through its swirls. The boil's "up" is the vertical
+  where the winds are read: a fixed direction (one varying over the
+  sphere would stretch the noise without bound); far from it the boil leans,
+  adding at most its own speed of sideways drift.
+
+Each offset wraps modulo the noise's tile (64 units; the billows' 640, a
+whole number of tiles for their finer sample at 2.3 times), so the
+precision holds for hours of game time. `uGenusMotion` holds them, four
+`vec4`s a genus slot (`MOTION_ROWS`; the deck's last, genus 0's), written in
+place once a frame (`CloudMarch.set_motion`, from `PlanetClouds.update`).
+
+**The swirls round a hurricane's eye** (`motion.weather_swirls`,
+[`cloud_swirl.glsl`](../../src/world_builder/clouds/shaders/cloud_swirl.glsl);
+[design](../superpowers/specs/2026-12-03-hurricane-look-design.md)). One
+rotation for the planet cannot turn the clouds round a cyclone, so within a
+tropical cyclone's reach the noise point is also turned about the eye's
+axis, before the wind's turn, by `-omega(r) tau`: the storm's own angular
+speed, a table of `noise.SWIRL_SAMPLES` (16) samples dense near the eyewall
+(`Swirl`: the low clouds', from its gradient wind over the whole reach),
+tapering to the rigid wind at the reach (`noise.SWIRL_TAPER`). The high
+layer and the far masses do not swirl (the canopy's streaks follow the
+local upper wind, `highWind`; the storm's bands are in the weather's
+cover): their swirl's code cost the march's registers. A turn that varies with the radius winds the noise
+up, so it is reset: two phases half a period apart (`motion.swirl_phases`,
+`SWIRL_PERIOD_S` 600 s), each turning for at most about a third of it,
+cross-faded twice a period over `SWIRL_FADE` of it each (30 s; 10 % of
+the time in all) by Heitz and Neyret's
+histogram-preserving blend of the raw noise (`swirlBlend`,
+`noise.hp_blend`): the coverage holds, the bands stay where the weather
+draws them and the clouds flow round through them. One phase alone reads
+the noise once; in a fade the view's column and billows read it twice, each in a loop over the phases (the column's code
+once: copies of it cost every sample registers). The sun's and the shadows'
+marches take the heavier phase alone, turned once for the whole march
+(`swirlTurnAt`), and the bakes are made again when it changes, once a half
+period (`motion.stale`). The phase is passed, never kept in a global (a
+global's registers are held across the whole march). Even so the swirls'
+code cost every sample of the march 0.5-1 ms with no storm in view, so it is
+compiled in only where it is needed (`CLOUD_SWIRL`): the march's `_swirl`
+variants (`march.march_fragment`) over the view's rectangle a storm's reach
+can be in (`motion.swirls_in_view`: within the camera's horizon and a cloud
+top's, plus the reach; `motion.swirl_hull`, points round its volume,
+projected by `march.swirl_screen_rect`; `_MarchLayer.set_swirl_rect`: a
+second card under the march's, scissored to the rectangle, the two
+discarding each other's pixels by the same test, `uSwirlRect`), the plain
+march elsewhere; and the light
+volume's and the shadow maps' bakes. The terrain's, the models' and the
+ground pass's shaders read the rigid wind's field (their shadow inside the
+sky bands comes from the bakes). Up to `MAX_SWIRLS`
+(4) storms, the strongest (`CloudMotion.swirls`, `motion.swirl_rows` into
+`uSwirl`, `uSwirlReach`, `uSwirlOmega`, `uSwirlPhase`;
+`shadow_defaults.still_swirls` without). The CPU's mirrors take the
+heavier phase (`DensityField.swirl`, `noise.swirl_points`).
+
+**The bakes follow.** The light volume and the cloud shadow maps hold the
+two coarse octaves. Each keeps the motion it was baked at, and the readers'
+chart turns with the clouds since (`turn_chart_rows`: a chart lookup is
+`dot(p, axis)`, so reading at the clouds' old place is reading with the
+axes turned; no shader change). They are baked again once the clouds turned
+past `SPIN_TOLERANCE` (the sun's own, 0.05 degrees: about 50 s at 10 m/s on
+a 600 km planet) or octave 2 drifted `DRIFT_TOLERANCE` (150 m) since
+(`motion.stale`): where the fixed weather slid under the clouds the turned
+chart is only close. The light volume's bake keeps the motion it started
+with on its card, as it keeps its sun. The CPU's shade
+(`field_setup.sun_visibility`) marches the moved field
+(`moved_deck_field`) and caches by `SHADE_SECONDS` (2 s) of game time.
+
+**The resolve** reprojects the history from where the clouds were: the
+camera's move less the clouds' over the frame, at the camera's column in
+the slab's middle (`CloudMarch.cloud_move`). Boiling and the morph are left
+to its variance clamp; the high layer's motion is not reprojected.
+
+**Scripts**: the demo runs the clock in real time (`]` / `[` twice or half
+as fast, `O` pause, `BACKSPACE` back to 0; `--cloud-time`, `--time-scale`).
+The shots and benchmarks freeze it at 0 unless asked (`--cloud-time`,
+`--time-scale`), so their pictures and times are as before.
+[`scripts/cloud_timelapse.py`](../../scripts/cloud_timelapse.py) shoots a
+time-lapse from fixed views, a picture every `--step` game seconds.
+
+**Not yet**: the hand-placed features standing still (moving them would mean
+reading the weather's feature discs moved, with their calibration); the
+boil's velocity varying in space (rising by the convective depth, spreading
+at the tops) needs two phases crossfaded with a histogram-preserving blend
+(the design's phase 2), one more fetch a sample in the cloud's skin; winds varying over the planet (one rotation each, read at one point; only the
+cyclones swirl); a lean of the towers
+downwind.
+
+## Lightning
+
+[`lightning.py`](../../src/world_builder/clouds/lightning.py) puts lightning
+in the storms whose places are known: a `GeneraSpec`'s cumulonimbus features
+(their core) and the weather's THUNDERSTORMS pins (a cluster
+`THUNDERSTORM_RADIUS` cyclone radii wide), `storm_sites`. It follows al-ro's
+"ray marched lightning with a volumetric cloud" (Shadertoy), which has two
+kinds:
+
+- **Bolts**, cloud to ground: a channel from 0.9 of the cloud base down to
+  sea level, its foot straying up to a third of its height from under its
+  top, drawn by the reusable [plasma bolts](plasma.md). The reference's
+  three series of bolts are three channels per storm, a slot each
+  `strike_period` (1.6 s), struck with `strike_chance` (0.12): about 0.2
+  bolts a second a storm.
+- **Internal flashes**: a light jumping about the storm's core five times a
+  second, its size pulsing as `sin(45 t)`, on in half the seconds; and a glow
+  where each lit bolt leaves the cloud (the reference's three at
+  `0.9 * CLOUD_START`), its brightness the bolt's.
+
+Both are a pure function of the game time (`LightningScheduler`: each slot's
+hash), so a frozen clock (`--cloud-time`) holds one strike for shots and
+benchmarks. The clouds' wind carries both (`CloudMotion.carried` from time
+0).
+
+**The flashes light the clouds in a pass of their own, after the march.**
+The reference adds its flashes to each sample's ambient light. Here that
+light would go through the resolve's history (at least 3 % fresh a frame: a
+flash smeared over ~30 frames and dimmed) and, at a 4 x 4 block, reach one
+pixel of 16 a frame. Instead a **flash pass**
+([`cloud_flash_pass.glsl`](../../src/world_builder/clouds/shaders/cloud_flash_pass.glsl):
+`cloud_march.glsl`'s fields and density without its `main`,
+`CLOUD_FLASH_PASS`) draws only while a flash is lit, at an eighth of the
+view's resolution (`march.FLASH_BLOCK`, 8 x 8), with no history: each texel
+takes the cloud its block's middle pixel shows (the resolved distance written
+this frame) and the light of up to `MAX_FLASHES` (4) flashes, the nearest,
+reaching it. A flash's light is its glow `size^2 / (d^2 + size^2)` (1 at its
+core, half a size away), dimmed by the cloud on the way: Beer's law for the
+direct light, and for the light scattered on through the cloud the
+two-stream diffusion's `1 / (1 + 3/4 tau (1 - g))` (g ~0.85), a power of the
+optical depth rather than an exponential, so a thick tower glows through
+where Beer's law alone left it black. The point the pixel shows is lit by
+each flash through five density samples toward it: a flash behind a dense
+lobe comes out dimmer, one near the surface bright, the thin parts let it
+through. (A march along the view ray through the cloud, each sample lit
+through it, was tried: twice the cost, and no prettier.)
+
+The composite (`cloud_flash.glsl`) upsamples the pass by a Gaussian over its
+4 x 4 texels about the pixel, each weighed by how near its cloud's distance
+is to the pixel's (a dark cloud in front of a lit one keeps its own along
+their edge), and adds it to the resolved cloud by its coverage: the cloud's
+display colour decoded (`aces_inverse`), the light added, encoded again
+(`displayAddLight`). Sampled every 8 pixels, the light (a path toward a flash
+crossing a dense lobe or not from one texel to the next) read as steps along
+the texels under plain bilinear upsampling; a flash's light through a cloud
+is soft, so the wider kernel loses nothing.
+
+Measured at 2560 x 1440 (RTX 3070, `cloud_bench.py --genera --cloud-time 7`,
+three flashes lit, against `--no-lightning`; bolts, the scene's light and the
+scheduler included): +0.45 ms under_anvil, +0.26 ms cb_far, +0.55 ms
+between_towers. With none lit (`--cloud-time 11`) the pass is not drawn and
+the frame is the same within noise. `cloud_bench.py --sun AZ EL` (an
+elevation below 0: night) shows them.
+
+### Lightning on the scene
+
+With `CloudSettings.lightning_light` (live; off under LOW) the lit bolts
+light the terrain, its trees and the models
+([`lightning_light.glsl`](../../src/world_builder/shaders/lightning_light.glsl),
+[`lightning_light.py`](../../src/world_builder/lightning_light.py)). A bolt is
+a **line light**, not a point at its middle (which would light a disc under
+a point in the air): the irradiance of a segment of uniform intensity on a
+surface has a closed form (the integral of `(n . l) / r^2` along it: two
+square roots and a few dot products), brightest under its foot and falling
+as `1 / distance`, as a line's light does. The parts of the line behind a
+surface take off what the parts in front add (clamped at 0: exact for a line
+wholly in front). The trees take a quarter of its fluence (the integral of
+`1 / r^2`: one `atan`) per vertex, added to their sky light; the PBR models
+also take a glint, from the line's point nearest the reflected ray (a tube
+light's "representative point"). At most `MAX_BOLT_LIGHTS` (2), the nearest,
+at `LightningRates.bolt_light` (300) per metre at their brightest. The
+internal flashes brighten the sky's light instead (`flash_ambient`: a share of
+a flash's light, by its distance from the camera). No shadows: a shadow map
+from the bolt each strike costs more than a flash of a tenth of a second is
+worth; a surface facing away stays dark. The inputs are shared arrays written
+in place each frame (as the depth convention's), bound on the terrain's root
+and the models'; with nothing lit the shaders take one uniform branch.
+
+`CloudSettings.lightning` switches it (live); `cloud_bench.py --no-lightning`
+compares. Not yet: lightning in the weather's convection without a known
+place (fronts, squall lines: its cumulonimbus is only a field), the bolts'
+feet on the terrain, the flashes lighting the ground, thunder.
 
 ## Testing
 

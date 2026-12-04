@@ -18,16 +18,16 @@ sky and the clouds, so the clouds are most of the frame.
     --timeout          seconds to wait for a pose's clouds to load (default 60)
     --quality          the clouds' preset (CloudSettings), default high
     --march-block      the raymarch's block, BXxBY (1x1, 2x2, 4x2, 3x3, 4x4:
-                       CloudSettings.march_block; --march-resolution 1, 0.5
-                       or 0.25 is 1x1, 2x2 or 4x4), over the preset's
+                       CloudSettings.march_block), over the preset's
     --uniform-coverage the same coverage everywhere (no weather systems,
                        climate or terrain): comparisons that do not depend
                        on where the pose is
     --no-cirrus        no cirrus (the march's high layer: the weather's)
-    --cloud-debug      PlanetClouds.set_debug bits (cloud.frag's uCloudDebug)
-    --genera           the low clouds by genus (clouds.genera's placeholder
-                       maps around the reference point: cumulonimbus,
-                       congestus, stratus) and their poses (below)
+    --cloud-debug      PlanetClouds.set_debug bits (cloud_field.glsl's uCloudDebug)
+    --genera           every genus and the default features round the home
+                       point (cumulonimbus, congestus, stratus) and their
+                       poses (below); without it the convective clouds
+                       alone on the weather's cover
     --move             fly the camera (and the probe) along the view at M
                        metres a frame while timing: reprojection under motion
     --turn             yaw the view T degrees a frame while timing: the
@@ -57,7 +57,7 @@ clouds shown, then hidden; the difference is the clouds' cost.
 On WSL, Mesa picks its CPU rasteriser (llvmpipe) unless told to use the
 GPU: run with ``GALLIUM_DRIVER=d3d12``. The renderer is printed first.
 
-Poses, over the planet's reference point, with the clouds' base at 2.2 km and
+Poses, over the home point, with the clouds' base at 2.2 km and
 the sun at azimuth 210, elevation 35: below (300 m, the horizon), start
 (1.3 km, looking a little up), inside (2.7 km, in the slab), above (4.5 km,
 looking down at the deck), high (20 km), orbit (3 radii up, looking down),
@@ -123,6 +123,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from direct.gui.OnscreenText import OnscreenText
@@ -151,7 +152,7 @@ from world_builder.settings import WorldSettings  # noqa: E402
 from world_builder.sky import Sky, Starfield  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.terrain.workers import ChunkExecutor  # noqa: E402
-from world_builder.world_file import parse_world  # noqa: E402
+from world_builder.world_file import parse_world, shipped_start  # noqa: E402
 
 CLOUD_SKY_LIGHT = 0.35  # the clouds' sky-light share
 CLOUD_BASE = 2200.0  # metres above sea level
@@ -182,7 +183,7 @@ def sun_lighting(azimuth: float, elevation: float) -> tuple[np.ndarray, tuple, t
     return direction, tuple(sun), tuple(sky)
 
 
-#: name -> (altitude, heading, pitch), over the planet's reference point
+#: name -> (altitude, heading, pitch), over the home point
 POSES = {
     "below": (300.0, 0.0, 5.0),
     "start": (1300.0, 0.0, 10.0),
@@ -307,6 +308,7 @@ class CloudBench(ShowBase):
         coverage: float | None = None,
         cloud_debug: int = 0,
         genera: bool = False,
+        clock: Any = None,
     ) -> None:
         super().__init__()
         self.disable_mouse()
@@ -316,10 +318,14 @@ class CloudBench(ShowBase):
         self.settings = settings
 
         self.spec = parse_world(tools.DEFAULT_WORLD).home_body().spec
+        #: Where the poses are (lat, lon degrees)
+        self.point = shipped_start(tools.DEFAULT_WORLD)
         self.radius = float(self.spec.radius_m)
         self.cam_world = np.array([0.0, 0.0, self.radius + 1000.0])
         self._orientation = LQuaternionf()
         self.sun = np.array([0.0, 0.0, 1.0])
+        #: (azimuth, elevation) over every pose's sun (--sun), or None
+        self.sun_override: tuple[float, float] | None = None
 
         world = WorldSettings()
         self.executor = ChunkExecutor(backend="process")
@@ -332,27 +338,26 @@ class CloudBench(ShowBase):
         self.atmospheres.attach_aerial(
             self.win, self.cam, self.camLens, self.sky.sun_input
         )
-        weather = None
-        if coverage is not None:
-            weather = uniform_weather(self.spec, coverage)
-        spec = None
-        if genera:
-            spec = GeneraSpec(
-                weather or WeatherSpec(self.spec),
-                focus_deg=(self.spec.reference_lat_deg, self.spec.reference_lon_deg),
-            )
+        weather = (
+            WeatherSpec(self.spec)
+            if coverage is None
+            else uniform_weather(self.spec, coverage)
+        )
+        # The genera's showcase of features (--genera), or the convective
+        # clouds alone on the weather's cover; the weather's cirrus above
+        spec = GeneraSpec(weather, focus_deg=self.point, cirrus_weather=cirrus)
+        if not genera:
+            spec = replace(spec, features=(), genera=("convective",))
         self.clouds = PlanetClouds(
             self.render,
             self.radius,
             self.executor,
+            spec,
             atmospheres=self.atmospheres,
             atmosphere=0,
             altitude_m=CLOUD_BASE,
-            cirrus=cirrus,
-            planet=self.spec,
-            weather=weather,
             settings=settings,
-            genera=spec,
+            clock=None if clock is None else clock.get_current_time,
         )
         self.clouds.set_debug(cloud_debug)
         self.depth = ReversedDepthCamera(self, near=1.0)
@@ -383,13 +388,11 @@ class CloudBench(ShowBase):
         east: float = 0.0,
         north: float = 0.0,
     ) -> None:
-        """Over the planet's reference point (moved *east* and *north*
+        """Over :attr:`point` (moved *east* and *north*
         metres along the ground): *altitude* metres up, heading and pitch in
         the local frame (degrees), the sun at (azimuth, elevation) as seen
         there."""
-        frame = TangentFrame.at(
-            self.spec.reference_lat_deg, self.spec.reference_lon_deg
-        )
+        frame = TangentFrame.at(*self.point)
         up = frame.up
         distance = math.hypot(east, north)
         if distance > 0.0:
@@ -413,7 +416,8 @@ class CloudBench(ShowBase):
         altitude, heading, pitch, *offset = {**POSES, **GENERA_POSES}[name]
         if altitude is None:
             altitude = 2.0 * self.radius
-        self.place(altitude, heading, pitch, SUNS.get(name, (210.0, 35.0)), *offset)
+        sun = self.sun_override or SUNS.get(name, (210.0, 35.0))
+        self.place(altitude, heading, pitch, sun, *offset)
         return heading, pitch
 
     def look(self, position: np.ndarray, heading: float, pitch: float) -> None:
@@ -431,15 +435,13 @@ class CloudBench(ShowBase):
         )
 
     def probe_at_cloud(self) -> bool:
-        """The model_in_cloud pose: from 2.7 km over the reference point,
+        """The model_in_cloud pose: from 2.7 km over the home point,
         the probe half into the nearest dense cloud ahead (turning until
         one is in reach), the camera :data:`PROBE_VIEW` behind it.
 
         :returns: whether a cloud was found
         """
-        frame = TangentFrame.at(
-            self.spec.reference_lat_deg, self.spec.reference_lon_deg
-        )
+        frame = TangentFrame.at(*self.point)
         start = frame.up * (self.radius + POSES["model_in_cloud"][0])
         reach = np.arange(PROBE_VIEW + 50.0, 4000.0, 10.0)
         for heading in range(0, 360, 15):
@@ -719,12 +721,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--march-block",
-        "--march-resolution",
         dest="march_block",
         type=block_of,
         default=None,
-        help="the raymarch's block, BXxBY (or an old resolution: 1, 0.5, 0.25), "
-        "over the preset's",
+        help="the raymarch's block, BXxBY, over the preset's",
     )
     parser.add_argument(
         "--stability",
@@ -748,19 +748,39 @@ def main() -> None:
         action="store_true",
         help="the raymarch's steadiness, still and moving, against full resolution",
     )
+    parser.add_argument(
+        "--no-lightning",
+        action="store_true",
+        help="no lightning in the storms (--genera's cumulonimbus hold it; "
+        "--cloud-time picks the moment: a frozen clock, a repeatable strike)",
+    )
+    parser.add_argument(
+        "--sun",
+        type=float,
+        nargs=2,
+        default=None,
+        metavar=("AZIMUTH", "ELEVATION"),
+        help="the sun over every pose's, degrees (below 0: night, for lightning)",
+    )
+    tools.add_clock_arguments(parser)  # the clouds frozen at 0 unless asked
     args = parser.parse_args()
 
     window_config("Cloud bench", args.size, args.offscreen, vsync=False)
     settings = CloudSettings.preset(QualityLevel(args.quality))
     if args.march_block is not None:
         settings = replace(settings, march_block=args.march_block)
+    if args.no_lightning:
+        settings = replace(settings, lightning=False)
     bench = CloudBench(
         settings,
         cirrus=not args.no_cirrus,
         coverage=args.uniform_coverage,
         cloud_debug=args.cloud_debug,
         genera=args.genera,
+        clock=tools.clock_from_args(args),
     )
+    if args.sun is not None:
+        bench.sun_override = tuple(args.sun)
     gsg = bench.win.get_gsg()
     renderer = gsg.get_driver_renderer()
     coverage = args.uniform_coverage
@@ -806,6 +826,7 @@ def bench_poses(bench: CloudBench, args: argparse.Namespace) -> None:
         header += f" {'spread':>7} {'p99':>6} {'grid':>6}"
     if steps:
         header += f" {'steps':>6}"
+    header += f" {'flashes':>7}"
     print(header)
     for name in args.pose or list(GENERA_POSES if args.genera else POSES):
         bench.place_pose(name)
@@ -853,6 +874,8 @@ def bench_poses(bench: CloudBench, args: argparse.Namespace) -> None:
             red = lit[..., 0].astype(np.float64)[mask] / 255.0
             mean_steps = red.mean() * bench.settings.march_steps if red.size else 0.0
             line += f" {mean_steps:>6.1f}"
+        # Lightning's flashes lit (the flash pass drawn while any is)
+        line += f" {bench.clouds.volume.flash_count:>7}"
         print(line + ("" if settled else "  TIMEOUT"))
 
 

@@ -73,7 +73,7 @@ def write_sample_stamps(folder: Path = STAMPS_PATH) -> None:
 def cliff_lake(n: int = 1024) -> tuple[np.ndarray, np.ndarray]:
     """A lake whose north shore is a sheer cliff and whose other shores are beaches.
 
-    Meant for ``blend: replace`` with ``height_offset`` = -``height_scale``
+    Meant for ``blend_mode: replace`` with ``height_offset`` = -``height_scale``
     / 10: pixel value v is height scale * (v - 0.1) metres, so v = 0.1 is
     sea level, where the game's water surface lies. The lake bed goes to a
     tenth of the scale below it; it is deep right up to the cliff and

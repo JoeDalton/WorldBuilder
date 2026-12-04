@@ -18,7 +18,7 @@ uniform mat3  uMagmaRotation[4];    // each scale's frame
 uniform vec4  uMagmaScale[4];       // texels a surface unit, weight, 1 / period_s, mean height
 uniform vec3  uMagmaOrigin[4];      // each scale's read origin, texels
 uniform vec4  uMagmaPhase;          // each scale's flow phase: fract(time / period_s)
-uniform vec4  uMagma;               // flow, flow_scale, the heat's range (lo, hi)
+uniform vec4  uMagma;               // flow, steering_noise_scale, the heat's range (lo, hi)
 uniform vec2  uMagmaFootprint;      // the mean table's log footprints (first, last)
 uniform int   uMagmaCount;          // the look's scales
 uniform int   uMagmaBreaker;        // the scale the repeat breakers are on

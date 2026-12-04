@@ -1,12 +1,11 @@
 """
 A planet's low clouds, raymarched (:class:`CloudMarch`): the same density
-field, weather, lighting and far field as the billboards and the deck
-(:mod:`sphere`), drawn without their overdraw.
+field, weather, lighting and far field as the deck (:mod:`deck`).
 
-Billboards are a raymarch whose steps are quads: every one of them is drawn,
-shaded and blended, so their cost grows with the cloud's volume on screen
-(15 ms inside the slab on a laptop's GPU). Here each pixel steps along its
-own ray instead (``shaders/cloud_march.frag``):
+The billboards it replaced (removed 2026-11-15) were a raymarch whose steps
+were quads: every one of them drawn, shaded and blended, so their cost grew
+with the cloud's volume on screen (15 ms inside the slab on a laptop's GPU).
+Here each pixel steps along its own ray instead (``shaders/cloud_march.frag``):
 
 * through the **slab** between two spheres, less the planet: up to two
   segments, from the near plane to the scene's depth, so the ground
@@ -20,10 +19,10 @@ own ray instead (``shaders/cloud_march.frag``):
   thin cloud by chance, a chance the jitter changes every frame, which reads
   as flicker and ragged edges (and the field's fine octaves leave no bound
   that would prove clear air clear);
-* sampling the **field** with the octaves the billboard shells would have
-  there (``CloudSettings.shell_octaves`` over the shells' distance bands),
+* sampling the **field** with its distance band's octaves
+  (``CloudSettings.shell_octaves`` over :func:`field_setup.octave_bands`),
   and stopping once the cloud is opaque;
-* lit per sample as the billboards are (``shaders/cloud_shading.glsl``), the
+* lit per sample (``shaders/cloud_shading.glsl``), the
   air applied once per pixel at the cloud's mean distance;
 * **far** away, where a pixel spans more than the features, the deck's
   expected coverage as a homogeneous slab, lit by the deck's averages: the
@@ -93,6 +92,7 @@ from panda3d.core import (
 )
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
+from world_builder.clouds import motion as cloud_motion
 from world_builder.clouds.cloud import (
     PRESETS,
     CloudSettings,
@@ -114,12 +114,9 @@ from world_builder.clouds.field_setup import (
     _noise,
     _peaks,
     _recipe_deck_light,
-    _weather,
     genus_field,
     octave_bands,
     octave_offset,
-    planet_field,
-    planet_weather,
     recipe_peaks,
     sun_visibility,
 )
@@ -128,13 +125,11 @@ from world_builder.clouds.genera import (
     GENUS_PRESETS,
     HIGH_CHANNELS,
     HIGH_OPTICS,
-    HIGH_SLAB,
     GeneraSpec,
     genus_specs,
     high_genera,
     high_jet,
     high_wind_cube,
-    weather_cirrus,
 )
 from world_builder.clouds.noise import (
     DECK_LAYER,
@@ -166,6 +161,7 @@ from world_builder.clouds.noise import (
     recipe_resolved,
     sample_cells,
     sample_volume,
+    top_fraction,
 )
 from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
@@ -173,9 +169,9 @@ from world_builder.clouds.shadow_defaults import (
     _no_deck_light_array,
     _no_shift,
     cloud_shadow_defaults,
+    still_swirls,
 )
 from world_builder.clouds.weather import (
-    WeatherSpec,
     build_coverage_texture,
     build_high_wind_texture,
     build_shift_texture,
@@ -195,9 +191,14 @@ from world_builder.depth import (
     view_test,
 )
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
+from world_builder.sky.starfield import (
+    CUBE_FACES,
+    cube_directions,
+    directions_to_texels,
+)
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.cubesphere import grid_for
-from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils import filled
 
 if TYPE_CHECKING:
     from world_builder.terrain.workers import ChunkExecutor
@@ -235,13 +236,13 @@ def opaque_residual(transmittance: float) -> float:
 
 
 #: The view ray's extinction over the field's (the sun march keeps the
-#: field's own). The billboards' look: each of their quads carries its
-#: sample's density over a whole chord, which keeps a cloud's edge crisp;
-#: the field's own soft edge, integrated, reads as a blur.
+#: field's own): the billboards' crisp edge (each of their quads carried its
+#: sample's density over a whole chord); the field's own soft edge,
+#: integrated, reads as a blur.
 VIEW_EXTINCTION_SCALE = 2.0
-#: The edges' billows, which the billboards' sprites carry (their alpha is a
-#: lumpy thickness): a billowy noise this many times finer than the field's
-#: first octave (~85 m for cumulus)...
+#: The edges' billows (what the billboards' sprites carried): a billowy
+#: noise this many times finer than the field's first octave (~85 m for a
+#: convective field)...
 DETAIL_SCALE = 24.0
 #: ...moving the threshold by up to this share of its window about its mean
 #: (the coverage holds). 1 breaks the edges into rags.
@@ -346,6 +347,136 @@ def _merged(slabs: list[tuple[float, float]]) -> list[list[float]]:
         else:
             out.append([base, top])
     return out
+
+
+#: The cloud-top map's texels a face (cloud_march.glsl's ``uCloudTops``):
+#: about 14 km on a 600 km planet. Coarse: it only says where the march
+#: need not look, so it is built once with the weather.
+CLOUD_TOP_SIZE = 64
+
+#: The shortest angle across a cube map's texel, over its texels a face:
+#: the gnomonic face's at its corners (sqrt(2) / 3 of a radian a unit of the
+#: face's coordinate, a face 2 units wide), cut by a margin for the offsets
+#: just past a face's edge (:func:`dilate_cube_max`).
+_TEXEL_ANGLE = 2.0 * math.sqrt(2.0) / 3.0 * 0.8
+
+
+def cloud_top_skip(radius: float, size: int = CLOUD_TOP_SIZE) -> float:
+    """How far along the ground a cloud-top map's texel holds (``uCloudTopSkip``):
+    every point within it of a sample lies in the sample's texel or one of
+    its neighbours, whose highest top the texel holds (:func:`cloud_top_cube`).
+
+    :param radius: the planet's radius, metres (a point higher up turns
+        through less of an angle for it: on the safe side)
+    :returns: metres
+    """
+    return _TEXEL_ANGLE / size * radius
+
+
+def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarray:
+    """The highest a genus's clouds reach over each of its weather's
+    texels: its slab's top, or for a convective field (``min_top`` under 1)
+    its clouds' local top at the convective depth (``noise.top_fraction``,
+    the slab's top where an anvil's shelf spreads), the march's own
+    (cloud_field.glsl's ``thresholdLift``); 0 where the genus has no
+    coverage (the march reads nothing there).
+
+    :param field: its :class:`noise.DensityField` (``slab``, ``min_top``,
+        ``anvil``)
+    :param weather: (6, n, n, c) its weather: coverage, then the shift, the
+        convective depth and the anvil's (channels 2 and 3, if any)
+    :param full: the slab's top wherever it has coverage (a genus whose
+        weather holds no depth)
+    :returns: (6, n, n) metres above sea level
+    """
+    base, thickness = field.slab
+    coverage = weather[..., 0]
+    top = np.full(coverage.shape, base + thickness, dtype=np.float64)
+    if not full and field.min_top < 1.0 and weather.shape[-1] >= 3:
+        fraction = top_fraction(field, weather[..., 2])
+        if field.anvil > 0.0 and weather.shape[-1] >= 4:
+            fraction = np.where(weather[..., 3] > 0.0, 1.0, fraction)
+        top = base + thickness * fraction
+    return np.where(coverage > 0.0, top, 0.0)
+
+
+def pool_cube_max(cube: np.ndarray, size: int) -> np.ndarray:
+    """The highest value of a (6, n, n) cube's texels in each texel of a
+    (6, size, size) one (each texel's centre falls in one)."""
+    n = cube.shape[1]
+    face, row, column = directions_to_texels(cube_directions(n).reshape(-1, 3), size)
+    out = np.zeros((6, size, size), dtype=np.float64)
+    at = (
+        face,
+        np.clip(row.astype(np.int64), 0, size - 1),
+        np.clip(column.astype(np.int64), 0, size - 1),
+    )
+    np.maximum.at(out, at, cube.reshape(-1))
+    return out
+
+
+def dilate_cube_max(cube: np.ndarray, reach: int = 7) -> np.ndarray:
+    """Each texel of a (6, size, size) cube the highest of its own and its
+    neighbours' (a texel all round, across the faces' seams too): read on a
+    *reach* x *reach* grid over the 3 x 3 texels around it, in its face's
+    plane extended past its edges."""
+    size = cube.shape[1]
+    centre = (np.arange(size) + 0.5) / size * 2.0 - 1.0
+    offsets = np.linspace(-1.5, 1.5, reach) * 2.0 / size
+    tc, sc, dt, ds = np.meshgrid(centre, centre, offsets, offsets, indexing="ij")
+    out = np.empty_like(cube)
+    for face, (major, s_axis, t_axis) in enumerate(CUBE_FACES):
+        d = major + (sc + ds)[..., None] * s_axis + (tc + dt)[..., None] * t_axis
+        f, row, column = directions_to_texels(d.reshape(-1, 3), size)
+        values = cube[
+            f,
+            np.clip(row.astype(np.int64), 0, size - 1),
+            np.clip(column.astype(np.int64), 0, size - 1),
+        ]
+        out[face] = values.reshape(size, size, -1).max(axis=-1)
+    return out
+
+
+def cloud_top_cube(
+    tops: list[np.ndarray], masks: list[int], size: int = CLOUD_TOP_SIZE
+) -> np.ndarray:
+    """The march's cloud-top map (``uCloudTops``): for each sky band (a
+    channel), the highest its genera's clouds reach over each texel and its
+    neighbours, metres above sea level, 0 where none has coverage. A sample
+    above it is in clear air, and so is all the sky within
+    :func:`cloud_top_skip` of it at that height: the march skips it
+    (cloud_march.glsl's ``emptySkip``).
+
+    :param tops: each genus's :func:`genus_tops`
+    :param masks: each band's genera (:func:`band_masks`)
+    :returns: (6, size, size, 4) float32
+    """
+    pooled = [pool_cube_max(t, size) for t in tops]
+    out = np.zeros((6, size, size, 4), dtype=np.float32)
+    for band, mask in enumerate(masks[:4]):
+        band_top = np.zeros((6, size, size))
+        for g, top in enumerate(pooled):
+            if (mask >> g) & 1:
+                band_top = np.maximum(band_top, top)
+        out[..., band] = dilate_cube_max(band_top)
+    return out
+
+
+def build_cloud_top_texture(cube: np.ndarray) -> Texture:
+    """A (6, n, n, 4) :func:`cloud_top_cube` as an RGBA32F cube map, read
+    texel by texel (nearest: a texel's value holds for it alone)."""
+    size = cube.shape[1]
+    tex = Texture("cloud_tops")
+    tex.setup_cube_map(size, Texture.T_float, Texture.F_rgba32)
+    # Panda keeps an RGBA texture's RAM image as BGRA.
+    tex.set_ram_image(
+        np.ascontiguousarray(cube[..., [2, 1, 0, 3]], np.float32).tobytes()
+    )
+    tex.set_magfilter(SamplerState.FT_nearest)
+    tex.set_minfilter(SamplerState.FT_nearest)
+    tex.set_wrap_u(SamplerState.WM_clamp)
+    tex.set_wrap_v(SamplerState.WM_clamp)
+    return tex
 
 
 #: The planet radius CloudSettings.light_refresh_min is given for (the
@@ -552,8 +683,9 @@ def slab_footprint(pixel: float, incidence: float) -> float:
 
 
 #: The cirrostratus's veil (``highSheets``; clouds.md, "The high layer"):
-#: features this many metres across the jet and CS_STRETCH times longer
-#: along it (the research's 50-200 km, stretched 5-10 times), faint fibres
+#: features this many metres across the upper wind and CS_STRETCH times
+#: longer along it, following its streamlines (the research's 50-200 km,
+#: stretched 5-10 times), faint fibres
 #: CS_FIBRE metres across, CS_FIBRE_STRETCH times longer. MUST match the
 #: shader.
 CS_FEATURE = 25000.0
@@ -945,16 +1077,61 @@ def cirrus_streaks(
     return edge * patches * detail
 
 
-def march_fragment(recipes: bool, high: bool) -> str:
+#: The swirls' rectangle when no storm is on screen (cloud_march.glsl's
+#: uSwirlRect, NDC: past the view, so the plain march draws every pixel).
+NO_SWIRL_RECT = (2.0, 2.0, 2.0, 2.0)
+#: The swirls' card's scissor past their rectangle, march pixels (the
+#: fragments' own test, on the same NDC as the plain march's, decides).
+SWIRL_SCISSOR_PAD = 2
+
+
+def swirl_screen_rect(
+    relative: np.ndarray, rel_to_clip: np.ndarray
+) -> tuple[float, float, float, float] | None:
+    """The view's rectangle (NDC: x0, y0, x1, y1, within -1..1) holding the
+    convex hull of *relative* (points relative to the camera, (n, 3),
+    :func:`motion.swirl_hull`'s), seen through *rel_to_clip* (4 x 4, a row
+    vector times it: the camera's turn and its lens's projection). Where the
+    hull crosses the camera's plane, its section there (every segment's
+    between a point in front and one behind) bounds it too.
+
+    :returns: the rectangle, or None where the hull is out of the view
+    """
+    if len(relative) == 0:
+        return None
+    clip = np.c_[np.asarray(relative, dtype=np.float64), np.ones(len(relative))]
+    clip = clip @ np.asarray(rel_to_clip, dtype=np.float64)
+    near = 1e-3 * max(float(np.abs(clip[:, 3]).max()), 1.0)
+    front = clip[clip[:, 3] > near]
+    behind = clip[clip[:, 3] <= near]
+    if len(behind):
+        # Each front-behind segment where it reaches w = near: projected far
+        # out, toward where the hull leaves the view
+        f, b = front[:, None, :], behind[None, :, :]
+        t = (f[..., 3] - near) / (f[..., 3] - b[..., 3])
+        front = np.concatenate([front, (f + t[..., None] * (b - f)).reshape(-1, 4)])
+    if len(front) == 0:
+        return None
+    ndc = front[:, :2] / front[:, 3:4]
+    lo = np.maximum(ndc.min(axis=0), -1.0)
+    hi = np.minimum(ndc.max(axis=0), 1.0)
+    if np.any(lo >= hi):
+        return None
+    return (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1]))
+
+
+def march_fragment(recipes: bool, high: bool, swirl: bool = False) -> str:
     """The march's fragment shader: ``cloud_march.glsl`` with the recipe
-    genera's density (``CLOUD_RECIPES``) and the high layer's crossings
-    (``CLOUD_HIGH``) compiled in only where the march has them: a branch
+    genera's density (``CLOUD_RECIPES``), the high layer's crossings
+    (``CLOUD_HIGH``) and the swirls round tropical cyclones
+    (``CLOUD_SWIRL``) compiled in only where the march has them: a branch
     never taken still costs the convective clouds (0.15-0.2 ms for the
-    recipes')."""
+    recipes', 0.5-1 ms for the swirls' with their storm out of view)."""
     return (
         "cloud_march"
         + ("_recipes" if recipes else "")
         + ("_high" if high else "")
+        + ("_swirl" if swirl else "")
         + ".frag"
     )
 
@@ -1320,37 +1497,18 @@ def stats_window(f: tuple[float, float]) -> dict[tuple[int, int], float]:
 #: Past this view footprint (a pixel's share of the clouds' feature, as the
 #: march's shading measures it) a sample takes its sunlight from the light
 #: volume alone, without the sun march's two local steps (cloud_march.frag's
-#: uLightLocalFootprint; RENDERING_PLAN.md C.3's alternate path).
+#: uLightLocalFootprint).
 LIGHT_LOCAL_FOOTPRINT = 0.04
-
-
-#: The block the march takes while the camera moves, by the still one's: a
-#: pixel traced twice as often (its history's grain in motion is the clamp
-#: on fewer, noisier samples), back to the still block once the view has
-#: been still :data:`MOVING_HOLD` frames. Costs the march's share per traced
-#: pixel while moving (performance.md §28).
-MOVING_BLOCKS = {(4, 4): (4, 2), (4, 2): (2, 2), (3, 3): (2, 2)}
-MOVING_HOLD = 8
-#: The camera's motion (cloud_resolve.frag's uStill below this) that counts as
-#: moving for :data:`MOVING_BLOCKS`.
-MOVING_STILL = 0.5
-
-
-#: The old ``CloudSettings.march_resolution`` (per axis) as a block.
-_RESOLUTIONS = {1.0: (1, 1), 0.5: (2, 2), 0.25: (4, 4)}
 
 
 def block_of(value: Any) -> tuple[int, int]:
     """:returns: the march's block (across, up) for ``CloudSettings.march_block``
-    (a block), or an old ``march_resolution`` (0.25, 0.5 or 1.0) or "BXxBY"
-    (the bench's command line)
+    (a block) or "BXxBY" (the bench's command line)
 
     :raises ValueError: not a block of :data:`BLOCKS`
     """
     if isinstance(value, str):
         value = tuple(int(v) for v in value.lower().split("x"))
-    elif isinstance(value, (int, float)):
-        value = _RESOLUTIONS.get(float(value), value)
     block = tuple(int(v) for v in value) if isinstance(value, (tuple, list)) else None
     if block not in _ORDERS:
         raise ValueError(f"not a march block: {value!r} (one of {list(BLOCKS)})")
@@ -1379,6 +1537,20 @@ def bayer_offset(block: tuple[int, int], frame: int) -> tuple[int, int]:
     """:returns: the pixel (x, y) of each block the march traces on *frame*"""
     order = _ORDERS[block]
     return order[frame % len(order)]
+
+
+#: The most flashes of lightning lit at once (cloud_flash_pass.glsl's MAX_FLASHES)
+MAX_FLASHES = 4
+#: View pixels per texel of the flash pass, across and up: a flash's light
+#: is soft, upsampled by a depth-weighted Gaussian in the composite
+FLASH_BLOCK = (8, 8)
+
+
+def flash_fragment(recipes: bool) -> str:
+    """The flash pass's fragment shader (``cloud_flash_pass.glsl`` over
+    ``cloud_march.glsl``'s fields), with the recipe genera's density where
+    the march has them."""
+    return "cloud_flash_march" + ("_recipes" if recipes else "") + ".frag"
 
 
 @functools.cache
@@ -1484,11 +1656,11 @@ class _ResolveInputs:
     (:meth:`_MarchLayer.update`)."""
 
     def __init__(self) -> None:
-        self.clip_to_rel = PTA_LMatrix4f.empty_array(1)
-        self.previous = PTA_LMatrix4f.empty_array(1)
-        self.offset = PTA_LVecBase2i.empty_array(1)
-        self.valid = PTA_int.empty_array(1)
-        self.still = PTA_float.empty_array(1)
+        self.clip_to_rel = filled(PTA_LMatrix4f, 1)
+        self.previous = filled(PTA_LMatrix4f, 1)
+        self.offset = filled(PTA_LVecBase2i, 1)
+        self.valid = filled(PTA_int, 1)
+        self.still = filled(PTA_float, 1)
 
 
 #: OpenGL's [-1, 1] clip z to clip control's 0-1 (row vectors, as Panda's):
@@ -1565,33 +1737,31 @@ class _MarchLayer:
         block: tuple[int, int],
         sort: int,
         gather: bool = True,
-        moving_block: tuple[int, int] | None = None,
         ground: Texture | None = None,
         recipes: bool = False,
         high: bool = False,
         depth_mode: int = DEPTH_STANDARD,
+        flash_inputs: dict[str, Any] | None = None,
+        flash_pass_inputs: dict[str, Any] | None = None,
     ) -> None:
         self.lens = lens
         self.depth_mode = depth_mode
         self.block = block
         self.gather = gather
-        #: (still, moving): the block traced still and while moving
-        self.blocks = (block, moving_block if gather and moving_block else block)
-        self._still_frames = MOVING_HOLD
         # The block's inputs, written in place as it changes (no new render
         # state a frame): uBlock (march, resolves), uSmooth.
-        self._block_input = PTA_LVecBase2i.empty_array(1)
-        self._resolve_block = PTA_LVecBase2i.empty_array(1)
-        self._smooth = PTA_float.empty_array(1)
-        self._moving_weight = PTA_float.empty_array(1)
+        self._block_input = filled(PTA_LVecBase2i, 1)
+        self._resolve_block = filled(PTA_LVecBase2i, 1)
+        self._smooth = filled(PTA_float, 1)
+        self._moving_weight = filled(PTA_float, 1)
+        # The resolve written this frame and the view pixels per texel of
+        # it (the flash pass reads its distance)
+        self._resolve_index = filled(PTA_int, 1)
+        self._resolve_scale = filled(PTA_LVecBase2i, 1)
         # The view's depth, last frame's (ReversedDepthCamera.depth_texture):
         # no pass of its own drawing the scene again (Task 7).
         self.scene_depth = scene_depth
         self.camera = camera  # the view's camera
-        #: 1: the composite's depth no farther than the scene's (A/B: 0, the
-        #: resolved distance's alone; cloud_composite.frag)
-        self.scene_cut = PTA_int.empty_array(1)
-        self.scene_cut[0] = 1
         #: The clouds' shadow on the scene (None: its readers shade it per pixel)
         self.ground = (
             None
@@ -1627,6 +1797,23 @@ class _MarchLayer:
         self.card = _fullscreen(
             self.buffer, name, _shader("cloud_march.vert", fragment)
         )
+        # The swirls' variant (CLOUD_SWIRL) over the storms' rectangle, the
+        # plain march elsewhere (set_swirl_rect): a card of its own under the
+        # march's (its inputs), scissored to the rectangle, each discarding
+        # the other's pixels (uSwirlRect).
+        self._swirl_rect = filled(PTA_LVecBase4f, 1)
+        self._swirl_rect[0] = LVecBase4f(*NO_SWIRL_RECT)
+        self.card.set_shader_input("uSwirlRect", self._swirl_rect)
+        maker = CardMaker(f"{name}_swirl")
+        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
+        self.swirl_card = self.card.attach_new_node(maker.generate())
+        self.swirl_card.set_shader(
+            _shader("cloud_march.vert", march_fragment(recipes, high, swirl=True))
+        )
+        self.swirl_card.hide()
+        #: The swirls' rectangle this frame (None: none on screen)
+        self.swirl_rect: tuple[float, float, float, float] | None = None
+        self._scissor: tuple[float, ...] | None = None
         #: The march's region: the corner of its buffer this frame's block fills
         self.march_region = self.buffer.get_display_region(
             self.buffer.get_num_display_regions() - 1
@@ -1637,7 +1824,7 @@ class _MarchLayer:
             uBlueNoise=_blue_noise_texture(),
         )
         # The jitter's index: this layer's visits (visit_of).
-        self.visit = PTA_int.empty_array(1)
+        self.visit = filled(PTA_int, 1)
         self.card.set_shader_input("uFrame", self.visit)
 
         # The result, gathered over the frames.
@@ -1658,6 +1845,43 @@ class _MarchLayer:
                 uSmooth=self._smooth,
             )
 
+        # Lightning's flashes shaded through the clouds (cloud_flash_pass.glsl):
+        # a pass at the march's resolution after the resolves (it reads the
+        # one written this frame), drawn only while a flash is lit
+        # (set_flashing), no history.
+        self.flash = _target(f"{name}_flash", linear=True)
+        self._flash_block = filled(PTA_LVecBase2i, 1)
+        self._flash_block[0] = LVecBase2i(*FLASH_BLOCK)
+        self.flash_buffer = _buffer(
+            app,
+            output,
+            f"{name}_flash",
+            self._flash_size(view),
+            sort + 4,
+            {GraphicsOutput.RTP_color: self.flash},
+        )
+        self.flash_buffer.set_clear_color_active(True)
+        self.flash_buffer.set_clear_color((0.0, 0.0, 0.0, 0.0))
+        self.flash_card = _fullscreen(
+            self.flash_buffer,
+            f"{name}_flash",
+            _shader("cloud_march.vert", flash_fragment(recipes)),
+        )
+        self.flash_card.set_shader_inputs(
+            uResolveDistance0=self.resolves[0].distance,
+            uResolveDistance1=self.resolves[1].distance,
+            uResolveIndex=self._resolve_index,
+            uResolveScale=self._resolve_scale,
+            uFrame=self.visit,
+            uSceneDepth=self.scene_depth,
+            uDepthScale=1,
+            uBlueNoise=_blue_noise_texture(),
+            uSwirlRect=self._swirl_rect,
+            **(flash_pass_inputs or {}),
+        )
+        self.flashing = False
+        self.flash_buffer.set_active(False)
+
         # Laid over the view at the cloud's depth (one card: a list for the
         # loops over the composites).
         card = composite_card(app, f"{name}_composite", self.colour, FAR_BIT)
@@ -1666,12 +1890,22 @@ class _MarchLayer:
         card.set_shader_inputs(
             uDepthScale=1,
             uSceneDepth=self.scene_depth,
-            uSceneDepthCut=self.scene_cut,
         )
+        # Lightning's flashes (cloud_flash.glsl): bound before the composite's
+        # states are taken (_set_sizes), written in place by the march.
+        if flash_inputs:
+            card.set_shader_inputs(
+                uFlash=self.flash, uFlashBlock=self._flash_block, **flash_inputs
+            )
         self.composites = [card]
         # The depth convention (depth_convention.glsl) on every pass that
         # reads or writes depth: the shared mode the view's camera sets.
-        cards = [self.card, *(r.card for r in self.resolves), *self.composites]
+        cards = [
+            self.card,
+            *(r.card for r in self.resolves),
+            *self.composites,
+            self.flash_card,
+        ]
         if self.ground is not None:
             cards.append(self.ground.card)
         for card in cards:
@@ -1680,10 +1914,14 @@ class _MarchLayer:
         # new values given as inputs would make each card a new render state
         # every frame. Until the first update they hold neutral values.
         identity = LMatrix4f.ident_mat()
-        self._clip_to_render = PTA_LMatrix4f.empty_array(1)
+        self._clip_to_render = filled(PTA_LMatrix4f, 1)
         self._clip_to_render[0] = identity
-        self._march_offset = PTA_LVecBase2i.empty_array(1)
+        self._march_offset = filled(PTA_LVecBase2i, 1)
         self.card.set_shader_inputs(
+            uClipToRender=self._clip_to_render,
+            uOffset=self._march_offset,
+        )
+        self.flash_card.set_shader_inputs(
             uClipToRender=self._clip_to_render,
             uOffset=self._march_offset,
         )
@@ -1720,12 +1958,11 @@ class _MarchLayer:
         self._set_sizes(view)
 
     def _march_size(self, view: tuple[int, int]) -> tuple[int, int]:
-        """The march's buffer: room for the block with the most pixels
-        (the moving one's), the still one's drawn in a corner of it."""
-        return tuple(
-            max(max(1, math.ceil(v / block[k])) for block in self.blocks)
-            for k, v in enumerate(view)
-        )
+        """The march's buffer: a texel a block."""
+        return tuple(max(1, math.ceil(v / b)) for v, b in zip(view, self.block))
+
+    def _flash_size(self, view: tuple[int, int]) -> tuple[int, int]:
+        return tuple(max(1, math.ceil(v / b)) for v, b in zip(view, FLASH_BLOCK))
 
     def _resolve_size(self, view: tuple[int, int]) -> tuple[int, int]:
         return view if self.gather else self._march_size(view)
@@ -1745,6 +1982,7 @@ class _MarchLayer:
         self._resolve_block[0] = LVecBase2i(*block) if self.gather else LVecBase2i(1, 1)
         self._smooth[0] = smoothing_of(block)
         self._moving_weight[0] = moving_weight_of(block if self.gather else (1, 1))
+        self._resolve_scale[0] = LVecBase2i(1, 1) if self.gather else LVecBase2i(*block)
         used = [max(1, math.ceil(v / b)) for v, b in zip(self._view, block)]
         size = self._march_size(self._view)
         self.march_region.set_dimensions(0.0, used[0] / size[0], 0.0, used[1] / size[1])
@@ -1754,11 +1992,15 @@ class _MarchLayer:
             self.ground.card.set_shader_input(
                 "uViewSize", LVecBase2f(*depth_size(view))
             )
-        self.card.set_shader_inputs(
-            uBlock=self._block_input,
-            uViewSize=LVecBase2f(*view),
-            uLightLocalFootprint=LIGHT_LOCAL_FOOTPRINT,
-        )
+        for card, block in (
+            (self.card, self._block_input),
+            (self.flash_card, self._flash_block),
+        ):
+            card.set_shader_inputs(
+                uBlock=block,
+                uViewSize=LVecBase2f(*view),
+                uLightLocalFootprint=LIGHT_LOCAL_FOOTPRINT,
+            )
         size = self._resolve_size(view)
         for resolve in self.resolves:
             resolve.card.set_shader_inputs(
@@ -1789,22 +2031,58 @@ class _MarchLayer:
         downscale = (1.0, 1.0) if self.gather else tuple(map(float, self.block))
         return resolve.colour, resolve.distance, downscale
 
-    @property
-    def depth_buffers(self) -> list[GraphicsOutput]:
-        """None any more: the view's own depth is read (Task 7)."""
-        return []
-
     def resize(self, view: tuple[int, int]) -> None:
         self._view = view
-        for buffer in self.depth_buffers:
-            buffer.set_size(*depth_size(view))
         if self.ground is not None:
             self.ground.buffer.set_size(*depth_size(view))
         self.buffer.set_size(*self._march_size(view))
+        self.flash_buffer.set_size(*self._flash_size(view))
         for resolve in self.resolves:
             resolve.buffer.set_size(*self._resolve_size(view))
         self._set_sizes(view)
         self._previous = None
+
+    def rel_to_clip(self, app: Any) -> np.ndarray:
+        """The camera's turn and its lens's projection: a point relative to
+        the camera (render frame's axes), a row vector, to clip space."""
+        turned = LMatrix4f(self.camera.get_mat(app.render))
+        turned.set_row(3, LVecBase3f(0.0, 0.0, 0.0))
+        turned.invert_in_place()
+        m = turned * self.lens.get_projection_mat()
+        return np.array([[m.get_cell(i, j) for j in range(4)] for i in range(4)])
+
+    def set_swirl_rect(self, rect: tuple[float, float, float, float] | None) -> None:
+        """March the swirls' variant over *rect* (the view's NDC:
+        :func:`swirl_screen_rect`), the plain march elsewhere; None: the
+        plain march alone. After :meth:`update` (its block's scissor)."""
+        self.swirl_rect = rect
+        if rect is None:
+            self._swirl_rect[0] = LVecBase4f(*NO_SWIRL_RECT)
+            self.swirl_card.hide()
+            return
+        self._swirl_rect[0] = LVecBase4f(*rect)
+        # The rectangle in the march's region (its pixel i the view's
+        # i * block + offset), a few march pixels wider
+        frame = []
+        for k in (0, 1):
+            used = max(1, math.ceil(self._view[k] / self.block[k]))
+            for edge in (rect[k], rect[k + 2]):
+                pixel = (edge + 1.0) * 0.5 * self._view[k] / self.block[k]
+                frame.append(pixel / used)
+        pad = [
+            SWIRL_SCISSOR_PAD / max(1, math.ceil(v / b))
+            for v, b in zip(self._view, self.block)
+        ]
+        scissor = (
+            max(0.0, frame[0] - pad[0]),
+            min(1.0, frame[1] + pad[0]),
+            max(0.0, frame[2] - pad[1]),
+            min(1.0, frame[3] + pad[1]),
+        )
+        if scissor != self._scissor:
+            self._scissor = scissor
+            self.swirl_card.set_scissor(*scissor)
+        self.swirl_card.show()
 
     def set_active(self, active: bool) -> None:
         """Run the passes or stop them (and hide the composites); the history
@@ -1815,14 +2093,26 @@ class _MarchLayer:
             self.ground.buffer.set_active(active)
         for resolve in self.resolves:
             resolve.buffer.set_active(active)
+        self.flash_buffer.set_active(active and self.flashing)
         if active:
             self.composites[0].show()
         else:
             self.composites[0].hide()
         self._previous = None
 
+    def set_flashing(self, flashing: bool) -> None:
+        """Draw the flash pass (a flash lit) or skip it (none: no cost)."""
+        if flashing != self.flashing:
+            self.flashing = flashing
+            self.flash_buffer.set_active(self.active and flashing)
+
     def update(
-        self, app: Any, frame: int, camera: np.ndarray, slab_distance: float = 0.0
+        self,
+        app: Any,
+        frame: int,
+        camera: np.ndarray,
+        slab_distance: float = 0.0,
+        cloud_move: ArrayLike = (0.0, 0.0, 0.0),
     ) -> None:
         """Per frame: this frame's pixel of each block, the view's clip space
         to the render frame (the march) and to the camera's surroundings now
@@ -1832,6 +2122,9 @@ class _MarchLayer:
         :param camera: the camera in the planet frame, float64
         :param slab_distance: how far the clouds' slab is, metres (the
             history's jump limit grows with it)
+        :param cloud_move: how far the clouds moved since the last frame
+            (their wind: :meth:`CloudMarch.cloud_move`), planet frame: the
+            history is taken from where they were
         """
         projection = self.lens.get_projection_mat()
         if self.depth_mode == DEPTH_REVERSED_01:
@@ -1867,21 +2160,18 @@ class _MarchLayer:
             )
             # A point relative to the camera now, as it was relative to the
             # camera then (float64 for the move, float32 only near the camera).
-            previous = LMatrix4f.translate_mat(LVecBase3f(*moved)) * last_rel_to_clip
+            # The clouds' own move too: a cloud now at p was at p - move.
+            carried = moved - np.asarray(cloud_move, dtype=np.float64)
+            previous = LMatrix4f.translate_mat(LVecBase3f(*carried)) * last_rel_to_clip
         self._previous = (rel_to_clip, camera.copy(), LMatrix4f(turned))
 
-        # The block: the moving one as soon as the view moves, the still one
-        # once it has been still MOVING_HOLD frames.
-        self._still_frames = self._still_frames + 1 if still >= MOVING_STILL else 0
-        block = self.blocks[1] if self._still_frames < MOVING_HOLD else self.blocks[0]
-        if block != self.block:
-            self._set_block(block)
         offset = self._offset(frame)
         self.visit[0] = visit_of(self.block, frame, self.gather)
         self._march_offset[0] = LVecBase2i(*offset)
 
         write = self.resolves[frame % 2]
         read = self.resolves[1 - frame % 2]
+        self._resolve_index[0] = frame % 2
         write.buffer.set_active(True)
         read.buffer.set_active(False)
         inputs = self._resolve_inputs[frame % 2]
@@ -1897,14 +2187,21 @@ class _MarchLayer:
         for card in self.composites:
             card.remove_node()
         ground = [] if self.ground is None else [self.ground]
-        for card in [self.card] + [p.card for p in self.resolves + ground]:
+        cards = [self.card, self.flash_card] + [p.card for p in self.resolves + ground]
+        for card in cards:
             card.get_top().remove_node()
-        for buffer in (
-            self.depth_buffers
-            + [self.buffer]
-            + [p.buffer for p in self.resolves + ground]
-        ):
+        for buffer in [self.buffer, self.flash_buffer] + [
+            p.buffer for p in self.resolves + ground
+        ]:
             app.graphicsEngine.remove_window(buffer)
+
+
+def _mat3_input(matrix: np.ndarray) -> LMatrix4f:
+    """A 3 x 3 for a GLSL ``mat3`` uniform (Panda takes a 4 x 4's upper-left
+    3 x 3), so that the shader's ``M * v`` is *matrix* @ v."""
+    m = np.eye(4)
+    m[:3, :3] = matrix
+    return LMatrix4f(*m.T.ravel())
 
 
 @dataclass
@@ -1987,6 +2284,22 @@ class _GenusCaster:
     def _deck_field(self):
         return self._genus.deck_field
 
+    def moved_deck_field(self) -> DensityField:
+        """Its far level's field as the clouds' motion has it now (the
+        CPU's shade: :func:`field_setup.genus_sun_depth`)."""
+        motion = self._march.motion
+        field = self._genus.deck_field
+        if motion is None:
+            return field
+        return motion.moved(field, self._march.genus_key(self._index), DETAIL_SCALE)
+
+    @property
+    def motion_time(self) -> float:
+        """The clouds' motion's time (0 without one): the CPU's shade
+        cache follows it."""
+        motion = self._march.motion
+        return 0.0 if motion is None else motion.time_s
+
     @property
     def _deck_optics(self):
         return self._genus.deck_optics
@@ -2036,21 +2349,19 @@ class _UnionCaster(_GenusCaster):
 
 
 class CloudMarch:
-    """A planet's low clouds, raymarched (see the module): the
-    ``CloudSettings.renderer == "march"`` volume layer of
-    :class:`planet.PlanetClouds`, with :class:`sphere.CloudVolume`'s
-    interface and arguments.
+    """A planet's low clouds, raymarched (see the module): the volume
+    layer of :class:`planet.PlanetClouds`.
 
     It draws nothing until :meth:`attach` gives it the app and its depth
     camera (``PlanetClouds.use_depth_camera``, which a ``World`` calls).
 
     :ivar root: on the scene: the sea's reflection's deck (hide it to hide
         the reflection; :meth:`set_visible` hides everything)
-    :ivar field: the density field, threshold resolved for the planet
+    :ivar field: the first genus's density field, threshold resolved for
+        the planet
     :ivar weather: (6, n, n, 2) cube map of coverage and fbm shift, once set
         up
-    :ivar stats: as :class:`sphere.CloudVolume`'s (no tiles nor billboards:
-        ``pending`` is 1 until the set-up is done)
+    :ivar stats: ``pending`` is 1 until the set-up is done
     """
 
     #: The settings it takes (``WorldSettings.apply``, ``settings_for``).
@@ -2061,30 +2372,25 @@ class CloudMarch:
         parent: NodePath,
         radius: float,
         executor: ChunkExecutor,
+        genera: GeneraSpec,
         position: ArrayLike = (0.0, 0.0, 0.0),
         atmospheres: Atmospheres | None = None,
         atmosphere: int | None = None,
-        cloud_type: CloudType = CloudType.CUMULUS,
         altitude: float | None = None,
-        planet: PlanetSpec | None = None,
-        weather: WeatherSpec | None = None,
         seed: int = 7,
-        weather_seed: int = 11,
         settings: CloudSettings | None = None,
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
         exposure: float = 0.9,
-        genera: GeneraSpec | None = None,
-        cirrus: bool = False,
     ):
-        """As :class:`planet.PlanetClouds`' arguments of the same names.
-        With *genera* it marches every genus of
-        :attr:`genera.GeneraSpec.genera` (:data:`genera.GENUS_PRESETS`) as
-        one: the first, the primary genus (the convective clouds), on the
-        weather cube, the others on coverage cube A. With *cirrus* its high
-        layer draws the weather's cirrus (:attr:`genera.GeneraSpec.cirrus_weather`;
-        without genera, :func:`genera.weather_cirrus`'s high layer alone)."""
+        """As :class:`planet.PlanetClouds`' arguments of the same names. It
+        marches every genus of :attr:`genera.GeneraSpec.genera`
+        (:data:`genera.GENUS_PRESETS`) as one: the first, the primary genus
+        (the convective clouds), on the weather cube, the others on coverage
+        cube A; its high layer the high genera
+        (:attr:`genera.GeneraSpec.high`, the weather's cirrus with
+        :attr:`genera.GeneraSpec.cirrus_weather`)."""
         settings = settings or CloudSettings()
         _ensure_bin()
         self.radius = float(radius)
@@ -2097,18 +2403,10 @@ class CloudMarch:
         volume = _noise(seed)
         self._seed = seed
         self._octave_mean = float(volume.mean())
-        if genera is not None and cirrus and not genera.cirrus_weather:
-            genera = replace(genera, cirrus_weather=True)
-        if genera is not None and not settings.weather_nimbostratus:
+        if not settings.weather_nimbostratus:
             genera = replace(genera, weather_nimbostratus=False)
         self._genera_spec = genera
-        specs = (
-            genus_specs(genera, altitude, covered=True)
-            if genera is not None
-            else [(None, cloud_type, altitude, None, ("weather", 0))]
-        )
-        if genera is None:
-            weather = planet_weather(weather, planet, self.radius, weather_seed)
+        specs = genus_specs(genera, altitude, covered=True)
         if len(specs) > MAX_GENERA:
             raise ValueError(f"{len(specs)} genera; the march takes {MAX_GENERA}")
         self._genera: list[_Genus] = []
@@ -2118,20 +2416,12 @@ class CloudMarch:
                 raise ValueError(
                     f"genus {name!r}: the first genus, and it alone, reads the weather"
                 )
-            if genera is None:
-                preset, field, peaks = planet_field(
-                    kind, base, seed, self.radius, thickness
-                )
-                recipe = None
-            else:
-                east = tuple(float(v) for v in TangentFrame.at(*genera.focus_deg).east)
-                preset, field, peaks, recipe = genus_field(
-                    name, base, thickness, seed, self.radius, east
-                )
+            east = tuple(float(v) for v in TangentFrame.at(*genera.focus_deg).east)
+            preset, field, peaks, recipe = genus_field(
+                name, base, thickness, seed, self.radius, east
+            )
             table = tuple(float(v) for v in shift_table(peaks, field.threshold[0]))
-            if genera is None:
-                job = executor.submit_once(_weather, weather, table)
-            elif index == 0:
+            if index == 0:
                 # The primary genus's weather cube: its shift by depth too.
                 tables = table
                 if field.min_top < 1.0:
@@ -2150,19 +2440,12 @@ class CloudMarch:
                 _Genus(name, preset, field, peaks, table, job, coverage=coverage,
                        recipe=recipe)
             )  # fmt: skip
-        #: What the high layer follows: the genera, or without them the
-        #: weather's cirrus alone (with *cirrus*); None = no high layer
-        self._high_spec = (
-            genera
-            if genera is not None
-            else (weather_cirrus(weather) if cirrus else None)
-        )
+        #: What the high layer follows: the genera's high genera
+        self._high_spec = genera
         #: The high genera drawn (genera.high_genera, those a feature covers
         #: and the weather's cirrus: none, no high layer compiled) and their
         #: coverage cube (B)
-        self._high = (
-            [] if self._high_spec is None else high_genera(self._high_spec, True)
-        )
+        self._high = high_genera(genera, True)
         self._high_job = None
         self._wind_job = None
         if self._high:
@@ -2181,12 +2464,12 @@ class CloudMarch:
         self._settings = settings
         #: The shadow's layer (uCloudShadowLayer: genus 0's far level; genus
         #: g's is g * DETAIL_LEVELS past it), -1 until ready
-        self._shadow_layer = PTA_int.empty_array(1)
+        self._shadow_layer = filled(PTA_int, 1)
         self._shadow_layer[0] = -1
         #: The sky bands (uSkyBands): (base, top, genus mask, 0)
         slabs = [tuple(f.field.slab) for f in self._genera]
         self.sky_bands = sky_bands(slabs)
-        self._sky_bands = PTA_LVecBase4f.empty_array(MAX_SKY_BANDS)
+        self._sky_bands = filled(PTA_LVecBase4f, MAX_SKY_BANDS)
         for k, ((base, thickness), mask) in enumerate(
             zip(self.sky_bands, band_masks(slabs, self.sky_bands))
         ):
@@ -2197,12 +2480,10 @@ class CloudMarch:
         self._genus_casters = [_GenusCaster(self, i) for i in range(len(self._genera))]
         self._union = _UnionCaster(self)
         self._textures: dict[str, Any] = {}
-        self._layer_far = PTA_float.empty_array(DETAIL_LEVELS)
-        self._layer_params = PTA_LVecBase4f.empty_array((MAX_GENERA + 1) * GENUS_VEC4S)
-        self._level_offsets = PTA_LVecBase4f.empty_array(
-            MAX_GENERA * DETAIL_LEVELS // 4
-        )
-        self._level_octaves = PTA_LVecBase4f.empty_array(DETAIL_LEVELS // 4)
+        self._layer_far = filled(PTA_float, DETAIL_LEVELS)
+        self._layer_params = filled(PTA_LVecBase4f, (MAX_GENERA + 1) * GENUS_VEC4S)
+        self._level_offsets = filled(PTA_LVecBase4f, MAX_GENERA * DETAIL_LEVELS // 4)
+        self._level_octaves = filled(PTA_LVecBase4f, DETAIL_LEVELS // 4)
         params, self._deck_jobs = self._configure(settings)
         self._write_params(params)
 
@@ -2226,25 +2507,57 @@ class CloudMarch:
             )
         )
 
-        self._camera_planet = PTA_LVecBase3f.empty_array(1)
-        self._camera_render = PTA_LVecBase3f.empty_array(1)
-        self._planet_render = PTA_LVecBase3f.empty_array(1)
-        self._sun = PTA_LVecBase3f.empty_array(1)
+        self._camera_planet = filled(PTA_LVecBase3f, 1)
+        self._camera_render = filled(PTA_LVecBase3f, 1)
+        self._planet_render = filled(PTA_LVecBase3f, 1)
+        self._sun = filled(PTA_LVecBase3f, 1)
         self._sun[0] = LVecBase3f(0.0, 0.0, 1.0)
-        self._steps = PTA_int.empty_array(1)
+        self._steps = filled(PTA_int, 1)
         # (least distance, growth) between two takes of the light along a ray
         # (CloudSettings.light_refresh_*; cloud_march.glsl's uLightRefresh)
-        self._light_refresh = PTA_LVecBase2f.empty_array(1)
+        self._light_refresh = filled(PTA_LVecBase2f, 1)
         # uSplit: where the march's near step budget ends (cloud_march.glsl's
         # two budgets, kept from the split cameras' two ranges): 0, one range.
-        self._split = PTA_float.empty_array(1)
-        self._frame = PTA_int.empty_array(1)
+        self._split = filled(PTA_float, 1)
+        self._frame = filled(PTA_int, 1)
+        # Lightning's flashes (set_flashes): the flash pass's
+        # (cloud_flash_pass.glsl: planet frame, as the march's camPos) and
+        # the composite's (cloud_flash.glsl: its result's exposure).
+        self._flash_count = filled(PTA_int, 1)
+        self._flash_planet = filled(PTA_LVecBase4f, MAX_FLASHES)
+        self._flash_light = filled(PTA_LVecBase4f, MAX_FLASHES)
+        self._flash_exposure = filled(PTA_float, 1)
+        self._flash_exposure[0] = float(exposure)
+        self._flash_pass_inputs = {
+            "uFlashCount": self._flash_count,
+            "uFlashPlanet": self._flash_planet,
+            "uFlashLight": self._flash_light,
+        }
+        self._flash_inputs = {
+            "uFlashCount": self._flash_count,
+            "uFlashExposure": self._flash_exposure,
+        }
         #: The genera drawn, a bit each, the high genera's past the low
         #: genera's (set_genus_visible, HIGH_MASK_SHIFT)
-        self._genus_mask = PTA_int.empty_array(1)
+        self._genus_mask = filled(PTA_int, 1)
         self._genus_mask[0] = ALL_GENERA_MASK
-        self._layer_count = PTA_int.empty_array(1)
+        self._layer_count = filled(PTA_int, 1)
         self._layer_count[0] = self._layers_used
+        # The clouds' motion (set_motion; cloud_field.glsl's uCloudSpin,
+        # uGenusMotion; cloud_march.glsl's uHighSpin): still until set.
+        # (mat3 uniforms: Panda takes a 4 x 4's upper-left 3 x 3)
+        self._spin = filled(PTA_LMatrix4f, 1)
+        self._spin[0] = LMatrix4f.ident_mat()
+        self._high_spin = filled(PTA_LMatrix4f, 1)
+        self._high_spin[0] = LMatrix4f.ident_mat()
+        self._genus_motion = filled(
+            PTA_LVecBase4f, (MAX_GENERA + 1) * cloud_motion.MOTION_ROWS
+        )
+        # The swirls round the cyclones' eyes (cloud_swirl.glsl): none until set
+        self._swirl_inputs = still_swirls()
+        #: The motion now (:meth:`set_motion`), and the one before it
+        self.motion: cloud_motion.CloudMotion | None = None
+        self._last_motion: cloud_motion.CloudMotion | None = None
         self._inputs: dict[str, Any] = {
             "layerParams": self._layer_params,
             "genusLevelOffset": self._level_offsets,
@@ -2252,7 +2565,10 @@ class CloudMarch:
             "cloudNoise": build_noise_texture(volume),
             "cloudCells": _cells_texture(),
             "noiseSize": float(NOISE_SIZE),
-            "noiseOffset": Vec3(0, 0, 0),
+            "uCloudSpin": self._spin,
+            "uGenusMotion": self._genus_motion,
+            "uHighSpin": self._high_spin,
+            **self._swirl_inputs,
             "deckLightCosMin": DECK_LIGHT_COS_MIN,
             "planetRadius": self.radius,
             "uOwnAtmosphere": -1 if atmosphere is None else int(atmosphere),
@@ -2278,6 +2594,7 @@ class CloudMarch:
             "uLayerCount": self._layer_count,
             "uGenusMask": self._genus_mask,
             "uWeatherStretch": WEATHER_STRETCH,
+            "uCloudTopSkip": cloud_top_skip(self.radius),
             "uDetailScale": DETAIL_SCALE,
             "uDetailErosion": DETAIL_EROSION,
             "uBillowMean": float(np.mean(1.0 - np.abs(2.0 * volume - 1.0))),
@@ -2303,7 +2620,7 @@ class CloudMarch:
         # The clouds' shadow on the scene (bind_ground_shadow): its texture
         # kept across the passes' rebuilds, on while a pass draws it.
         self._ground_texture = _target("cloud_ground_shadow")
-        self._ground_on = PTA_int.empty_array(1)
+        self._ground_on = filled(PTA_int, 1)
         self._ground_binders: list[Any] = []
         self._app: Any = None
         self._depth: ReversedDepthCamera | None = None
@@ -2316,16 +2633,16 @@ class CloudMarch:
         self._apply_live(settings)
 
     @staticmethod
-    def _high_inputs(genera: GeneraSpec | None, seed: int = 7) -> dict[str, Any]:
+    def _high_inputs(genera: GeneraSpec, seed: int = 7) -> dict[str, Any]:
         """The high layer's slab, optics and light (``uHighSlab``,
         ``uHighPhase``, ``uHighLight``): ice (``CloudType.CIRRUS``'s
         optics)."""
-        base, thickness = genera.high_slab_m if genera is not None else HIGH_SLAB
+        base, thickness = genera.high_slab_m
         o = PRESETS[CloudType.CIRRUS].optics
         forward, backward, isotropic = phase_weights(o)
         order = sorted(HIGH_CHANNELS, key=HIGH_CHANNELS.get)
         optics = [HIGH_OPTICS[name] for name in order]
-        jet = high_jet(genera) if genera is not None else np.array([1.0, 0.0, 0.0])
+        jet = high_jet(genera)
         return {
             "uHighSlab": Vec4(base, thickness, 0.0, 0.0),
             "uHighExtinction": Vec3(*(h.depth / thickness for h in optics)),
@@ -2430,6 +2747,7 @@ class CloudMarch:
         """Remove the march's passes (it draws nothing until :meth:`attach`)."""
         for layer in self._layers:
             self._nodes.remove(layer.card)
+            self._nodes.remove(layer.flash_card)
             self._nodes.remove(layer.ground.card)
             layer.destroy(self._app)
         self._layers = []
@@ -2450,23 +2768,22 @@ class CloudMarch:
             block,
             _FIRST_SORT,
             gather=True,
-            moving_block=(
-                MOVING_BLOCKS.get(block)
-                if self._settings.march_refresh_moving
-                else None
-            ),
             ground=self._ground_texture,
             recipes=any(genus.recipe is not None for genus in self._genera),
             high=bool(self._high),
             depth_mode=depth.mode,
+            flash_inputs=self._flash_inputs,
+            flash_pass_inputs=self._flash_pass_inputs,
         )
         self._bind(layer.card)
+        self._bind(layer.flash_card)
         self._bind(layer.ground.card)
         self.bind_shadow_inputs(layer.ground.card)
         self._bind_ground_pass(layer)
         # Nothing to march until the weather is in (_finish).
         layer.set_active(self._visible and self.weather is not None)
         self._layers.append(layer)
+        self._show_flashes()
         # Its place among the planets' clouds, kept across a rebuild
         for card in layer.composites:
             card.set_bin(LAYER_BIN, self._composite_order)
@@ -2502,10 +2819,7 @@ class CloudMarch:
             if self.weather is not None:
                 self._textures.update(lights)
         self._update_shadow_nodes()
-        if (
-            old.march_block != settings.march_block
-            or old.march_refresh_moving != settings.march_refresh_moving
-        ):
+        if old.march_block != settings.march_block:
             self.set_pixel_angle(self._pixel_angle)
             if self._layers:
                 self.attach(self._app, self._depth)
@@ -2564,9 +2878,7 @@ class CloudMarch:
                     if genus.recipe is not None
                     else _peaks(seed, field, self.radius, octaves)
                 )
-                layer = OctaveBand(
-                    0, (0.0, 0.0), 1.0, octaves, octave_offset(peaks, fewer)
-                )
+                layer = OctaveBand(octaves, octave_offset(peaks, fewer))
                 offsets[index * DETAIL_LEVELS + k] = layer.threshold_offset
             # The far level is the reflection's deck too: its cap, no fade.
             layer_optics = replace(optics, max_optical_depth=DECK_MAX_OPTICAL_DEPTH)
@@ -2707,7 +3019,9 @@ class CloudMarch:
             planetRadius=self.radius,
             sunDir=self._sun,
             noiseSize=float(NOISE_SIZE),
-            noiseOffset=Vec3(0, 0, 0),
+            uCloudSpin=self._spin,
+            uGenusMotion=self._genus_motion,
+            **self._swirl_inputs,
             deckLightCosMin=DECK_LIGHT_COS_MIN,
             uCloudDebug=0,
             genusCoverA=_no_coverage(),
@@ -2733,6 +3047,68 @@ class CloudMarch:
         :func:`field_setup.sun_visibility`)."""
         return self._union.sun_visibility(*args, **kwargs)
 
+    def genus_slab(self, index: int = 0) -> tuple[float, float]:
+        """:returns: genus *index*'s slab (base, thickness), metres above
+        sea level (the primary genus's: the convective clouds')"""
+        base, thickness = self._genera[index].field.slab
+        return float(base), float(thickness)
+
+    def genus_key(self, index: int) -> str:
+        """Genus *index*'s name: its boiling's key (:data:`motion.BOIL_MPS`)."""
+        return self._genera[index].name
+
+    def set_motion(self, motion: cloud_motion.CloudMotion) -> None:
+        """The clouds as they are at *motion*'s time (:mod:`motion`): the
+        wind's turn, octave 2's drift and the boiling, written in place to
+        every pass, bake and shaded node."""
+        self._last_motion = self.motion
+        self.motion = motion
+        self._spin[0] = _mat3_input(motion.spin)
+        self._high_spin[0] = _mat3_input(motion.high_spin)
+        # The genera's slots and the deck's (the others stay zero)
+        rows_per = cloud_motion.MOTION_ROWS
+        for slot in [*range(len(self._genera)), MAX_GENERA]:
+            index = slot if slot < len(self._genera) else 0
+            offsets = motion.offsets(
+                self._genera[index].field, self.genus_key(index), DETAIL_SCALE
+            )
+            for r in range(rows_per):
+                self._genus_motion[slot * rows_per + r] = LVecBase4f(*offsets[r], 0.0)
+        # The swirls: their tables only when they change
+        previous = self._last_motion
+        if previous is None or previous.swirls != motion.swirls:
+            for name, rows in cloud_motion.swirl_rows(motion).items():
+                for k, row in enumerate(rows):
+                    self._swirl_inputs[name][k] = LVecBase4f(*row)
+        self._swirl_inputs["uSwirlPhase"][0] = LVecBase4f(*motion.phases)
+
+    def motion_snapshot(self) -> tuple:
+        """The motion's inputs as they are now, copied: (``uCloudSpin``'s
+        matrix, ``uGenusMotion``'s rows, the swirls' inputs by name), for a
+        bake that keeps them while it takes several frames (the light
+        volume)."""
+        swirls = {
+            name: [LVecBase4f(v) for v in rows]
+            for name, rows in self._swirl_inputs.items()
+        }
+        return (
+            LMatrix4f(self._spin[0]),
+            [LVecBase4f(v) for v in self._genus_motion],
+            swirls,
+        )
+
+    def cloud_move(self, camera: np.ndarray) -> np.ndarray:
+        """How far the low clouds over *camera* (planet frame) moved since
+        the motion before, metres, planet frame (the resolve's
+        reprojection follows it)."""
+        if self.motion is None or self._last_motion is None:
+            return np.zeros(3)
+        mid = sum(g.field.slab[0] + 0.5 * g.field.slab[1] for g in self._genera)
+        point = (
+            camera / np.linalg.norm(camera) * (self.radius + mid / len(self._genera))
+        )
+        return self.motion.carried(self._last_motion, point) - point
+
     # ── public ────────────────────────────────────────────────────────────
 
     def set_sun(
@@ -2741,7 +3117,12 @@ class CloudMarch:
         sun_colour: ArrayLike | None = None,
         sky_colour: ArrayLike | None = None,
     ) -> None:
-        """As :meth:`sphere.CloudVolume.set_sun`."""
+        """Move the sun and/or restate its colours (uniform writes only).
+
+        :param direction: toward the sun, planet frame (need not be unit)
+        :param sun_colour: RGB of direct sunlight, or None to keep
+        :param sky_colour: RGB of the ambient sky light, or None to keep
+        """
         d = np.asarray(direction, dtype=float)
         self._sun[0] = LVecBase3f(*(d / np.linalg.norm(d)))
         if sun_colour is not None:
@@ -2753,9 +3134,41 @@ class CloudMarch:
         """The clouds' pre-tonemap exposure
         (:class:`AutoExposureLook`'s factor times the look's own)."""
         self._set_inputs(exposure=float(exposure))
+        self._flash_exposure[0] = float(exposure)
+
+    @property
+    def flash_count(self) -> int:
+        """The flashes lit this frame (:meth:`set_flashes`)."""
+        return int(self._flash_count[0])
+
+    def set_flashes(
+        self,
+        flashes: list[tuple[ArrayLike, float, ArrayLike]],
+    ) -> None:
+        """Lightning's flashes inside the clouds from this frame on, shaded
+        through the clouds by the flash pass (``cloud_flash_pass.glsl``,
+        drawn only while one is lit): at most :data:`MAX_FLASHES`, the rest
+        dropped (give the nearest first).
+
+        :param flashes: each (its position, planet frame, metres; its size,
+            metres: its light halves that far off, cloud aside; its light at
+            its core, linear rgb before exposure)
+        """
+        flashes = flashes[:MAX_FLASHES]
+        for i, (p, size, light) in enumerate(flashes):
+            self._flash_planet[i] = LVecBase4f(*map(float, p), float(size))
+            self._flash_light[i] = LVecBase4f(*map(float, light), 0.0)
+        self._flash_count[0] = len(flashes)
+        self._show_flashes()
+
+    def _show_flashes(self) -> None:
+        """The flash pass drawn while a flash is lit, on every layer."""
+        lit = self._flash_count[0] > 0
+        for layer in self._layers:
+            layer.set_flashing(lit)
 
     def set_sky_light(self, strength: float) -> None:
-        """As :meth:`sphere.CloudVolume.set_sky_light`."""
+        """The sky light's strength on the clouds (``skyStrength``)."""
         if strength != self._sky_light:
             self._sky_light = strength
             self._set_inputs(skyStrength=float(strength))
@@ -2872,9 +3285,24 @@ class CloudMarch:
                     layer.resize(size)
             self._frame[0] += 1
             slab_distance = self._slab_distance(cam)
+            move = self.cloud_move(cam)
+            # The swirls' variant only over the screen's rectangle a storm's
+            # reach can be in (beyond the horizon or out of frame, the plain
+            # march alone: the variant's code costs every pixel it draws)
+            near = (
+                cloud_motion.swirls_in_view(self.motion.swirls, cam, self.radius)
+                if self.motion is not None
+                else ()
+            )
+            hull = cloud_motion.swirl_hull(near, self.radius) - cam
             for layer in self._layers:
                 if layer.active:
-                    layer.update(self._app, self._frame[0], cam, slab_distance)
+                    layer.update(self._app, self._frame[0], cam, slab_distance, move)
+                layer.set_swirl_rect(
+                    swirl_screen_rect(hull, layer.rel_to_clip(self._app))
+                    if len(hull)
+                    else None
+                )
         self._ground_on[0] = int(
             self._visible and any(layer.active for layer in self._layers)
         )
@@ -2898,6 +3326,16 @@ class CloudMarch:
         self._shadow_nodes = []
         self.detach()
         self.root.remove_node()
+
+    def _cloud_tops(self) -> np.ndarray:
+        """:returns: the march's cloud-top map (:func:`cloud_top_cube`) of
+        the genera's weathers, once they are made"""
+        tops = [
+            genus_tops(genus.field, genus.weather, full=index > 0)
+            for index, genus in enumerate(self._genera)
+        ]
+        slabs = [tuple(g.field.slab) for g in self._genera]
+        return cloud_top_cube(tops, band_masks(slabs, self.sky_bands))
 
     def _finish(self) -> None:
         """Finish the set-up begun in the pool (waiting for it if need be)."""
@@ -2938,6 +3376,7 @@ class CloudMarch:
             self._textures["genusShift"] = build_shift_texture(
                 [t if t else np.zeros(len(self._genera[1].table)) for t in tables]
             )
+        self._textures["uCloudTops"] = build_cloud_top_texture(self._cloud_tops())
         self._textures.update(
             self._deck_textures([job.result() for job in self._deck_jobs])
         )

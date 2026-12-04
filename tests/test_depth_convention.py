@@ -58,7 +58,7 @@ def test_the_sky_follows_the_depth_mode(showbase):
     it is given; its stars inherit both."""
     from world_builder.sky import Sky, Starfield
 
-    sky = Sky(showbase.render, Starfield(stars=50, glow_size=16))
+    sky = Sky(showbase.render, Starfield(star_count=50, glow_size=16))
     try:
         assert sky.node.get_shader_input("uDepthMode").get_name().get_name() == (
             "uDepthMode"

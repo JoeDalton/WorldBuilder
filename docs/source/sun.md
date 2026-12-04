@@ -28,7 +28,7 @@ bodies:
     is_star: true             # this body lights the world; StarLook's keys beside it:
     colour: [2.6, 2.5, 2.35]   # sunlight above the air, at reference_distance_m
     reference_distance_m: null  # null = the home body's distance
-    gain_points: []           # (distance in its radii, factor): an artist's curve
+    brightness_curve_points: []           # (distance in its radii, factor): an artist's curve
     surface: {...}            # StarSurfaceLook: the disc
     chromosphere: {...}       # ChromosphereLook: the layer over it; null: none
     prominences: {...}        # ProminenceLook; null: none
@@ -54,7 +54,7 @@ its centre, the disc's angular radius asin(R / d), and the brightness gain
 
 Every *irradiance* knob keeps its tuned value at the reference distance and is
 multiplied by it: the terrain's and the fields' sun colour, the bodies' sky
-light, the air's `sun_intensity` (`Atmospheres.set_sun_gain`), the clouds'
+light, the air's `scattered_sunlight_gain` (`Atmospheres.set_sun_gain`), the clouds'
 sunlight. The disc's *radiance* does not change with distance (its solid angle
 does), so `SkyLook.sun_radiance` is never scaled.
 
@@ -156,23 +156,23 @@ The star's prominences (`StarLook.prominences`, a
 `prominences` beside `is_star: true`, null for none; `sky/shaders/prominences.glsl`) are 3D
 volumes of fine glowing threads, good from afar and from inside:
 
-- **Shapes** (`arch`, `arcade`, `hedgerow`: their shares): an arch is a tube
+- **Shapes** (`single_loop_share`, `arcade_share`, `hedgerow_share`: their shares): an arch is a tube
   along a circular arc between two feet on the surface (its top `height_radii`
   over it, its feet `span_heights` apart: from 2, a half circle), leaning up
   to 20 degrees; an arcade, `arcade_loops` of them side by side; a hedgerow,
-  a sheet of near-vertical threads under a wider arc. `thickness`: a tube's
+  a sheet of near-vertical threads under a wider arc. `tube_radius_ratio`: a tube's
   radius against its height.
 - **Threads**: one read of the magma's tiling noise volume (`uPromVolume`,
-  1/f^3) a sample, `threads` across a tube and 12 times longer than wide,
+  1/f^3) a sample, `threads_per_tube` across a tube and 12 times longer than wide,
   through a step (sparse bright strands; `thread_contrast`), twisted along
-  an eruption. Brighter toward the feet (`foot_glow`).
+  an eruption. Brighter toward the feet (`foot_brightening`).
 - **Life** (`instances(look, time)`, a pure function of the time: no state,
-  the CPU's and the shader's the same): `count` slots (at most 12), each one
+  the CPU's and the shader's the same): `alive_count` slots (at most 12), each one
   prominence at a time, which fades in, grows to its height (the first 30 %
   of its life), lives and fades out over its `lifetime_s`, then is replaced
   elsewhere: no pop. Their feet in the sunspot latitudes (5 to 35 degrees),
   their line up to 30 degrees off east-west, in the star's own frame (they
-  turn with it). `erupt`: the share of arches that, from half their life,
+  turn with it). `eruption_share`: the share of arches that, from half their life,
   lift (`eruption_speed_radii_per_s`), swell, twist and fade. Gas streams down the
   threads toward the feet (`flow_speed_radii_per_s`: coronal rain).
 - **The march** (`prominencesAlong`): each live prominence only inside its
@@ -211,29 +211,23 @@ leaves it (`envelopeArc`), walked in the angle theta of s = h tan(theta)
 dtheta: smooth however near the camera or the body, so `corona_steps` (8 to
 16) are enough. A gas giant's haze would reuse that frame with a model of
 its own (scattering, where the corona only emits). The corona's model,
-`sky/shaders/corona.glsl` (`sunCorona`), gives each step its structure, by
-`field`:
-
-- **`rays`**: the old corona: a noise of the direction where the ray passes
-  nearest the star, brighter toward the equator (`streamers`: its
-  contrast).
-- **`dipole`** (shipped): the shape of a dipole magnetic field, its axis
-  `tilt_deg` off the star's pole. A point's field line tops out at
-  r / sin^2(colatitude): where that is under the `cusp_radii` (2.5, the
-  Sun's), the loops are closed and bright (1 + `helmet`): the helmets, their
-  edges soft (fading over tops from 0.6 to 1.4 cusps). Past the cusp the
-  field is open: only the streamer sheet round the magnetic equator stays
-  bright (`sheet_width`, folded by `warp`); elsewhere the coronal holes
-  (`holes`), with thin `plumes` along their radial lines. The folds' and
-  plumes' noises are read once a ray (where it passes nearest the star): two
-  noises a step cost +1.3 to +1.9 ms at 2560 x 1440 near the sun; read once,
-  the dipole costs what the rays do at 3 radii (1.73 against 1.69 ms for the
-  sky pass) and +0.3 ms at 10 (1.11 against 0.79).
+`sky/shaders/corona.glsl` (`sunCorona`), gives each step its structure: the
+shape of a dipole magnetic field, its axis `tilt_deg` off the star's pole. A
+point's field line tops out at r / sin^2(colatitude): where that is under
+the `cusp_radii` (2.5, the Sun's), the loops are closed and bright (1 +
+`helmet_brightening`): the helmets, their edges soft (fading over tops from
+0.6 to 1.4 cusps). Past the cusp the field is open: only the streamer sheet
+round the magnetic equator stays bright (`streamer_sheet_half_width`, folded
+by `streamer_sheet_fold`); elsewhere the coronal holes (`polar_hole_light`),
+with thin `polar_plume_contrast` along their radial lines. The folds' and
+plumes' noises are read once a ray (where it passes nearest the star): two
+noises a step cost +1.3 to +1.9 ms at 2560 x 1440 near the sun; read once,
+the corona costs 1.73 ms for the sky pass at 3 radii and 1.11 ms at 10.
 
 `gain_light` is its light just past the limb, a share of the disc's;
 `colour` tints it (white: the star's light, as the real corona scatters
-it). `demo_world.py`'s C cycles the file's field, the other one and none,
-live (`StarImpostor.set_corona`), to compare them.
+it). `demo_world.py`'s C turns it off and back on, live
+(`StarImpostor.set_corona`).
 
 ## The magma
 
@@ -253,7 +247,7 @@ rewrite of the idea of al-ro's "Magma elemental"
   supergranules 0.6 against the granules' 1). It is read at level 0
   (no mipmaps): each scale fades to its mean before it would alias.
 - **The flow** (al-ro's texture distortion, in 3D): a read 10 times
-  coarser (`flow_scale`) gives a slope, laid flat on the surface; two reads
+  coarser (`steering_noise_scale`) gives a slope, laid flat on the surface; two reads
   slide along it (`flow_texels` a cycle), each restarting in turn,
   crossfaded so no jump shows. A cycle takes the scale's `period_s`: the
   shipped sun's granules 20 s (they change by ~15 % a second; at the

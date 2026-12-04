@@ -21,6 +21,7 @@ from panda3d.core import NodePath, PTA_float, PTA_LVecBase3f, SamplerState, Text
 
 from world_builder.datafiles import TREES_PATH
 from world_builder.terrain import forest
+from world_builder.utils import filled
 
 LOGGER = logging.getLogger(__name__)
 TABLES_PATH = TREES_PATH / "forest_tables.npz"
@@ -78,9 +79,9 @@ def bind(root: NodePath) -> bool:
     """Give *root* (a terrain's) the tables' inputs. :returns: whether there
     are tables (else the far forest is off: ``uForestGroups`` 0)"""
     data = load_tables()
-    d = PTA_float.empty_array(24)
-    albedo = PTA_LVecBase3f.empty_array(3)
-    crown = PTA_float.empty_array(3)
+    d = filled(PTA_float, 24)
+    albedo = filled(PTA_LVecBase3f, 3)
+    crown = filled(PTA_float, 3)
     if data is None:
         root.set_shader_input("uForestGroups", 0)
         root.set_shader_input("uForestTable", _empty_texture())

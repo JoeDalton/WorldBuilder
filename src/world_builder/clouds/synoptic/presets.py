@@ -60,8 +60,9 @@ class Preset(Enum):
 class WeatherPin:
     """A preset pinned at (*lat*, *lon*) degrees, at the weather's time.
 
-    :ivar heading_deg: which way the pinned system faces (its long axis,
-        degrees from east toward north); None for east, the westerlies'
+    :ivar heading_deg: which way the pinned system faces (its long axis), a
+        compass bearing: degrees clockwise from north, as the winds'; None
+        for 90 (east), the westerlies'
     """
 
     lat_deg: float
@@ -229,7 +230,9 @@ def _system_for(
     radius = scales.radius
     t = spec.time_s
     s = STAGE[pin.preset]
-    heading = math.radians(pin.heading_deg or 0.0)
+    # The system's own angle runs from east toward north
+    compass = 90.0 if pin.heading_deg is None else pin.heading_deg
+    heading = math.radians(90.0 - compass)
     pin_dir = dirs_from_latlon(pin.lat_deg, pin.lon_deg)[0]
     seed = (spec.seed * 7919 + index * 104729) & 0x7FFFFFFF
     if pin.preset is Preset.HURRICANE:

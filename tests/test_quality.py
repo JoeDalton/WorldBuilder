@@ -45,6 +45,7 @@ COST_FIELDS = {
     "clouds": [
         "march_scale",
         "reflected",
+        "lightning_light",
     ],
     "ocean": [
         "wave_iterations",
@@ -67,7 +68,6 @@ COST_FIELDS = {
         "terrain_map_size",
         "local_map_size",
         "cloud_map_size",
-        "cloud_far_reach",
         "object_shadows",
         "caster_map_size",
         "caster_soft_samples",
@@ -151,7 +151,7 @@ def test_presets_order_their_cost(section):
 
 
 def test_high_clouds_are_the_authored_types():
-    spec = PRESETS[CloudType.CUMULUS]
+    spec = PRESETS[CloudType.CONVECTIVE]
     assert with_settings(spec, CloudSettings.preset(QualityLevel.HIGH)) is spec
 
 
@@ -303,12 +303,6 @@ def test_a_menu_built_from_the_schema_round_trips():
         assert getattr(settings, name) == getattr(low, name)
 
 
-def test_a_renamed_knob_reads_its_old_id(monkeypatch):
-    monkeypatch.setattr(AtmosphereSettings, "RENAMED", {"samples": "steps"})
-    loaded = AtmosphereSettings.from_overrides(AtmosphereSettings(), {"samples": 6})
-    assert loaded.steps == 6
-
-
 def test_data_without_a_version_still_loads():
     data = {"preset": "low", "overrides": {"terrain": {"detail_far": 2000.0}}}
     assert WorldSettings.from_dict(data).terrain.detail_far == 2000.0
@@ -447,12 +441,3 @@ def test_old_billboard_settings_keys_are_ignored():
     for f in dataclasses.fields(preset):
         if f.name not in old:
             assert getattr(loaded, f.name) == getattr(preset, f.name), f.name
-
-
-def test_old_shells_key_loads_as_octave_bands():
-    """The march's distance bands were the billboards' "shells": a saved
-    ``shells`` loads as ``octave_bands``."""
-    from world_builder.settings import WorldSettings
-
-    data = {"version": 1, "preset": "high", "overrides": {"clouds": {"shells": 2}}}
-    assert WorldSettings.from_dict(data).clouds.octave_bands == 2

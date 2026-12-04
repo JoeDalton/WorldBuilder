@@ -57,8 +57,7 @@ float cloudSkyFade(int atmo, vec3 p, vec3 sunDir) {
 }
 
 // The sunlight, skylight and twilight on a cloud at p (planet frame) through
-// the planet's air atmo (-1: none), per fragment: the billboards work the
-// same out per vertex (cloud_sphere.vert).
+// the planet's air atmo (-1: none).
 void planetCloudLight(int atmo, vec3 p, out vec3 sunlight, out vec3 skylight,
                       out vec3 twilight) {
     sunlight = sunColour;
@@ -198,12 +197,6 @@ vec3 cloudRadianceAt(int genus, Field f, vec3 p, float density, vec3 V, float sh
                    ? cloudSunDepth(f, p, weather) : 0.0;
     return cloudRadianceFrom(genus, sunDepth, f, p, density, V, shading,
                              farCoverage, sunlight, skylight, twilight, weather);
-}
-
-vec3 cloudRadiance(Field f, vec3 p, float density, vec3 V, float shading,
-                   float farCoverage, vec3 sunlight, vec3 skylight, vec3 twilight) {
-    return cloudRadianceAt(0, f, p, density, V, shading, farCoverage, sunlight,
-                           skylight, twilight, weatherAt(p));
 }
 
 // The radiance of a thin slab of ice cloud (the march's high layer), linear,

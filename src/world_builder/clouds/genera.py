@@ -68,11 +68,12 @@ from world_builder.clouds.weather import (
     WEATHER_SIZE,
     WeatherSpec,
     cirrus_cover_map,
-    coverage_map,
     coverage_to_shift,
     sample_cube,
     shift_table,
+    synoptic_channels,
     synoptic_cube,
+    texel_footprint,
 )
 from world_builder.clouds.weather import (
     upper_stream as weather_upper_stream,
@@ -380,7 +381,7 @@ class HighOptics:
     :ivar cap: what a crossing's optical depth saturates toward (a grazing
         one's; ``march.thin_optical_depth``)
     :ivar halo: the 22 degree halo's strength in its phase, 0 = none
-        (``cloud_march.glsl``'s ``haloPhase``)
+        (``cloud_shading.glsl``'s ``haloRing``)
     """
 
     depth: float
@@ -528,8 +529,8 @@ class GeneraSpec:
     :ivar high_slab_m: their slab, (base, thickness) above sea level, metres
     :ivar cirrus_weather: the cirrus covers the weather's cirrus cover too
         (:func:`weather.cirrus_cover_map`), not only its features: the march
-        draws the planet's cirrus (``PlanetClouds(cirrus=True)`` sets it, as
-        ``CloudLook.cirrus``); False = its features alone (the showcase)
+        draws the planet's cirrus (a world's clouds always do:
+        ``climate.genera_spec``); False = its features alone (the showcase)
     :ivar weather_nimbostratus: the stratus thickens into the weather's
         nimbostratus (:data:`WEATHER_GENERA`); False = the weather's stratus
         and stratocumulus alone (``CloudSettings.weather_nimbostratus``, off
@@ -556,24 +557,6 @@ class GeneraSpec:
     weather_nimbostratus: bool = True
 
 
-def weather_cirrus(weather: WeatherSpec) -> GeneraSpec:
-    """The high layer of a march without genera (one cloud type): the
-    weather's cirrus alone (:attr:`GeneraSpec.cirrus_weather`), no genus,
-    no feature. Only its high layer is read (:func:`high_genera`,
-    :func:`coverage_cube`'s cube B, :func:`high_wind_cube`).
-
-    :param weather: the weather whose cirrus cover and upper wind it follows
-    """
-    return GeneraSpec(
-        weather,
-        features=(),
-        genera=(),
-        background=False,
-        high=("cirrus",),
-        cirrus_weather=True,
-    )
-
-
 def high_genera(spec: GeneraSpec, covered: bool = False) -> list[tuple[str, int]]:
     """The high genera of *spec* (:attr:`GeneraSpec.high`) and their channels
     of coverage cube B.
@@ -595,11 +578,12 @@ def high_genera(spec: GeneraSpec, covered: bool = False) -> list[tuple[str, int]
 
 
 def high_jet(spec: GeneraSpec) -> np.ndarray:
-    """The cirrostratus's and the cirrocumulus's stretch axis (the march's
-    ``uHighJet``): the upper wind at the focus (:attr:`GeneraSpec.wind`,
-    else :func:`upper_wind_at`), a unit vector in the planet frame, tangent
-    there. One for the whole layer, as the recipe genera's shared axis (the
-    cirrus follows the wind's own form on the GPU, :func:`high_wind_cube`).
+    """The cirrocumulus's rows' axis, and the high layer's where the upper
+    wind is calm (the march's ``uHighJet``): the upper wind at the focus
+    (:attr:`GeneraSpec.wind`, else :func:`upper_wind_at`), a unit vector in
+    the planet frame, tangent there. One for the whole layer, as the recipe
+    genera's shared axis (the cirrus and the cirrostratus follow the wind's
+    own form on the GPU, :func:`high_wind_cube`).
 
     :returns: (3,) float64; the focus's east where the wind is calm
     """
@@ -872,16 +856,18 @@ def _weather_channels(
     spec: GeneraSpec, names: tuple, size: int, on: bool
 ) -> np.ndarray:
     """The weather's genus channels *names* (:data:`weather.SYNOPTIC_CHANNELS`)
-    at the cube's directions, smooth, upsampled from its own map; zeros
-    unless *on*.
+    at the cube's directions, smooth, upsampled from its own map (evaluated
+    directly round a tropical cyclone, averaged over a texel:
+    :func:`weather.synoptic_channels`);
+    zeros unless *on*.
 
     :returns: (6 * size * size, len(names)) float64
     """
     if not on:
         return np.zeros((6 * size * size, len(names)))
     dirs = cube_directions(size).reshape(-1, 3)
-    picks = [SYNOPTIC_CHANNELS.index(n) for n in names]
-    return sample_cube(synoptic_cube(spec.weather)[..., picks], dirs).astype(np.float64)
+    # the storm's pattern averaged over a texel (no staircase in the lookup)
+    return synoptic_channels(spec.weather, dirs, tuple(names), texel_footprint(size))
 
 
 @functools.cache
@@ -944,7 +930,9 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
         :func:`sky.starfield.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
-    convective = sample_cube(coverage_map(spec.weather), dirs).astype(np.float64)
+    convective = synoptic_channels(
+        spec.weather, dirs, ("convective",), texel_footprint(size)
+    )[:, 0]
     if not spec.background:
         convective = np.zeros(len(dirs))
     weather = _weather_channels(spec, ("depth", "shelf"), size, spec.background)
@@ -1104,7 +1092,7 @@ def genus_weather_at(
     cube: np.ndarray, channel: int, table: np.ndarray, points: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """A genus's weather at *points* from a coverage cube (the shader's
-    ``genusWeather``): the coverage filtered off its channel, then the shift
+    ``genusWeatherAt``): the coverage filtered off its channel, then the shift
     its table gives that coverage.
 
     :param cube: (6, n, n, 4) :func:`coverage_cube`

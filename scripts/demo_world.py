@@ -18,8 +18,9 @@ and the rest of this script is a camera, a HUD and the keys.
 Options: ``--quality`` (and ``--terrain-quality`` etc.: a preset per part),
 ``--backend``, ``--size "W H"``, ``--frame-cap``, the view's way to the
 screen (``--render-scale``, ``--msaa``, ``--fxaa``, ``--fsr``,
-``--sharpness``). The camera starts above the
-first body's reference point (or at the first asteroid field's clear corridor
+``--sharpness``), the game clock (``--cloud-time T`` seconds to start at,
+``--time-scale S``, default 1: real time). The camera starts above the
+home point, world_file.SHIPPED_STARTS (or at the first asteroid field's clear corridor
 or edge); place it elsewhere with ``--body NAME --lat LAT --lon LON --alt M
 [--heading DEG --pitch DEG]`` or ``--position X Y Z [--heading --pitch]`` (world
 frame, metres). ``--frames N [--shot FILE.png]`` quits after N frames, saving
@@ -31,6 +32,9 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     S / Z      pitch up / down     D / Q   roll     A / E   yaw (all three
                about the camera's own axes)
     SHIFT      x5 speed (speed grows with the height above the ground)
+    J / K      swing the sun round the home planet (its azimuth as seen
+               from the point under the camera)
+    I / U      raise / lower it there (its elevation; below the horizon too)
     PAGE UP/DN double / halve the speed
     Y          level the roll
     HOME       3 radii above the nearest body, looking down
@@ -42,13 +46,16 @@ Controls (AZERTY; the keys are where they are for the left hand)::
                ultra performance (0.33)
     F10        FSR 1 on / off (else bilinear)
     F11        cycle MSAA (off, 2, 4, 8, 16)     F12   FXAA on / off
-    U / I      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
+    , / .      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
     V          auto-exposure on / off (off: the home planet's look, as tuned)
-    C          the star's corona: its file's field, the other, none (to
-               compare the dipole field with the random rays)
+    C          the star's corona off / on (as its file has it)
     H          the star's chromosphere off / on (as its file has it)
     P          the star's prominences off / on (as its file has them)
+    ] / [      the game clock twice / half as fast (the clouds' wind, morph
+               and boiling: a time-lapse)
+    O          pause / resume the game clock
+    BACKSPACE  the game clock back to 0
     F          print the camera pose in the --lat/--lon/--alt form
     ESC        quit
 
@@ -82,6 +89,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import tools  # noqa: E402
 from world_builder import load_world  # noqa: E402
 from world_builder.asteroids.spec import Annulus, Box, Sphere  # noqa: E402
+from world_builder.clock import RealTimeClock  # noqa: E402
 from world_builder.clouds.cover import translucent_bubble  # noqa: E402
 from world_builder.post import (  # noqa: E402
     BILINEAR,
@@ -91,8 +99,8 @@ from world_builder.post import (  # noqa: E402
 )
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
-from world_builder.sky.corona import CoronaField  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
+from world_builder.world_file import shipped_start  # noqa: E402
 
 DEFAULT_WORLD = tools.DEFAULT_WORLD
 SPEED = 300.0  # metres/second at low altitude
@@ -117,7 +125,16 @@ _TRANSLATIONS = (
     ("arrow_right", "arrow_left", 0),  # right (+X)
     ("w", "x", 2),  # up (+Z)
 )
-_CONTROLS = ("shift", *(k for row in (*_ROTATIONS, *_TRANSLATIONS) for k in row[:2]))
+#: Held, these swing the sun round the home planet, as seen from the point
+#: under the camera: (plus, minus, axis: 0 its azimuth, 1 its elevation,
+#: degrees a second)
+_SUN_KEYS = (("j", "k", 0, 45.0), ("i", "u", 1, 25.0))
+#: The sun's elevation swings between these, degrees
+SUN_ELEVATION = (-89.0, 89.0)
+_CONTROLS = (
+    "shift",
+    *(k for row in (*_ROTATIONS, *_TRANSLATIONS, *_SUN_KEYS) for k in row[:2]),
+)
 #: F1 - F5, F7 and F8 cycle these parts' presets, F6 all.
 QUALITY_KEYS = (
     ("f1", "terrain"),
@@ -192,6 +209,7 @@ class WorldDemo(ShowBase):
         start: dict | None = None,
         bubble: tuple[float, float] | None = None,
         cover: bool = True,
+        clock: RealTimeClock | None = None,
     ) -> None:
         """
         :param path: the world file
@@ -205,6 +223,8 @@ class WorldDemo(ShowBase):
             clouds in front of a game's translucent surfaces hide it
         :param cover: the bubble is faded by the clouds in front of it
             (``World.track_translucent``); False: as before (laid over them)
+        :param clock: the game clock the world's time comes from (the
+            clouds' motion); None = real time from 0
         """
         super().__init__()
         self.setFrameRateMeter(True)
@@ -219,7 +239,17 @@ class WorldDemo(ShowBase):
         self._ground = 0.0
         print("starting terrain workers ...")
         # The one line: lens, bodies, fields, sky, sun, lights, depth camera.
-        self.world = load_world(self, path, settings=self.settings, backend=backend)
+        #: The game clock (the clouds move with it: [ ] O BACKSPACE)
+        self.game_clock = clock or RealTimeClock()
+        #: Where the demo starts on its home body (lat, lon degrees)
+        self.home_point = shipped_start(path)
+        self.world = load_world(
+            self,
+            path,
+            settings=self.settings,
+            backend=backend,
+            clock=self.game_clock.get_current_time,
+        )
         #: Every body, the star too; the home (the world's)
         self.bodies = list(self.world.world.bodies)
         #: The bodies with terrain, in order (what the tools index)
@@ -252,19 +282,17 @@ class WorldDemo(ShowBase):
     # ── start ──────────────────────────────────────────────────────────────
 
     def default_start(self) -> dict:
-        """:returns: a start: over the home body's reference point; else at
+        """:returns: a start: over :attr:`home_point`; else at
         the first field's first keep-out (a corridor to fly along), else at
         the field's edge looking at it; else the origin"""
         if self.home is not None:
             spec = self.home.look.spec
+            lat, lon = self.home_point
             return {
                 "body": self.home.name,
-                "lat": spec.reference_lat_deg,
-                "lon": spec.reference_lon_deg,
-                "alt": tools.ground_height(
-                    spec, spec.reference_lat_deg, spec.reference_lon_deg
-                )
-                + tools.START_CLEARANCE,
+                "lat": lat,
+                "lon": lon,
+                "alt": tools.ground_height(spec, lat, lon) + tools.START_CLEARANCE,
                 "heading": 0.0,
                 "pitch": -8.0,
             }
@@ -339,6 +367,7 @@ class WorldDemo(ShowBase):
         if self.bodies:
             self.body = self.world.world.nearest(self.cam_world)
         self._fly(dt)
+        self._swing_sun(dt)
         self.camera.set_pos(0.0, 0.0, 0.0)
         self.camera.set_quat(self.render, self._orientation)
         if self.bubble is not None:
@@ -349,6 +378,53 @@ class WorldDemo(ShowBase):
             self._hud_time = now
             self._update_hud()
         return task.cont
+
+    def _sun_frame(self) -> tuple[TangentFrame, np.ndarray] | None:
+        """The local frame at the point of the home planet under the camera,
+        and the direction toward the sun from the planet's centre; None
+        without a home planet."""
+        home = self.home
+        if home is None:
+            return None
+        relative = self.cam_world - home.position
+        lat, lon = latlon((relative / np.linalg.norm(relative))[None, :])
+        frame = TangentFrame.at(float(lat[0]), float(lon[0]))
+        sun = self.world.world.star_geometry.direction_at(home.position)
+        return frame, np.asarray(sun, dtype=np.float64).reshape(3)
+
+    def sun_azimuth_elevation(self) -> tuple[float, float] | None:
+        """:returns: the sun's (azimuth, elevation), degrees, as seen from the
+        home planet under the camera (azimuth from north toward east)"""
+        found = self._sun_frame()
+        if found is None:
+            return None
+        frame, sun = found
+        elevation = math.degrees(math.asin(float(np.clip(sun @ frame.up, -1.0, 1.0))))
+        azimuth = math.degrees(
+            math.atan2(float(sun @ frame.east), float(sun @ frame.north))
+        )
+        return azimuth % 360.0, elevation
+
+    def _swing_sun(self, dt: float) -> None:
+        """J / K, I / U held: the sun turned round the home planet (kept
+        at its distance), its azimuth or elevation as seen from the point
+        under the camera."""
+        turn = [0.0, 0.0]
+        for plus, minus, axis, rate in _SUN_KEYS:
+            turn[axis] += (self._keys[plus] - self._keys[minus]) * rate * dt
+        if not any(turn):
+            return
+        found = self._sun_frame()
+        if found is None:
+            return
+        frame = found[0]
+        azimuth, elevation = self.sun_azimuth_elevation()
+        elevation = min(max(elevation + turn[1], SUN_ELEVATION[0]), SUN_ELEVATION[1])
+        direction = tools.local_sun(azimuth + turn[0], elevation, frame)
+        try:
+            self.world.world.set_sun(direction, about=self.home.name)
+        except ValueError:  # no star to move
+            pass
 
     def _forward(self) -> np.ndarray:
         f = self._orientation.get_forward()
@@ -428,6 +504,19 @@ class WorldDemo(ShowBase):
         pitch = math.degrees(math.asin(np.clip(f @ up, -1.0, 1.0)))
         return heading, pitch
 
+    def _scale_time(self, factor: float) -> None:
+        """The game clock twice or half as fast (the clouds' time-lapse)."""
+        clock = self.game_clock
+        clock.scale = (
+            min(max(clock.scale * factor, 0.125), 4096.0) if clock.scale else 1.0
+        )
+
+    def _pause_time(self) -> None:
+        if self.game_clock.is_paused:
+            self.game_clock.resume()
+        else:
+            self.game_clock.pause()
+
     def _update_hud(self) -> None:
         quality = "   ".join(
             f"{SECTIONS[name].LABEL.lower()} {_level_name(self.settings, name)}"
@@ -441,6 +530,19 @@ class WorldDemo(ShowBase):
             f"   speed x{self.speed / SPEED:g}"
             f"   depth near {depth.near:,.0f} m, far {depth.far / 1e3:,.0f} km"
         ]
+        sun = self.sun_azimuth_elevation()
+        if sun is not None:
+            lines.append(
+                f"sun azimuth {sun[0]:.0f}  elevation {sun[1]:.1f} from "
+                f"{self.home.name} under the camera   (J / K swing it, I / U raise "
+                "/ lower it)"
+            )
+        clock = self.game_clock
+        lines.append(
+            f"game time {clock.get_current_time() / 60:,.1f} min   "
+            f"x{clock.scale:g}{'  paused' if clock.is_paused else ''}   "
+            "([ ] slower / faster, O pause, BACKSPACE to 0: the clouds' wind)"
+        )
         body = self.body
         if body is not None and body.terrain is None:  # the star, ...
             altitude = float(np.linalg.norm(self._relative())) - body.radius
@@ -540,13 +642,17 @@ class WorldDemo(ShowBase):
             ("f10", self._toggle_fsr, []),
             ("f11", self._cycle_render, ["msaa", MSAA_STEPS]),
             ("f12", self._toggle_fxaa, []),
-            ("u", self._sharpen, [-0.1]),
-            ("i", self._sharpen, [0.1]),
+            (",", self._sharpen, [-0.1]),
+            (".", self._sharpen, [0.1]),
             ("n", self._toggle_native, []),
             ("v", self._toggle_exposure, []),
             ("c", self._cycle_corona, []),
             ("h", self._toggle_chromosphere, []),
             ("p", self._toggle_prominences, []),
+            ("+", self._scale_time, [2.0]),
+            ("-", self._scale_time, [0.5]),
+            ("o", self._pause_time, []),
+            ("backspace", self.game_clock.set_time, [0.0]),
         ]
         for key, method, args in presses:
             self.accept(key, method, extraArgs=args)
@@ -661,27 +767,17 @@ class WorldDemo(ShowBase):
     def _corona_name(self) -> str:
         disc = self.world.world.star_disc
         if disc is None or disc.corona is None:
-            return "none"
-        return disc.corona.field.value
+            return "off"
+        return "on"
 
     def _cycle_corona(self) -> None:
-        """The star's corona: its file's field, the other one, none, and
-        back (live, the look's other knobs kept)."""
+        """The star's corona off, or back as its file has it (live)."""
         world = self.world.world
         disc = world.star_disc
         star = None if world.star is None else world.star.look.star
         if disc is None or star is None or star.corona is None:
             return
-        own = star.corona
-        other = replace(
-            own,
-            field=CoronaField.RAYS
-            if own.field is CoronaField.DIPOLE
-            else CoronaField.DIPOLE,
-        )
-        cycle = [own, other, None]
-        at = next((i for i, c in enumerate(cycle) if c == disc.corona), 2)
-        disc.set_corona(cycle[(at + 1) % len(cycle)])
+        disc.set_corona(None if disc.corona is not None else star.corona)
         print(f"corona: {self._corona_name()}")
 
     def _chromosphere_name(self) -> str:
@@ -813,6 +909,7 @@ def main() -> None:
         help="the bubble not faded by the clouds in front of it",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser, scale=1.0)
     args = parser.parse_args()
     tools.window_config(
         "WorldBuilder: " + Path(args.world).stem, size=args.size, vsync=False
@@ -824,6 +921,7 @@ def main() -> None:
         start=start_from_args(args),
         bubble=args.bubble,
         cover=not args.no_cover,
+        clock=tools.clock_from_args(args),
     )
     print(tools.describe_window(demo))
     if args.frames is None:

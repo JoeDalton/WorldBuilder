@@ -100,7 +100,7 @@ def main() -> None:
     job = PrototypeJob(spec, seed=args.seed)
     keys = [
         k
-        for k in range(spec.prototypes)
+        for k in range(spec.prototype_count)
         if args.family is None or spec.family(k) == args.family
     ][: args.count]
     prototypes = [generate_prototype(job, k) for k in keys]

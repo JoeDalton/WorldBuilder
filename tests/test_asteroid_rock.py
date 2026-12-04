@@ -27,7 +27,7 @@ from world_builder.terrain.quadtree import LodSelector, NativeLodSelector
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
 
-SHAPES = ShapeSpec(prototypes=4)
+SHAPES = ShapeSpec(prototype_count=4)
 
 
 def _rock(radius: float = 200.0, **kwargs) -> RockSpec:

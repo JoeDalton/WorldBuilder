@@ -114,16 +114,11 @@ def test_orientation_is_level_and_faces_the_target(frame, toward):
 
 
 def test_every_shipped_planet_has_a_chart_whose_vertical_is_radial():
-    from world_builder.world_file import load_planet
+    from world_builder.world_file import load_planet, shipped_start
 
     for name in SHIPPED_PLANETS:
         planet = load_planet(name)
-        chart = BodyChart(
-            planet.reference_lat_deg,
-            planet.reference_lon_deg,
-            planet.radius_m,
-            (0, 0, 0),
-        )
+        chart = BodyChart(*shipped_start(name), planet.radius_m, (0, 0, 0))
         assert chart.up_at(chart.position(0, 0, 0)) == pytest.approx(chart.up)
 
 

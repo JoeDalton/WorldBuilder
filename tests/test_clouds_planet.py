@@ -1,19 +1,23 @@
 """
 Unit tests for a planet's clouds as one part (world_builder.clouds.planet):
 the rule its layers must keep, the volume driven through it, and the
-weather's cirrus in the march's high layer (``cirrus=True``). The march
+weather's cirrus in the march's high layer
+(``GeneraSpec.cirrus_weather``). The march
 itself: test_clouds_march.py; the high layer: test_clouds_high.py.
 """
 
 import numpy as np
 import pytest
+from cloud_fixtures import convective_only
 
 from world_builder.atmosphere import AtmosphereParams, Atmospheres
-from world_builder.clouds.cloud import CloudSettings, CloudType
+from world_builder.clouds.cloud import CloudSettings
 from world_builder.clouds.genera import HIGH_SLAB
 from world_builder.clouds.march import HIGH_MASK_SHIFT, CloudMarch
 from world_builder.clouds.planet import PlanetClouds, check_layers
+from world_builder.clouds.weather import WeatherSpec
 from world_builder.terrain.chart import TangentFrame
+from world_builder.terrain.planet import PlanetSpec
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
 
@@ -21,23 +25,29 @@ R = 600e3
 
 
 @pytest.mark.parametrize(
-    "cloud_type,altitude,air_top,message",
+    "altitude,air_top,message",
     [
-        # The cumulus's slab through the high layer's base (11 km)
-        (CloudType.CUMULUS, 10800.0, None, "above the clouds"),
-        (CloudType.CUMULUS, 2200.0, 12000.0, "inside the air"),
+        # The convective clouds' slab (8.3 km deep) through the high layer's
+        # base (11 km)
+        (5000.0, None, "above the clouds"),
+        (2200.0, 12000.0, "inside the air"),
     ],
 )
 def test_the_cirrus_must_lie_above_the_volume_and_inside_the_air(
-    cloud_type, altitude, air_top, message
+    altitude, air_top, message
 ):
     with pytest.raises(ValueError, match=message):
-        check_layers(cloud_type, altitude, True, air_top)
+        check_layers(_genera(cirrus_weather=True), altitude, air_top)
 
 
 def test_layers_that_fit_pass():
-    check_layers(CloudType.CUMULUS, 2200.0, True, 60e3)
-    check_layers(CloudType.CUMULUS, 2200.0, False, 1000.0)  # nothing to check
+    check_layers(_genera(cirrus_weather=True), 2200.0, 60e3)
+    check_layers(_genera(high=()), 2200.0, 1000.0)  # no high layer to check
+
+
+def _genera(**changes):
+    weather = WeatherSpec(PlanetSpec(name="clouds", radius_m=R))
+    return convective_only(weather, **changes)
 
 
 @pytest.fixture
@@ -47,14 +57,15 @@ def executor():
     made.shutdown()
 
 
-def _clouds(showbase, executor, **kwargs):
+def _clouds(showbase, executor, cirrus=False, weather_seed=11, **kwargs):
+    weather = WeatherSpec(load_planet("forest"), seed=weather_seed)
     return PlanetClouds(
         showbase.render,
         R,
         executor,
+        convective_only(weather, cirrus_weather=cirrus),
         altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2),
-        planet=load_planet("forest"),
         **kwargs,
     )
 
@@ -88,14 +99,14 @@ def test_no_cirrus_is_the_volume_alone(showbase, executor):
 
 
 def test_the_cirrus_is_the_marchs_high_layer(showbase, executor):
-    """Without genera, cirrus=True gives the one-type march a high layer:
-    the weather's cirrus alone (genera.weather_cirrus), on the clouds' own
-    weather; the C key's toggle is its bit of uGenusMask."""
+    """The weather's cirrus (GeneraSpec.cirrus_weather) over the convective
+    genus alone is the march's high layer, on the clouds' own weather; the C
+    key's toggle is its bit of uGenusMask."""
     clouds = _clouds(showbase, executor, cirrus=True, weather_seed=5)
     try:
         march = clouds.volume
-        assert march.genus_names == ["clouds"]
-        assert march.high_genera == ["cirrus"]
+        assert march.genus_names == ["convective"]
+        assert march.high_genera[0] == "cirrus"  # the weather's cirrostratus too
         assert clouds.high_slab == HIGH_SLAB
         assert clouds.top_radius == pytest.approx(R + sum(HIGH_SLAB))
         assert march._high_spec.weather is clouds.weather

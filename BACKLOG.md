@@ -12,6 +12,121 @@ says where it came from. Performance work has its own ranked list,
 [docs/source/performance_backlog.md](docs/source/performance_backlog.md);
 the asteroid fields', [docs/source/asteroids_backlog.md](docs/source/asteroids_backlog.md).
 
+## World file and weather (the user's review, 2026-12-02)
+
+Raised after the clouds' motion
+([design](docs/superpowers/specs/2026-12-02-cloud-motion-design.md)).
+
+- **The clouds should follow the local wind** (`World.wind_at`, the
+  weather's own at each place), not one wind read at a point for the whole
+  planet (`motion.weather_winds`). **Done round tropical cyclones**
+  (2026-12-03, [design](docs/superpowers/specs/2026-12-03-hurricane-look-design.md)):
+  per-system swirls, two phases with a histogram-preserving blend
+  (`motion.weather_swirls`, `cloud_swirl.glsl`). Left:
+  - **the general local wind**: two-phase advection by a low-resolution
+    velocity cube map (the weather's winds, 64-128 texels a face; Neyret
+    2003, Heitz and Neyret 2018). Cost: twice the advected octaves' fetches
+    everywhere (the swirls' fades cost +0.6 ms from orbit and +1.1 ms in a
+    hurricane's eye at 1600 x 900, inside their reach only), one more cube
+    fetch a sample; the bakes re-baked about once a period. Straight-line
+    advection smears inside a vortex (the CPU spike: read 100+ km upstream
+    across the flow's curve), so the swirls stay for the cyclones;
+  - **the swirls' fades** (now 10 % of the time, 30 s each) cost twice the
+    noise inside a storm. Cheaper ways, to weigh on the look: the fine
+    octaves and the billows from one phase picked per pixel (the resolve
+    blending them), the coarse two blended; every read from one phase
+    picked per pixel (no extra cost, an image cross-fade instead of the
+    histogram-preserving blend). Done (2026-12-03): the swirls' variant
+    only over the storm's screen rectangle, no swirl in the high layer and
+    the far masses, fades from 30 % to 10 % of the time;
+  - **the resolve** reprojects with the planet's one rotation; inside a
+    swirl its variance clamp takes the rest (not measured with the clock
+    running);
+  - **the weather's wind outside a cyclone's core**: `synoptic.fields.wind`
+    turns geostrophic past four radii of maximum wind, about 130 m/s at
+    40 km from the eye at 15 N on the 600 km planet (f floored at 5
+    degrees); the swirls take the cyclone's gradient wind over its reach
+    instead. The eyewall's gradient wind, 42 m/s at 9 km on the shipped
+    planet (193 m/s in the earlier spike's), to check against
+    `TC_MAX_WIND`;
+  - the storm stands at the weather's snapshot (no track motion).
+- **The clouds' motion has no quality setting**: the wind's drift, the
+  boil, the morph and the swirls (`climate.CloudWind`) can only be switched
+  off in a world file (`clouds.motion: null`), where they stand still. A
+  `CloudSettings` knob (e.g. "Cloud motion": off / wind only / full) would
+  let a player trade them for frame time: off, the march's `CLOUD_SWIRL`
+  variant never draws and the bakes are never stale (`motion.stale`), and
+  the billows' boil and the morph's reads could be compiled out (their
+  cost not measured yet: `frame_profile` with `motion` None against the
+  default).
+- **The demo's ocean waves** take a fixed `ocean.wave_wind_direction` / `wave_wind_alignment`;
+  the local wind should drive them too.
+- **Done (2026-12-02, [design](docs/superpowers/specs/2026-12-02-world-file-climate-design.md))**:
+  `has_ocean` gone from the file, the `climate` / `weather` / `pins` /
+  `wind` / `clouds` layout, `cloud_type`, `cirrus` and `genera` gone (the
+  weather decides, `CloudSettings.genera` caps), pins and features one list,
+  no reference point (lat 0, lon 0), the cirrus in one place
+  (`cirrus_family`), compass headings, seeds derived from the planet's, the
+  anvils' wind override gone, the light knobs in `clouds.look` with explicit
+  names, one exposure. Then (2026-12-03): one `climate` key (the terrain's
+  temperatures and humidity moved into the body's), every key of the block
+  renamed to say what it is, and the `cumulus` cap (LOW, MID). Left:
+  - **the genera's remaining cost**: profiled and mostly fixed on
+    2026-12-03 (clouds.md, "Empty-space skipping"): the march stepped
+    through the convective band's 8.3 km of clear air above fair-weather
+    cumulus and under no cover (95 % of its steps), and the ground's
+    shadow marched for ground above the stratus's 600 m base. At 2560 x 1440
+    (three_planets, HIGH, 120 frames, median ms, genera / cumulus cap) the
+    frames are now ground 10.00 / 9.59, in_clouds 8.77 / 8.40, clouds_low
+    10.28 / 10.84, high 8.15 / 7.58 (were +0.5, +0.5, +1.3, +2.2 ms). Left,
+    0.2-0.5 ms: the march from 20 km up (1.95 / 1.48: the skip stops where
+    the far mean starts), the per-genus loops of the ground's shadow (four
+    genera against two), and the sea's reflection's terrain shading the
+    clouds' shadow per pixel over the four (0.05-0.14 ms). frame_profile
+    (120 frames) puts the rest in the clouds' part (+0.17 to +0.36 ms), the
+    CPU's step equal; the parts' remainder is the runs' noise;
+  - **what is left to cut in the clouds at the same image** (profiled
+    2026-12-03, HIGH, the weather's genera, three_planets, 2560 x 1440,
+    120 frames, median ms, ground / in_clouds / clouds_low / high; the
+    scratch probe toggled each pass or `uCloudDebug` bit against the frame):
+    the march 1.74 / 0.98 / 2.05 / 1.96 (its lighting 0.27 / 0.34 / 0.68 /
+    0.45, the sun depth 0.11-0.29 of that, the billows 0.07-0.25), the
+    ground-shadow pass 0.55 / 0.47 / 0.88 / 0.67, the bakes (shadow maps,
+    light volume) 0.10-0.13, the resolve and composite about 0.2-0.3.
+    - **The ground-shadow pass is the one exact saving left** (0.5-0.9 ms
+      for a half-resolution pass that mostly reads a map texel):
+      `planetCloudShadow` loops over every genus (four on HIGH: a chord, a
+      weather read, the far fade, the far table) before it reads the map.
+      Profile inside it, then read the map first and make the per-genus
+      work conditional: perhaps 0.3-0.6 ms.
+    - **The march's stepping** (about 1.3-1.5 ms less its lighting) has
+      little exact headroom: each sample already stops early where the
+      octaves to come cannot reach the threshold, the empty-space skip takes
+      the sky the weather proves empty, and the steps left in clear air are
+      the noise's gaps inside covered areas (no bound proves them clear:
+      "No longer steps in clear air"); a finer top map would not help, the
+      coverage being positive across a broken cumulus field.
+    - **Savings that change the look slightly**: skipping the far mean's
+      haze (an analytic integral of it, past where the skip stops, which
+      costs the view from 20 km up 0.5 ms against the cumulus cap), the
+      light refreshed less often along a ray, fewer sun-depth steps;
+  - **presets that place their own towers** (`thunderstorms` its
+    cumulonimbus, `squall_line` its line, `cold_front` its towers): today a
+    tower is a `tower_pin` placed by hand beside the preset;
+  - **SpaceFlight's levels** are placed in chart metres from the old
+    reference point (20.91 N, 30.4 E): they must be moved by that offset,
+    and its world files rewritten in the new syntax by hand (the migration
+    script is gone; six of its files also still use `color` / `colors`,
+    renamed `colour` earlier);
+  - two winds that never meet: `ocean.wave_wind_direction` / `wave_wind_alignment` (the
+    waves) and the weather's own (see the waves above);
+  - two times: the weather is frozen at `weather.snapshot_time_s` while the
+    clouds move with the game's clock; `thermal_equator_lat_deg` is set by
+    hand rather than following the sun (and moves only the weather's belts,
+    not the terrain's temperatures);
+  - cloud heights in two places: the clouds' `convective_base_altitude_m` /
+    `stratus_base_altitude_m`, the other genera's slabs in code presets.
+
 ## Sun (#61)
 
 From the sun plan ([SUN_PLAN.md](SUN_PLAN.md)): the sun is a sphere with a
@@ -45,7 +160,7 @@ per camera or per pixel. Left out:
   decode, the stars' after-tonemap add, the cloud march buffers, every
   per-part exposure, the NumPy twins (`ocean.py` `aces_tonemap`).
 - **One physical sun brightness.** Derive the terrain colour,
-  `sun_intensity`, `sun_brightness` and `sun_radiance` from one surface
+  `scattered_sunlight_gain`, `sun_brightness` and `sun_radiance` from one surface
   radiance, E = L_sun * pi * (R/d)^2. Re-tunes every look.
 - **Limb-darkened eclipse coverage**; a terrain-bake penumbra from several
   occluders (the bake stores the centre ray's only); cloud and ring shadows
@@ -150,6 +265,19 @@ where they hold it. Phases 0-3 are done (MARCH_PLAN.md); Phase 4 (speed,
 then the default) is measured, not built. What is left:
 
 ### Steadiness
+
+- **Salvage the TXAA of the `cloud_2` reference shader (its Buffer D)**
+  (user's request, 2026-12-02, while planning the clouds' motion:
+  [design](docs/superpowers/specs/2026-12-02-cloud-motion-design.md)). It is a
+  full-resolution pass after the clouds are drawn: the 3 x 3 neighbourhood's
+  mean and spread (Salvi's variance clipping, as written up by Wyman), the
+  history clamped to mean +- 0.75 sigma, then 95 % history, 5 % current. Our
+  resolve (`cloud_resolve.frag`) already clamps its history the same way, but
+  wider (1.25 sigma over a 4 x 4 bump) and on the reconstruction of the 1-in-N
+  samples. So what is worth taking is a *second*, full-resolution
+  temporal pass after the resolve, which would hide the block's noise and the
+  ghosting of moving clouds, and whose cost (one full-screen pass, 9 reads)
+  must be measured against the budget. To be tried once the clouds move.
 
 - **Horizontal lines across the deck seen edge-on from just above it**
   (reported 2026-11-27 in `demo_world.py` at rest; there with the split

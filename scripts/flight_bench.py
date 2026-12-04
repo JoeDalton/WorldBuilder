@@ -33,7 +33,7 @@ paths, reporting frame times and where the main thread spends them::
     --<part>-quality one part's preset over it: terrain, atmosphere, sky,
                      clouds, ocean
 
-Flights (boosted, from the first body's reference point, heading west):
+Flights (boosted, from the home point (world_file.SHIPPED_STARTS), heading west):
     low      camera level, 300 m above the ground, ~1,500 m/s
     cruise   camera level, 3 km up, ~15 km/s
     descent  nose straight down from 3 planet radii, until 400 m above the
@@ -183,7 +183,7 @@ TURN_SUN: tuple = (210.0, 35.0)
 def _start(demo: WorldDemo, flight: str) -> None:
     """Put the camera at a flight's start, boosted, its keys held."""
     spec = demo.home.look.spec
-    lat, lon = spec.reference_lat_deg, spec.reference_lon_deg
+    lat, lon = demo.home_point
     if flight == "turn":
         # Turning on the spot (A held: yaw at the demo's rate), no move.
         pose = TURN_POSE or (lat, lon, 3000.0, 0.0, 0.0)
@@ -362,6 +362,7 @@ def main() -> None:
         help="render to an offscreen buffer: no display refresh cap or throttling",
     )
     tools.add_quality_arguments(parser)
+    tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
     args = parser.parse_args()
     global TURN_POSE
@@ -372,7 +373,7 @@ def main() -> None:
     tools.window_config("Flight benchmark", args.size, args.offscreen, vsync=False)
     settings = tools.settings_from_args(args)
     trace = Trace() if args.trace else None  # before the demo: see Trace
-    demo = WorldDemo(args.world, settings=settings)
+    demo = WorldDemo(args.world, settings=settings, clock=tools.clock_from_args(args))
     if demo.home is None:
         raise SystemExit("the flights start on a planet: this world has none")
     demo.setFrameRateMeter(False)

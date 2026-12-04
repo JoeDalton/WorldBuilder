@@ -4,8 +4,7 @@
 // surface at its height above the sea-level sphere, for the sea's reflection
 // (the march draws the view's clouds), one deck a genus (uDeckGenus). The noise is sampled at planet-frame positions, a
 // weather field shifts the fbm by direction, and far away the deck is the
-// weather's expected coverage. (It was the billboards' fragment stage too:
-// removed with them.)
+// weather's expected coverage.
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
 #pragma include "../../atmosphere/shaders/display.glsl"
 #pragma include "cloud_field.glsl"

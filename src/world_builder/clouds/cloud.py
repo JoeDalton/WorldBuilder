@@ -40,12 +40,12 @@ assert MAX_OCTAVE_BANDS < DETAIL_LEVELS
 
 
 class CloudType(Enum):
-    """The preset cloud types: the keys of :data:`PRESETS`."""
+    """The preset cloud types: the keys of :data:`PRESETS`, the genera's
+    fields (:data:`genera.GENUS_PRESETS`) and the high layer's ice optics."""
 
-    CUMULUS = "cumulus"
     STRATUS = "stratus"
+    #: The high layer's ice (its optics; ``march.CloudMarch._high_inputs``)
     CIRRUS = "cirrus"
-    CUMULONIMBUS = "cumulonimbus"
     #: Cumulus that grow with the weather's convective depth through
     #: congestus to cumulonimbus (:mod:`genera`)
     CONVECTIVE = "convective"
@@ -65,25 +65,6 @@ class CloudSpec:
 
 
 PRESETS = {
-    CloudType.CUMULUS: CloudSpec(
-        # 2 km isotropic features over a 1 km slab; scattered fair-weather puffs,
-        # well below the percolation point.
-        field=DensityField(
-            slab=(1000.0, 1000.0),
-            noise_scale=(0.002, 0.002, 0.002),
-            coverage=0.3,
-            edge_softness=1.3,
-            base_ramp=6.0,
-            offset=field_offset(0),
-        ),
-        optics=CloudOptics(
-            shadow_strength=0.3,
-            # 8x stays clear of the tonemap's shoulder; the reference's 24x
-            # washes a dusk deck into one flat colour.
-            forward_gain=8.0,
-            forward_anisotropy=delta_eddington(MIE_ASYMMETRY_WATER),
-        ),
-    ),
     CloudType.CONVECTIVE: CloudSpec(
         # The cumulus field, its clouds' top rising with the depth from 1 km
         # to the cap, 8.3 km above the base: congestus at 4-6 km, the
@@ -117,9 +98,8 @@ PRESETS = {
     ),
     CloudType.STRATUS: CloudSpec(
         # Overcast: a sheet with holes, soft-edged, flat underneath. Its top
-        # undulates under the slab's (a strong erosion): cut flat there, each
-        # billboard shows the cut as a straight edge, and the deck seen from
-        # above turns to blocks.
+        # undulates under the slab's (a strong erosion): cut flat there, the
+        # deck seen from above turns to blocks.
         field=DensityField(
             slab=(600.0, 500.0),
             density=0.05,
@@ -178,31 +158,6 @@ PRESETS = {
         ),
         # Gentler than the field's 6.25:1, or the anisotropy is double-counted.
     ),
-    CloudType.CUMULONIMBUS: CloudSpec(
-        # Few isolated towers; low erosion over a deep slab flattens into an anvil.
-        field=DensityField(
-            slab=(800.0, 2400.0),
-            density=0.04,
-            noise_scale=(0.0012, 0.0012, 0.0006),
-            coverage=0.15,
-            edge_softness=0.38,
-            base_ramp=6.0,
-            top_erosion=0.08,
-            top_exponent=4.0,
-            offset=field_offset(3),
-        ),
-        # A long march to reach the near-black base of a storm tower.
-        optics=CloudOptics(
-            sun_steps=6,
-            sun_step_length=320.0,
-            multiple_scattering=0.05,
-            powder_length=250.0,
-            max_optical_depth=2.0,
-            forward_gain=2.6,
-            backward_gain=1.4,
-            forward_anisotropy=delta_eddington(MIE_ASYMMETRY_WATER),
-        ),
-    ),
 }
 
 
@@ -222,17 +177,12 @@ class CloudSettings(QualitySettings):
     """What the clouds cost (:mod:`world_builder.quality`), for a planet's
     (:class:`march.CloudMarch`, a raymarch at a fraction of the view's
     resolution on the view's depth camera, its high layer the cirrus).
-    A config saved with the billboards' knobs (renderer,
-    billboard count, overlap, interior growth, half resolution, tile
-    uploads, re-sorts and cache) loads with those skipped.
 
     :ivar march_steps: most steps of the raymarch per pixel (it stops
         sooner once the cloud is opaque). Live
     :ivar march_block: the view's pixels per raymarched pixel, (across,
         up): the march traces one pixel of each block a frame, in turn
         (``march.block_order``). Live
-    :ivar march_refresh_moving: while the camera moves, the march traces a
-        smaller block (``march.MOVING_BLOCKS``). Live
     :ivar march_scale: sun-march steps relative to the types', over the same
         reach (:func:`scale_march`). Live
     :ivar shell_octaves: noise octaves per distance band of the march, the
@@ -248,10 +198,20 @@ class CloudSettings(QualitySettings):
         once a pixel, at its first cloud. Live
     :ivar light_refresh_min: the least distance between two takes, metres on
         a 600 km planet (scaled by the planet's radius). Live
+    :ivar lightning: lightning in the storms (bolts and flashes:
+        :mod:`clouds.lightning`). Live
+    :ivar lightning_light: lightning lights the scene (the terrain, its
+        trees, the models: ``lightning_light.glsl``); off under LOW. Live
     :ivar weather_nimbostratus: the weather's nimbostratus drawn (its
         stratus thickening into it, genera.GeneraSpec.weather_nimbostratus):
         off under the high preset, where a front's rain clouds cost 2-6 ms.
         Restart
+    :ivar genera: the genera a world file's clouds draw (the weather decides
+        where; ``climate.GENERA_CAPS``): ``"convective"`` (the convective
+        clouds alone: the cumulus on the weather's cover and the towers, the
+        cheapest), ``"stratiform"`` (with the stratus family), ``"all"``;
+        the weather's cirrus above each. Each genus drawn costs as a full
+        one wherever it is. Restart
     """
 
     march_steps: int = knob(
@@ -276,15 +236,6 @@ class CloudSettings(QualitySettings):
         "gathers the others over the frames): a quarter of the resolution per axis "
         "traces one pixel in 16, a ninth one in 9, an eighth one in 8, a half one "
         "in 4 (raymarch only).",
-    )
-    march_refresh_moving: bool = knob(
-        False,
-        "Raymarch: faster refresh in motion",
-        advanced=True,
-        help="While the camera moves, the raymarch traces twice as many "
-        "pixels a frame (an eighth to a quarter, a quarter to an eighth), "
-        "back to its own share once still: at twice the raymarch's cost in "
-        "motion (raymarch only).",
     )
     march_scale: float = knob(
         1.0,
@@ -314,6 +265,19 @@ class CloudSettings(QualitySettings):
         True,
         "In reflections",
         help="Draw the clouds in the sea's reflection (about 1-1.7 ms).",
+    )
+    lightning: bool = knob(
+        True,
+        "Lightning",
+        help="Lightning in the thunderstorms: bolts to the ground and flashes "
+        "inside the clouds (clouds.lightning). Nothing where no storm is.",
+    )
+    lightning_light: bool = knob(
+        True,
+        "Lightning lights the scene",
+        help="The lit bolts light the ground, trees and models (line lights, "
+        "no shadows), the flashes brighten the sky's light. A few hundredths "
+        "of a millisecond while a bolt is lit, nothing otherwise.",
     )
     light_refresh_growth: float = knob(
         1.4,
@@ -347,10 +311,23 @@ class CloudSettings(QualitySettings):
         "rain cloud up to 2 km over fronts and lows (2-6 ms where they are in "
         "view). Applies when the clouds are next built.",
     )
+    genera: str = knob(
+        "stratiform",
+        "Cloud genera",
+        RESTART,
+        choices={
+            "Convective only": "convective",
+            "Convective and stratus": "stratiform",
+            "All": "all",
+        },
+        help="Which genera a world's clouds draw, the weather deciding where: "
+        "each costs as a full one wherever it is. Convective only draws the "
+        "cumulus and the towers (the cheapest). Applies when the world is "
+        "next built.",
+    )
 
     LABEL: ClassVar = "Clouds"
     # Saved by label: "Quarter", "Half" and "Full" keep their blocks.
-    RENAMED: ClassVar = {"march_resolution": "march_block", "shells": "octave_bands"}
     # The sun march carries the clouds' form, so it is stepped gently.
     PRESETS: ClassVar = {
         QualityLevel.LOW: {
@@ -360,7 +337,9 @@ class CloudSettings(QualitySettings):
             "march_steps": 24,
             "march_block": (4, 4),
             "weather_nimbostratus": False,
+            "lightning_light": False,
             "light_refresh_growth": 2.0,
+            "genera": "convective",
         },
         QualityLevel.MID: {
             "march_scale": 2.0 / 3.0,
@@ -369,6 +348,7 @@ class CloudSettings(QualitySettings):
             "march_block": (4, 4),
             "weather_nimbostratus": False,
             "light_refresh_growth": 1.6,
+            "genera": "convective",
         },
         QualityLevel.ULTRA: {
             "march_scale": 1.5,
@@ -376,6 +356,7 @@ class CloudSettings(QualitySettings):
             "march_steps": 96,
             "march_block": (2, 2),
             "light_refresh_growth": 1.25,
+            "genera": "all",
         },
     }
 

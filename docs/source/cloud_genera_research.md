@@ -2,8 +2,7 @@
 
 What each of the ten WMO cloud genera looks like and where it sits, and which
 density functions the graphics literature uses to draw it. This review grounds
-the genus model in [Clouds](clouds.md) (design spec:
-`docs/superpowers/specs/2026-11-15-cloud-genera-design.md`).
+the genus model in [Clouds](clouds.md).
 
 **Verification flags.** Several key decks (Nubis 2015/2017/2022/2023,
 Frostbite 2016, Webanck 2018) were too large to read during the review.

@@ -62,12 +62,16 @@ def test_the_shader_sees_the_sun_at_infinity_as_one_direction(window, tmp_path):
     np.testing.assert_allclose(got[:, 4], 1.0)
 
 
-@pytest.mark.parametrize("gain_points", [(), ((2.0, 0.5), (20.0, 2.0), (300.0, 1.2))])
-def test_the_shader_sees_a_sphere_as_its_twin(window, tmp_path, gain_points):
+@pytest.mark.parametrize(
+    "brightness_curve_points", [(), ((2.0, 0.5), (20.0, 2.0), (300.0, 1.2))]
+)
+def test_the_shader_sees_a_sphere_as_its_twin(
+    window, tmp_path, brightness_curve_points
+):
     centre = (D_REF, 3e9, -2e9)
     star = StarLook(
         reference_distance_m=D_REF,
-        gain_points=gain_points,
+        brightness_curve_points=brightness_curve_points,
         surface=None,
         corona=None,
         prominences=None,

@@ -18,6 +18,7 @@
 #pragma include "../../clouds/shaders/cloud_field.glsl"
 #pragma include "../../terrain/shaders/object_light.glsl"
 #pragma include "model_light.glsl"
+#pragma include "../../shaders/lightning_light.glsl"
 #ifdef MODEL_PBR
 #pragma include "../../terrain/shaders/pbr_light.glsl"
 #endif
@@ -48,7 +49,7 @@ uniform float uExposure;
 uniform float uLightScale;  // World.light_scale, taken back off the ambient
 // 1: the model is authored in linear light (glTF: its colour textures are
 // sRGB, decoded by the GPU; its factors linear); 0: as displayed (decoded
-// here). Set per part by world_builder.objects.mark_linear.
+// here). Set per part by world_builder.objects (its authored-linear test).
 uniform int   uBaseLinear;
 
 #ifdef MODEL_PBR
@@ -195,6 +196,18 @@ void main() {
     env = skyReflection(R, up, L, s.roughness, env);
 #endif
     vec3 C = pbrSun(s, N, L, V, sunlight) + pbrAmbient(s, N, V, up, skylight, env);
+    // Lightning's (lightning_light.glsl): its bolts' diffuse light and glint,
+    // its flashes' sky light.
+    C += s.diffuse * lightningDiffuse(vRelPos, N, up);
+    for (int i = 0; i < MAX_BOLT_LIGHTS; ++i) {
+        if (i >= uLightningCount) {
+            break;
+        }
+        vec3 boltLight;
+        vec3 toward = lightningGlint(i, vRelPos, N, R, boltLight);
+        // (its irradiance already holds the N . L the glint applies again)
+        C += pbrSunSpecular(s, N, toward, V, boltLight / max(dot(N, toward), 0.1));
+    }
 #ifdef MODEL_FULL
     C += s.diffuse * ground * (0.5 - 0.5 * dot(N, up)) * ao;
 #endif
@@ -203,6 +216,7 @@ void main() {
 #else
     vec3 C = objectLight(albedo, N, p3d_Material.roughness, 1.0, up, L, V, sunlight, 1.0,
                          skylight);
+    C += albedo * lightningDiffuse(vRelPos, N, up);  // lightning_light.glsl
 #endif
     // The air between the camera and the model, as over the ground.
     C = applyAtmospheres(C, vRelPos / dist, dist, L);

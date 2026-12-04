@@ -103,9 +103,8 @@ terrain's GPU chunk cap is never above its RAM one.
   keyed by, and the only names a game could ever need.
   - A knob WorldBuilder adds appears in the schema, takes its preset value
     in old saves, and is in the menu with no change to the game.
-  - A knob it removes is skipped when an old save is loaded (with a warning).
-  - A knob it renames lists its old id in its class's `RENAMED`, so old
-    saves keep their value.
+  - A knob it removes or renames is skipped when an old save is loaded
+    (with a warning).
 - **Labels are display text**, not keys: a game that translates its menu
   should translate by id.
 - **The saved format has a version** (`FORMAT_VERSION`, now 1). Data
@@ -183,22 +182,16 @@ steps a ray, `march_block` the share of the view's pixels it traces a frame
 at ULTRA), `shell_octaves` the noise octaves per distance band of the march
 and `octave_bands` how many bands before the deck's far field takes over.
 
-The billboard renderer was removed on 2026-11-15, and its knobs with it
-(`renderer`, `count_scale`, `overlap_near`, `overlap_far`,
-`interior_growth`, `half_resolution`, `uploads_per_frame`,
-`resorts_per_frame`, `tile_cache`): a saved config holding them loads with
-them skipped (with a warning). `octave_bands` was `shells`; `RENAMED` maps
-the old key, so an old save keeps its value.
-
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
 | `march_steps` | Raymarch steps | live | 8 to 256 steps | 24 | 40 | 64 | 96 |
 | `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Half |
-| `march_refresh_moving` (advanced) | Raymarch: faster refresh in motion | live | on / off | off | off | off | off |
 | `march_scale` | Lighting | live | 0.25 to 2 x | 0.44 | 0.67 | 1 | 1.5 |
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
 | `octave_bands` (advanced) | Detail distance | rebuild | 1 to 6 bands | 4 | 4 | 4 | 4 |
 | `reflected` | In reflections | live | on / off | off | on | on | on |
+| `lightning` | Lightning | live | on / off | on | on | on | on |
+| `lightning_light` | Lightning lights the scene | live | on / off | off | on | on | on |
 
 ### `ocean`: Sea (`OceanSettings`)
 
@@ -247,7 +240,6 @@ the old key, so an old save keeps its value.
 | `local_map_size` | Nearby ridges' shadows | rebuild | off, 512, 1024, 2048 nodes | off | 512 | 1024 | 2048 |
 | `local_map_spacing` (advanced) | Nearby ridges' detail | rebuild | 20 to 200 m | 50 | 50 | 50 | 50 |
 | `cloud_map_size` | Cloud shadow maps | rebuild | off, 512, 1024, 2048 px | off | 512 | 1024 | 2048 |
-| `cloud_far_reach` | Clouds' long shadows | live | 0 to 10000 m | 0 | 2000 | 4000 | 8000 |
 | `object_shadows` | Objects' shadows | live | on / off | off | on | on | on |
 | `caster_map_size` | Objects' shadow detail | rebuild | 512, 1024, 2048, 4096 px | 512 | 1024 | 2048 | 4096 |
 | `caster_soft_samples` (advanced) | Objects' soft shadows | live | 0 to 8 samples | 0 | 3 | 4 | 6 |
@@ -306,8 +298,7 @@ No presets: every knob is kept by LOW to ULTRA. See
 | LOW | 93.2 | 10.4 ms | 15.6 ms |
 
 LOW's visible trades: the sea reflects only the sky (no terrain and no
-clouds in it), there were fewer and larger cloud billboards (the renderer
-of the time, removed 2026-11-15), the textures
+clouds in it), the textures
 stop at 1.5 km, and the ground is three levels coarser.
 
 ## The demo
@@ -319,4 +310,4 @@ stop at 1.5 km, and the ground is three levels coarser.
 - F6 cycles them all.
 
 `terrain_shots.py` and `flight_bench.py` take the same arguments
-(`add_world_arguments`, `settings_from_args`).
+(`tools.add_quality_arguments`, `settings_from_args`).

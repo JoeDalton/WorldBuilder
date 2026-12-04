@@ -8,14 +8,12 @@ This is also a full vibe-coding experiment for me
 | `world_builder.terrain` | Procedural terrain on a true spherical planet, from orbit to the ground: noise heightmaps, climate-driven biomes, hand-made stamps and biome paint, cube-sphere quadtree LOD generated in background processes, collision queries |
 | `world_builder.atmosphere` | Single-scattering atmospheres (sky colour, sunsets, aerial perspective, the limb from space), applied by every shader |
 | `world_builder.sky` | A star field (procedural, with tunable nebulae, or a painted cube map) and the sun, seen through the air |
-| `world_builder.clouds` | Volumetric billboard clouds: a flat field, or a whole planet's, following a weather map (billboards near, a deck far, one pattern) |
+| `world_builder.clouds` | A planet's volumetric clouds by genus, raymarched from the ground to orbit, following a weather map, with high cirrus, cloud shadows and lightning |
 | `world_builder.ocean` | The sea's look on the terrain's own chunks: filtered waves, a drifting swell that collisions follow, planar reflections, depth colour and shoreline foam |
 | `world_builder.depth` | One reversed-Z camera, for views from the ground to orbit |
 
-The flat cloud field curves with the planet by a camera-relative drop,
-`d²/2R`, so it meets the horizon (`world_builder.PLANET_RADIUS_M` by default).
-The terrain, its sea and the planet clouds are real geometry around the
-planet's centre.
+The terrain, its sea and the clouds are real geometry around the planet's
+centre.
 
 ## Try it
 

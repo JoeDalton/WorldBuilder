@@ -22,7 +22,7 @@
 
 uniform int  uAtmoCount;
 // Samples per atmosphere along a view ray: per pixel, and in the per-vertex
-// marches (stars, cloud billboards). Quality knobs
+// marches (the stars). Quality knobs
 // (world_builder.atmosphere.AtmosphereSettings).
 uniform int  uAtmoSteps;
 uniform int  uAtmoVertexSteps;
@@ -97,7 +97,7 @@ vec2 atmoChapman(vec2 x, float cosChi) {
 // ground of radius R. Huge if the planet is in the way. curve >= 1 takes the
 // slant through the air as over a planet that many times larger: the same
 // overhead, longer near the horizon (redder sunsets on a small planet;
-// atmosphere.AtmosphereParams.sunset_radius).
+// atmosphere.AtmosphereParams.sunlight_slant_radius_m).
 vec2 atmoDepthToward(float r, float cosChi, float R, vec2 H, float curve) {
     vec2 density = exp(-(r - R) / H);
     vec2 k = curve / H;
@@ -116,7 +116,7 @@ vec2 atmoDepthToward(float r, float cosChi, float R, vec2 H, float curve) {
 }
 
 // Sunlight reaching radius r from a direction at cosine mu from the vertical
-// through atmosphere i: atmoDepthToward's transmittance (the sunset_radius
+// through atmosphere i: atmoDepthToward's transmittance (the sunlight_slant_radius_m
 // curvature with it), from its table (Bruneton's (r, mu) mapping,
 // tables.transmittance_uv). 0 into the ground; r clamped to the air.
 // Differences of squares are factored: as float32 r^2 - R^2 near the ground
@@ -341,13 +341,7 @@ void atmoSegment(int i, vec3 dir, float tmax, vec3 sunDir, int steps,
         vec3 view = exp(-(betaR * depthR + betaMExt * depthM + betaO * depthO));
         vec3 direct = vec3(0.0);
         if (lit > 0.0) {
-#ifdef ATMO_ANALYTIC_SUN
-            float curve = max(uAtmoExtra[i].y, 1.0);
-            vec2 sun = atmoDepthToward(rs, cosSun, R, vec2(Hr, Hm), curve);
-            vec3 toSun = exp(-(betaR * sun.x + betaMExt * sun.y));
-#else
             vec3 toSun = atmoTransmittance(i, rs, cosSun);
-#endif
             direct = view * toSun * (lit * eclipse * ring);
 #ifdef ATMO_GOD_RAYS
             direct *= atmoGodRays(i, ps, sunDir);

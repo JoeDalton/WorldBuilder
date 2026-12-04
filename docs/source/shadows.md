@@ -3,7 +3,7 @@
 What hides the sun from a point. Every shader that lights something by the
 sun multiplies its sunlight by a product of independent visibility terms,
 and a CPU twin of each term lights what the CPU lights (Panda3D's lights,
-the sea's near look). Issues #11 and #13; the plan is `SHADOWS_PLAN.md`.
+the sea's near look). Issues #11 and #13.
 
 | Term | Casters | Receivers | Status |
 |---|---|---|---|
@@ -200,7 +200,7 @@ sun.
   own texels) rounded the ceiling's crest down every step: shadows ~20 %
   short. Against a march toward the sun over the same ground: within ~40 m
   at 1024.
-- **Heights** (`height_cube`): `Planet.sample_dirs` at the texel centres,
+- **Heights** (`shadow_map._face_heights`): `Planet.sample_dirs` at the texel centres,
   band-limited to two texels, stamps in, the sea flat at 0. Six jobs (a
   face each, ~2.5 us a texel: ~16 s of CPU at 1024 in all), once per body
   and size.
@@ -220,7 +220,7 @@ sun.
 - **Receivers.** The terrain (land, far water) per pixel at its planet-frame
   position (a varying from terrain.vert: an airless moon has its craters'
   shadows too) and its drawn height; the near sea through `sunShade`; the
-  clouds (billboards and cirrus per vertex, the deck per fragment: peaks
+  clouds (the march per sample, the deck per fragment: peaks
   between a low sun and the clouds; bound through
   `PlanetClouds.bind_inputs(shadow_map.bind)`). The CPU twin, `ShadowMap.visibility` (kept per
   25 m cell until the next bake), is in `World.sun_visibility` and
@@ -416,7 +416,7 @@ of the terrain and the sea.
   the pixel's (`GROUND_SHADOW_AGREE`): a silhouette's far side or a model in
   front is left out. Where none agrees (a silhouette's edge), and in the sea's
   reflection (`vMirror`), per pixel as before. `uGroundShadowOn` is 1 while the
-  passes draw; the billboards have none (`ground_shadow_defaults`).
+  passes draw (`ground_shadow_defaults` when none).
 - **Look.** The terrain's debug view 6 shows the shade alone: against per
   pixel, the same but at far shadows' edges, moved by a pixel (half the
   resolution) near the horizon (1-2 % of pixels over 2 levels in that view).
@@ -424,7 +424,7 @@ of the terrain and the sea.
 
 ## The cloud light volume
 
-`clouds.light_volume.CloudLightVolumes` (RENDERING_PLAN.md part C; EVE-Redux's
+`clouds.light_volume.CloudLightVolumes` (EVE-Redux's
 `LightVolume`): the light the raymarched clouds are lit by, in place of the
 shadow maps' four levels, whose bands showed in towers.
 
@@ -526,37 +526,11 @@ shadow maps' four levels, whose bands showed in towers.
 
 ## Long cloud shadows across the deck
 
-A cloud's fragment marches toward the sun for its own few hundred metres
-(`sun_steps × sun_step_length`: 270 m for cumulus, 1.9 km for a storm
-tower), enough for its own form. With a low sun the clouds kilometres
-upwind shade it too, and that march misses them.
-
-- **The far segment.** `cloud_field.glsl`'s `cloudFarDepth` (per vertex
-  in the billboards' `cloud_sphere.vert`, from the billboard's centre,
-  until their removal on 2026-11-15; the march's samples take it from the
-  light volume and the shadow maps): from where the
-  fragment's march stops along the sun's ray to the slab's top (or the
-  reach), in steps of 600 m (`CLOUD_FAR_STEP`, at most 12), through
-  `slabOpticalDepth`. It multiplies `vSunTint`. The fragment's march does
-  not change; only the slowly varying far part sits in the vertex (the
-  march per vertex rejected before lit far billboards flat because it held
-  the near part too).
-- **When it does anything.** With a high sun the ray leaves the slab
-  within the fragment's march and the segment returns at once; it acts
-  only as the sun gets low. The far deck's averaged table
-  (`deck_light_table`) already holds a low sun's long path and is left as
-  it is. CPU twin: `noise.far_cloud_depth`.
-- **Look.** At dusk the banks' bases and the deck's sides away from the
-  sun go blue-grey, and the clouds' reflections in the sea darken with
-  them. A billboard takes one value, so where the deck's distant rim
-  already shows the billboards' edges, the darker ones stand out a little
-  more.
-- **Cost.** None measurable: median frame ms on / off, `dusk_in_clouds`
-  12.82 / 12.84, `dusk_above_clouds` 13.69 / 13.73; `flight_bench.py
-  --flight low` (mean / p95), alternating, on 9.1 / 15.2 and 9.5 / 15.9,
-  off 9.6 / 16.0 and 9.6 / 15.3.
-- **Knob.** `ShadowSettings.cloud_far_reach` (0 at LOW, 2 km, 4 km, 8 km),
-  live.
+With a low sun the clouds kilometres upwind shade a cloud too. The march's
+samples take that from the light volume and the shadow maps, which march the
+whole chord toward the sun. (The billboards, removed 2026-11-15, added it per
+vertex, `cloudFarDepth` and its knob `ShadowSettings.cloud_far_reach`; both
+outlived them unused until 2026-12-04.)
 
 ## Objects
 
@@ -682,8 +656,7 @@ ringlets and gaps in it); and its planet's shadow falls across it.
   sun 20° off its plane. `World` adds every ring field's
   (`FieldLook` with an `Annulus`).
 - **Receivers.** The terrain (land, far water, the near sea), the models,
-  the clouds (per billboard, the cirrus per vertex, and the deck per
-  fragment), and the air: the
+  the clouds (per sample of the march, and the deck per fragment), and the air: the
   direct sun of its samples (not the lit sky's fill, as the clouds'
   shadow), taken at a quarter and three quarters of each segment, linear
   between. Per sample it cost ~2.5 ms a frame with the ring in the sky;

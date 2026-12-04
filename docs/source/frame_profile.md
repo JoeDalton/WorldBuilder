@@ -1,8 +1,8 @@
 # Frame profile (WorldBuilder only)
 
 Where a frame's time goes in WorldBuilder's own scenes, per part, and the biggest
-culprits, as the reference for RENDERING_PLAN.md's parts B (the atmosphere's
-tables) and C (the clouds' light volume). SpaceFlight's frame (its draw of the
+culprits, as the reference the atmosphere's tables and the clouds' light
+volume were measured against. SpaceFlight's frame (its draw of the
 ships, its bots) is out of scope here: see [the performance
 backlog](performance_backlog.md) for it.
 

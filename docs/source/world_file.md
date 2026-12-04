@@ -31,7 +31,7 @@ game's loading animation, and returns True, or False if `timeout_s` ran out
 workers' results get through.
 `GameWorld.chart(name)` (`WorldSpec.chart(name)` reads it from a file, no window)
 is the body's `BodyChart`: levels write positions in chart metres (x east, y
-north of the planet's reference point, z above sea level), and
+north of the planet's origin, lat 0 lon 0, z above sea level), and
 `position(x, y, z)` turns them into world positions on the sphere, wherever the
 file puts the planet (a planet is never rotated: its east, north and up are not
 the world's axes); `vector`, `up_at` and `orientation(position, toward)` (a
@@ -47,7 +47,8 @@ the world, not defining it: the room a level keeps clear in some fields
 (`keep_outs={"field name": [KeepOut, ...]}`, added to the file's; an unknown
 field name is a `ConfigError`), every terrain's into mask for collisions (`collision_mask`: bodies' ground and
 fields' rocks are all solid from the start, nothing to enable), the quality
-(`WorldSettings`), where chunks are generated, the game's clock, and any other
+(`WorldSettings`), where chunks are generated, the game's clock (the clouds move with it;
+`world_builder.clock.RealTimeClock` is one for an app without its own), and any other
 `World` argument that is the game's (`lights`, `light_scale`, `light_period`).
 `parse_world(path)` reads a file without a window (to check it, or to read what
 a world is made of); `world_to_yaml(spec)` writes one back.
@@ -70,7 +71,7 @@ every knob is there, and a field added to one later is a key with no change to
 the loader ([`config.py`](../../src/world_builder/config.py)). An omitted key
 takes the field's default; an unknown key, a missing required one, a wrong
 type or a value the library refuses is a `ValueError` naming where it is
-(`bodies[1].terrain.elevation.plates: 4.5 is not a whole number`).
+(`bodies[1].terrain.elevation.tectonic_plate_count: 4.5 is not a whole number`).
 
 **Units are in the names.** Every dimensional field ends in its unit, short
 and SI-style: `_m`, `_kg`, `_kg_m3`, `_s`, `_deg`, `_rad`, `_c` (Celsius),
@@ -79,11 +80,11 @@ the scaled ones `_radii` (the body's or the rock's radii), `_heights`,
 `_diameters`, `_texels`, `_radii_per_s`, `_per_radius`. A field without a suffix is
 dimensionless (a share, a factor, an exponent, a count) or a colour:
 `radius_m`, `altitude_m`, `tilt_deg`, `rate_rad_per_s`, `temperature_k`, but
-`falloff` (an exponent) and `count`.
+`falloff_exponent` (an exponent) and `alive_count`.
 
 **Ranges are two-element lists** `[low, high]`, the bounds named in the
 field's comment: `factor_range: [0.01, 100]`, `temperature_k: [800, 5500]`,
-`near_band_m: [12000, 18000]`, an annulus's `radius_m: [inner, outer]`, a
+`near_look_fade_altitudes_m: [12000, 18000]`, an annulus's `radius_m: [inner, outer]`, a
 distribution's `range: [lo, hi]`.
 
 ```yaml
@@ -94,8 +95,8 @@ auto_exposure: {compensation: 0.8, adaptation_s: 0.5, factor_range: [0.01, 100.0
                                     # AutoExposureLook: every part's
                                     # exposure times gain(d_camera)^-compensation, clamped
                                     # to factor_range, eased; absent or null = none
-sky: {stars: {...}, star_intensity, star_brightness, nebula: {...}, sun_radiance,
-      exposure, star_hpr_deg, star_adaptation}    # SkyLook; absent or null = no skybox
+sky: {stars: {...}, painted_map_radiance, procedural_star_flux, nebula: {...}, sun_radiance,
+      exposure, star_hpr_deg, star_dimming_by_sky}    # SkyLook; absent or null = no skybox
 space_ambient: [r, g, b]                          # sky light away from every body
 bodies:
   - name: planet                    # what GameWorld.body(name) finds it by
@@ -104,11 +105,13 @@ bodies:
                                     # exactly one. The gravity constant is the game's
     radius_m: 6.0e5                 # the body's, its terrain's too (given once: not
                                     # inside terrain)
-    terrain: {...}                  # PlanetSpec: every field but its radius, elevation,
-                                    # climate, stamps, ...
+    terrain: {...}                  # PlanetSpec: every field but its radius
+                                    # and climate: elevation, stamps, ...
     atmosphere: {...}               # AtmosphereParams (composition, heights), or null: airless
-    clouds: {...}                   # CloudLook, or null (clouds need air)
-    ocean: {...}                    # OceanLook, or null (needs terrain.has_ocean)
+    climate: {...}                  # ClimateLook: its temperatures, humidity
+                                    # and weather (needs air), winds and clouds;
+                                    # needed with terrain: see "Climate" below
+    ocean: {...}                    # OceanLook, or null: no sea
     ambient: [r, g, b]
     exposure: 0.9
                                     # is_star: false by default: a planet says nothing of it
@@ -118,7 +121,7 @@ bodies:
     terrain: null                   # no terrain: no atmosphere, clouds nor ocean
     radius_m: 6.957e8               # its disc is asin(radius / distance)
     atmosphere: null
-    clouds: null
+    climate: null
     ocean: null
     ambient: [0, 0, 0]
     exposure: 0.9
@@ -126,11 +129,11 @@ bodies:
                                     # flat beside the body's, below
     colour: [r, g, b]                # sunlight above the air, at reference_distance_m
     reference_distance_m: null      # where colour holds; null = the home body's distance
-    gain_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
+    brightness_curve_points: [[2, 0.5], [10, 1]]  # (distance in its radii, factor) over the 1/d^2
                                     # fall-off, log-log, clamped; [] = none
     surface:                        # StarSurfaceLook: the disc the sky draws
-      limb_u: [0.45, 0.62, 0.78]    # limb darkening, per channel:
-      limb_v: [0.15, 0.13, 0.08]    #   I = 1 - u (1 - mu) - v (1 - mu)^2
+      limb_darkening_linear: [0.45, 0.62, 0.78]    # limb darkening, per channel:
+      limb_darkening_quadratic: [0.15, 0.13, 0.08]    #   I = 1 - u (1 - mu) - v (1 - mu)^2
       gain_glare: 1e-4              # lens glare at the disc's edge, share of its light
       pole: [0, 0, 1]               # its rotation axis
       rotation_period_s: 2.19e6     # 0: none
@@ -147,9 +150,9 @@ bodies:
           - {size_radii: 0.0007, weight: 0.4, period_s: 10.0}  #   flow, shorter: faster
         flow_texels: 2.0            # how far a cycle slides it along its slope (a
                                     # feature is 4 texels)
-        flow_scale: 10.0            # its steering noise this many times larger
+        steering_noise_scale: 10.0            # its steering noise this many times larger
         seed: 7                     # the scales' rotations, in [0, 2^31)
-      spot_cover: 0.02              # share of the 5-35 degree bands
+      sunspot_coverage: 0.02              # share of the 5-35 degree bands
       gain_faculae: 0.3             # brightening near the limb, round the spots
     chromosphere:                   # ChromosphereLook: a glowing layer over the
                                     # surface; null: none
@@ -215,22 +218,88 @@ Conventions of the few types that are not plain mappings of fields:
 - **Distribution**: `{kind: power_law, q: 3.0, range: [50, 2000]}`, the
   factory of that name with its arguments (its `lo` and `hi` as `range`) (`uniform`, `normal`, `lognormal`,
   `power_law`, `u_shaped`, `table`).
-- **Enums** are their values (`cloud_type: cumulus`, a pin's `preset:
-  hurricane`).
-- **Global and pinned weather**: `clouds.weather` is a `WeatherSpec` (seed,
-  time, systems, season, zonal cover, jets, cirrus, ...) with its `pins`:
-  `{lat_deg, lon_deg, preset, heading_deg}`. Its planet is the body's, never written
-  in the file. `clouds.genera` has the genera and their `features`; its weather
-  is the cloud's own unless it gives one.
+- **Enums** are their values (a pin's `preset: hurricane`).
+- **Places and angles**: a planet's origin is lat 0, lon 0 (no reference
+  point); everything weather-like is placed by latitude and longitude, and
+  every angle is a compass bearing (degrees clockwise from north).
+- **A sea** is there when the body has an `ocean` (the terrain's `has_ocean`
+  is the body's, not a file key).
 - **Stamps and paints** (`terrain.stamps`, `paints`, `density_paints`) place
   an image by latitude, longitude and size in metres (`placement: {lat_deg,
   lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's
   folder.
-- **Stars**: `sky.stars` is a `Starfield`'s arguments (`seed`, `stars`,
+- **Stars**: `sky.stars` is a `Starfield`'s arguments (`seed`, `star_count`,
   `galactic_pole`, ...); null is the default one. `nebula.palette` is a list of
   colours or a palette name (`violet`, `emerald`, ...).
 - Numbers: PyYAML reads `1e6` as text (it wants `1.0e+6`); the loader accepts
   both. Quote hex colours (`"#808080"`).
+
+### Climate
+
+A body's `climate` holds its temperatures and humidity (its terrain's: they
+put the snow, the deserts and the forests where they are, so a body with
+terrain needs a climate) and its `weather`; in the weather its `pins`, its
+`upper_wind` and its `clouds` (`world_builder.climate`). Every key says what
+it is, and every key of the shipped files has a comment:
+
+```yaml
+climate:                          # ClimateLook; null: none (a body without terrain)
+  temperature:                    # TemperatureParams, degrees C
+    sea_level_mean_c: 14.0        # the planet's mean at sea level
+    regional_variation_c: 9.0     # its regional patches, plus or minus
+    equator_to_pole_difference_c: 40.0
+    altitude_cooling_c_per_m: 0.0065  # the lapse rate: snow on the peaks
+    regional_wavelength_m: 140000.0   # the patches' size (scaled with the radius)
+    regional_octaves: 4
+  humidity:                       # HumidityParams, in [0, 1]
+    planet_mean: 0.5              # 0: airless, no weather
+    regional_variation: 0.35
+    regional_wavelength_m: 105000.0
+    regional_octaves: 4
+  weather:                        # WeatherLook; null: no weather (and no clouds)
+    seed: null                    # null: from the planet's seed
+    snapshot_time_s: 0.0          # the moment the systems are taken at
+    pressure_systems: true        # false: no lows, highs or tropical cyclones
+    thermal_equator_lat_deg: 0.0  # where the belts are centred: the seasons move it
+    pins:                         # one list, at lat/lon
+    - type: system_pin            # a synoptic preset: the systems form round it
+      lat_deg: 15.0
+      lon_deg: 150.0
+      preset: hurricane
+      long_axis_heading_deg: null # compass; null: 90, the westerlies'
+    - type: tower_pin             # one genus's disc, painted over the weather
+      lat_deg: 42.3
+      lon_deg: 10.0
+      genus: cumulonimbus
+      radius_m: 6000.0
+      core_coverage: 1.0
+    upper_wind:                   # UpperWindLook: blows the cirrus and the anvils
+      jet_stream_by_latitude: null      # null: the planet's own jets
+      pressure_system_wind_ratio: 0.8
+    clouds:                       # CloudsLook; null: a clear sky
+      noise_seed: null            # null: from the planet's
+      convective_base_altitude_m: 2200.0
+      stratus_base_altitude_m: 900.0
+      cover:                      # CloudCoverLook: how much, and where
+        background_by_latitude, background_bias, edge_softness,
+        dry_air_factor, hot_desert_loss, over_sea_gain,
+        windward_slope_gain, windward_slope_scale,
+        terrain_smoothing_wavelength_m, mesoscale_wavelength_m, mesoscale_strength
+      cirrus_family:              # CirrusFamilyLook
+        base_altitude_m, thickness_m, background_by_latitude,
+        background_bias, pressure_system_share, mesoscale_strength
+      motion: {boiling_rate_factor, morphing_rate_factor}  # null: they stand
+      lighting: {cloud_sunlight_gain, cloud_skylight_gain, cloud_base_skylight}
+```
+
+The weather decides the genera (stratus to cumulonimbus, the cirrus family
+above) and where each is; `CloudSettings.genera` caps which are drawn at all:
+`convective` (the low and mid presets: the convective clouds alone, tower
+pins included, the cheapest), `stratiform` (high: the
+convective clouds and the stratus family), `all` (ultra). The weather's
+cirrus is drawn under every cap, at `cirrus_family`'s slab. The clouds take
+the body's `exposure`, and move with the game's clock ([Motion](clouds.md#motion)),
+on the weather's winds read at lat 0, lon 0.
 
 ## Links between files
 
@@ -254,8 +323,8 @@ Links nest; a circle is an error.
 
 - `sky.yaml` (the sky, linked by both worlds), `stamps/` (the images
   `planet.yaml` places).
-- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, cumulus
-  and cirrus, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
+- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, the
+  weather's genera and cirrus family, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
   and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
   to 10,000 km, tilted, around the ice planet) and the Sun, 1 AU away.

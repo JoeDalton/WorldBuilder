@@ -16,9 +16,9 @@ analytically along the ray, so its edge moves smoothly). That gives the sky
 colour, sunsets, the limb seen from space, aerial perspective and the
 reddened sunlight on the ground. The sunlight's transmittance and the light
 scattered more than once (Hillaire 2020's approximation) come from tables
-precomputed per atmosphere (:mod:`.tables`). :attr:`AtmosphereParams.sunset_radius`
-lengthens grazing sunlight's path, so a small planet's sunsets are as red as
-Earth's.
+precomputed per atmosphere (:mod:`.tables`).
+:attr:`AtmosphereParams.sunlight_slant_radius_m` lengthens grazing sunlight's
+path, so a small planet's sunsets are as red as Earth's.
 
 The CPU side (:func:`depth_toward`, :meth:`Atmospheres.transmittance_to_sun`,
 :meth:`Atmospheres.light_at`) evaluates the same formulas, to light what is
@@ -57,6 +57,7 @@ from world_builder.atmosphere.tables import (
     write_rows,
 )
 from world_builder.quality import QualityLevel, QualitySettings, knob
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Atmospheres one shader can take (must match MAX_ATMOSPHERES in the GLSL).
@@ -70,7 +71,7 @@ class AtmosphereSettings(QualitySettings):
     terrain, sky, sea and cloud deck. Both live.
 
     :ivar steps: samples per atmosphere along a pixel's view ray
-    :ivar vertex_steps: along a vertex's (stars, cloud billboards)
+    :ivar vertex_steps: along a vertex's (the stars)
     """
 
     steps: int = knob(
@@ -88,7 +89,7 @@ class AtmosphereSettings(QualitySettings):
         unit="samples",
         range=(1, 8),
         advanced=True,
-        help="The same, per vertex, for the stars and the cloud billboards.",
+        help="The same, per vertex, for the stars.",
     )
     aerial: bool = knob(
         True,
@@ -123,10 +124,10 @@ class AtmosphereParams:
     :ivar mie_per_m: Mie (aerosol) scattering: haze, the glow around the sun
     :ivar mie_extinction_per_m: Mie extinction (scattering plus absorption)
     :ivar mie_height_m: its scale height
-    :ivar mie_g: Mie anisotropy (forward scattering, 0-1)
-    :ivar sun_intensity: radiance scale of the scattered sunlight, in the
+    :ivar mie_anisotropy: Mie anisotropy (forward scattering, 0-1)
+    :ivar scattered_sunlight_gain: radiance scale of the scattered sunlight, in the
         renderer's linear units (the terrain's sun is ~2.6)
-    :ivar multiple_scattering: scale of the light scattered more than once
+    :ivar multiple_scattering_gain: scale of the light scattered more than once
         (:mod:`.tables`' multiple-scattering table, Hillaire's
         approximation): 1 physical; it lights air the sun does not (the
         planet's shadow at dusk is blue-grey, not black)
@@ -138,7 +139,7 @@ class AtmosphereParams:
     :ivar ground_albedo: the ground's reflectance, bouncing sunlight back
         into the air (in the multiple scattering): brightens the low sky by
         day
-    :ivar sunset_radius_m: sunlight's slant through the air is taken as over a
+    :ivar sunlight_slant_radius_m: sunlight's slant through the air is taken as over a
         planet of this radius, if larger than the real one: as red near the
         terminator as there (a 600 km planet's grazing sunlight crosses ~11
         air masses, Earth's ~38), the same overhead. None = physical
@@ -150,14 +151,14 @@ class AtmosphereParams:
     mie_per_m: float = 3.996e-6
     mie_extinction_per_m: float = 4.44e-6
     mie_height_m: float = 1200.0
-    mie_g: float = 0.8
-    sun_intensity: float = 22.0
-    multiple_scattering: float = 1.0
+    mie_anisotropy: float = 0.8
+    scattered_sunlight_gain: float = 22.0
+    multiple_scattering_gain: float = 1.0
     ground_albedo: float = 0.3
     ozone_per_m: tuple[float, float, float] = (0.650e-6, 1.881e-6, 0.085e-6)
     ozone_altitude_m: float = 25e3
     ozone_width_m: float = 15e3
-    sunset_radius_m: float | None = 6371e3
+    sunlight_slant_radius_m: float | None = 6371e3
 
 
 #: The vec4 uniform arrays atmosphere.glsl reads, MAX_ATMOSPHERES each.
@@ -196,13 +197,13 @@ class Atmospheres:
         """
         self._bodies: list[list] = []  # [radius, params, position]
         #: Per atmosphere, its sun's brightness gain (World: the sun's
-        #: distance, StarGeometry.gain_at its centre): sun_intensity's factor
+        #: distance, StarGeometry.gain_at its centre): scattered_sunlight_gain's factor
         self._sun_gains: list[float] = []
-        self._count = PTA_int.empty_array(1)
-        self._steps = PTA_int.empty_array(1)
-        self._vertex_steps = PTA_int.empty_array(1)
+        self._count = filled(PTA_int, 1)
+        self._steps = filled(PTA_int, 1)
+        self._vertex_steps = filled(PTA_int, 1)
         self._arrays = {
-            name: PTA_LVecBase4f.empty_array(MAX_ATMOSPHERES) for name in _ARRAYS
+            name: filled(PTA_LVecBase4f, MAX_ATMOSPHERES) for name in _ARRAYS
         }
         #: The transmittance tables (:mod:`.tables`), every atmosphere's.
         self.transmittance = table_texture(
@@ -218,16 +219,16 @@ class Atmospheres:
         self.aerial_texture.set_minfilter(SamplerState.FT_linear)
         self.aerial_texture.set_wrap_u(SamplerState.WM_clamp)
         self.aerial_texture.set_wrap_v(SamplerState.WM_clamp)
-        self._aerial_on = PTA_int.empty_array(1)
-        self._aerial_to_clip = PTA_LMatrix4f.empty_array(1)
+        self._aerial_on = filled(PTA_int, 1)
+        self._aerial_to_clip = filled(PTA_LMatrix4f, 1)
         self._aerial_to_clip[0] = LMatrix4f.ident_mat()
-        self._aerial_range = PTA_LVecBase4f.empty_array(1)
+        self._aerial_range = filled(PTA_LVecBase4f, 1)
         self._aerial_range[0] = LVecBase4f(0.0, 1.0, 0.0, 0.0)
         self.aerial = None
         #: The god rays' switch and the atmosphere they shade (-1: none), the
         #: aerial bake's (god_rays.glsl).
-        self._god_rays = PTA_int.empty_array(1)
-        self._god_rays_atmo = PTA_int.empty_array(1)
+        self._god_rays = filled(PTA_int, 1)
+        self._god_rays_atmo = filled(PTA_int, 1)
         self._god_rays_atmo[0] = -1
         self._god_ray_roots: list[NodePath] = []
         self._god_ray_binders: list = []
@@ -272,7 +273,7 @@ class Atmospheres:
         )
         self._arrays["uAtmoScatter"][index] = LVecBase4f(*p.rayleigh_per_m, p.mie_per_m)
         self._arrays["uAtmoExtra"][index] = LVecBase4f(
-            p.multiple_scattering,
+            p.multiple_scattering_gain,
             _curve(radius, p),
             p.ozone_altitude_m,
             p.ozone_width_m,
@@ -289,7 +290,7 @@ class Atmospheres:
 
     def set_sun_gain(self, index: int, gain: float) -> None:
         """Scale atmosphere *index*'s scattered sunlight (its
-        ``sun_intensity``) by *gain*: the sun's brightness there against the
+        ``scattered_sunlight_gain``) by *gain*: the sun's brightness there against the
         reference distance's (:class:`world_builder.sun.StarGeometry`). The
         shaders see it at the next :meth:`update`."""
         self._sun_gains[index] = float(gain)
@@ -329,8 +330,8 @@ class Atmospheres:
             self._arrays["uAtmoCam"][index] = LVecBase4f(*offset, (rho2 - top * top))
             self._arrays["uAtmoMie"][index] = LVecBase4f(
                 params.mie_extinction_per_m,
-                params.mie_g,
-                params.sun_intensity * gain,
+                params.mie_anisotropy,
+                params.scattered_sunlight_gain * gain,
                 rho2 - radius * radius,
             )
         if self.aerial is not None:
@@ -411,7 +412,7 @@ class Atmospheres:
     ) -> np.ndarray:
         """Sunlight reaching points through atmosphere *index*: the GLSL's
         atmoSunlight on the CPU (the same formula, :func:`depth_toward`, with
-        the same ``sunset_radius`` scale; the ozone's depth from its table,
+        the same ``sunlight_slant_radius_m`` scale; the ozone's depth from its table,
         :func:`.tables.ozone_toward`).
 
         :param point_world: (..., 3) points in the world frame, metres
@@ -552,9 +553,9 @@ def in_shadow(
 
 def _curve(radius: float, params: AtmosphereParams) -> float:
     """atmosphere.glsl's slant curvature scale (uAtmoExtra.y)."""
-    if params.sunset_radius_m is None:
+    if params.sunlight_slant_radius_m is None:
         return 1.0
-    return max(1.0, params.sunset_radius_m / radius)
+    return max(1.0, params.sunlight_slant_radius_m / radius)
 
 
 def _chapman(x: ArrayLike, cos_chi: ArrayLike) -> np.ndarray:
@@ -600,7 +601,7 @@ def depth_toward(
     for arrays (broadcast).
 
     *curve* (>= 1) takes the slant through the air as over a planet that many
-    times larger (:attr:`AtmosphereParams.sunset_radius`): the same overhead,
+    times larger (:attr:`AtmosphereParams.sunlight_slant_radius_m`): the same overhead,
     longer near the horizon.
     """
     if np.ndim(r) == 0 and np.ndim(cos_chi) == 0 and np.ndim(height) == 0:
@@ -630,11 +631,11 @@ def bind_defaults(node: NodePath) -> None:
     them (a GLSL uniform the shader reads must always be set)."""
     global _DEFAULTS
     if _DEFAULTS is None:
-        count = PTA_int.empty_array(1)
+        count = filled(PTA_int, 1)
         count[0] = 0
-        steps = PTA_int.empty_array(1)
+        steps = filled(PTA_int, 1)
         steps[0] = AtmosphereSettings.steps
-        vertex_steps = PTA_int.empty_array(1)
+        vertex_steps = filled(PTA_int, 1)
         vertex_steps[0] = AtmosphereSettings.vertex_steps
         _DEFAULTS = {
             "uAtmoCount": count,
@@ -648,7 +649,7 @@ def bind_defaults(node: NodePath) -> None:
             "uAerialRange": LVecBase4f(0.0, 1.0, 0.0, 0.0),
         }
         for name in _ARRAYS:
-            array = PTA_LVecBase4f.empty_array(MAX_ATMOSPHERES)
+            array = filled(PTA_LVecBase4f, MAX_ATMOSPHERES)
             for i in range(MAX_ATMOSPHERES):
                 array[i] = LVecBase4f(0.0, 0.0, 1.0, 1.0)
             _DEFAULTS[name] = array

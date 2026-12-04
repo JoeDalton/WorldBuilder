@@ -185,14 +185,14 @@ class Clumping:
     :ivar scale_m: the noise's largest wavelength: the clusters' spacing
     :ivar coverage: the share of space populated (0-1); the noise threshold
         is set from it
-    :ivar softness: how gradually the density falls off a cluster's edge,
+    :ivar cluster_edge_softness: how gradually the density falls off a cluster's edge,
         in noise units (0.02 sharp, 0.3 very soft)
     :ivar octaves: the noise's octaves (more: more ragged clusters)
     """
 
     scale_m: float
     coverage: float = 0.5
-    softness: float = 0.1
+    cluster_edge_softness: float = 0.1
     octaves: int = 4
 
 
@@ -226,12 +226,12 @@ class AroundAxis:
     rocks turning with its orbit.
 
     :ivar axis: the direction, field frame
-    :ivar kappa: concentration: 0 isotropic, 10 within ~25 degrees, 100
+    :ivar axis_concentration: concentration: 0 isotropic, 10 within ~25 degrees, 100
         within ~8
     """
 
     axis: tuple[float, float, float]
-    kappa: float
+    axis_concentration: float
 
 
 @dataclass(frozen=True)
@@ -239,16 +239,16 @@ class Tumble:
     """Some rocks tumble: free symmetric-top motion, their long axis
     (body z) sweeping a cone around the fixed axis while they turn about it.
 
-    :ivar fraction: the share of rocks that tumble
+    :ivar tumbling_share: the share of rocks that tumble
     :ivar cone_angle_rad: the cone's half-angle
-    :ivar ratio: the body's own turn rate over the cone's, divided by
+    :ivar precession_ratio: the body's own turn rate over the cone's, divided by
         cos(cone angle): I1 / I3 - 1 for moments of inertia I1 = I2 and I3
         (positive for an elongated body)
     """
 
-    fraction: float
+    tumbling_share: float
     cone_angle_rad: Distribution
-    ratio: Distribution
+    precession_ratio: Distribution
 
 
 @dataclass(frozen=True)
@@ -257,14 +257,14 @@ class SpinSpec:
 
     :ivar rate_rad_per_s: the turn rate of the smallest rocks (radius = the sizes' lo)
     :ivar axis: the axes' directions
-    :ivar size_exponent: rate ~ (radius / smallest)^-size_exponent: big rocks
+    :ivar spin_size_exponent: rate ~ (radius / smallest)^-size_exponent: big rocks
         turn slower
     :ivar tumble: some rocks tumble instead; None = none
     """
 
     rate_rad_per_s: Distribution
     axis: Isotropic | AroundAxis = Isotropic()
-    size_exponent: float = 1.5
+    spin_size_exponent: float = 1.5
     tumble: Tumble | None = None
 
 
@@ -284,92 +284,95 @@ class ShapeSpec:
     angular shard). Small rocks are mostly crooked, big ones mostly round
     (:meth:`round_chance`), as real bodies round under their own gravity.
 
-    :ivar prototypes: distinct shapes
+    :ivar prototype_count: distinct shapes
     :ivar elongation: each round or fragment prototype's shortest axis over
         its longest (body z); the third axis lies between them
-    :ivar lumps: the lumpy noise's amplitude, a share of the radius
+    :ivar lump_amplitude: the lumpy noise's amplitude, a share of the radius
     :ivar lump_scale_radii: its largest wavelength
-    :ivar ridges: ridged noise's amplitude: crests and grooves
+    :ivar ridge_amplitude: ridged noise's amplitude: crests and grooves
     :ivar craters: craters per prototype, on average
     :ivar crater_size_rad: their angular radius
     :ivar crater_depth: a crater's depth over its diameter (0.2 for a fresh
         bowl)
-    :ivar round_prototypes: the share of the prototypes that are round
-    :ivar crooked_shares: how the others split: binary, bent, fragment
-    :ivar round_share: the chance a rock is round, at the smallest size and
+    :ivar round_prototype_share: the share of the prototypes that are round
+    :ivar crooked_kind_shares: how the others split: binary, bent, fragment
+    :ivar round_chance_by_size: the chance a rock is round, at the smallest size and
         at the largest (log-linear in radius between)
-    :ivar bulges: a round prototype's big bulges and dents, a share of its
+    :ivar bulge_amplitude: a round prototype's big bulges and dents, a share of its
         radius (2 octaves, wavelength 2 radii)
     :ivar crooked_elongation: a bent prototype's shortest axis over its
         longest
     :ivar lobe_ratio: a binary's small lobe over its big one
     :ivar lobe_overlap: how far the lobes overlap at the waist, a share of
         the small lobe's length
-    :ivar bend: how far a bent prototype's ends curve aside
-    :ivar warp: its directions' large-scale twist
-    :ivar facets: a fragment's clipping planes (rounded down)
+    :ivar bend_amount: how far a bent prototype's ends curve aside
+    :ivar direction_twist: its directions' large-scale twist
+    :ivar fragment_facet_count: a fragment's clipping planes (rounded down)
     :ivar facet_depth: how deep each cuts: its distance from the centre over
         the ellipsoid's radius there
     """
 
-    prototypes: int = 32
+    prototype_count: int = 32
     elongation: Distribution = Distribution.uniform(0.5, 0.9)
-    lumps: float = 0.16
+    lump_amplitude: float = 0.16
     lump_scale_radii: float = 1.2
-    ridges: float = 0.02
+    ridge_amplitude: float = 0.02
     craters: float = 10.0
     crater_size_rad: Distribution = Distribution.power_law(2.5, 0.06, 0.5)
     crater_depth: float = 0.2
-    round_prototypes: float = 0.4
-    crooked_shares: tuple[float, float, float] = (0.4, 0.35, 0.25)
-    round_share: tuple[float, float] = (0.15, 0.85)
-    bulges: float = 0.18
+    round_prototype_share: float = 0.4
+    crooked_kind_shares: tuple[float, float, float] = (0.4, 0.35, 0.25)
+    round_chance_by_size: tuple[float, float] = (0.15, 0.85)
+    bulge_amplitude: float = 0.18
     crooked_elongation: Distribution = Distribution.uniform(0.35, 0.6)
     lobe_ratio: Distribution = Distribution.uniform(0.45, 0.8)
     lobe_overlap: Distribution = Distribution.uniform(0.2, 0.35)
-    bend: Distribution = Distribution.uniform(0.3, 0.7)
-    warp: float = 0.25
-    facets: Distribution = Distribution.uniform(4.0, 7.99)
+    bend_amount: Distribution = Distribution.uniform(0.3, 0.7)
+    direction_twist: float = 0.25
+    fragment_facet_count: Distribution = Distribution.uniform(4.0, 7.99)
     facet_depth: Distribution = Distribution.uniform(0.45, 0.75)
 
     #: The families, in the order of the prototypes' indices
     FAMILIES: ClassVar[tuple[str, ...]] = ("round", "binary", "bent", "fragment")
 
     def __post_init__(self):
-        if not 0.0 <= self.round_prototypes <= 1.0:
-            raise ValueError("round_prototypes must be a share (0-1)")
-        if len(self.crooked_shares) != 3 or min(self.crooked_shares) < 0.0:
-            raise ValueError("crooked_shares: three shares, binary, bent, fragment")
-        if sum(self.crooked_shares) <= 0.0:
-            raise ValueError("crooked_shares must not all be 0")
-        if not all(0.0 <= p <= 1.0 for p in self.round_share):
-            raise ValueError("round_share: two chances (0-1)")
+        if not 0.0 <= self.round_prototype_share <= 1.0:
+            raise ValueError("round_prototype_share must be a share (0-1)")
+        if len(self.crooked_kind_shares) != 3 or min(self.crooked_kind_shares) < 0.0:
+            raise ValueError(
+                "crooked_kind_shares: three shares, binary, bent, fragment"
+            )
+        if sum(self.crooked_kind_shares) <= 0.0:
+            raise ValueError("crooked_kind_shares must not all be 0")
+        if not all(0.0 <= p <= 1.0 for p in self.round_chance_by_size):
+            raise ValueError("round_chance_by_size: two chances (0-1)")
 
     @property
     def round_count(self) -> int:
         """The round prototypes (the first ones)."""
         return min(
-            self.prototypes, max(0, int(round(self.prototypes * self.round_prototypes)))
+            self.prototype_count,
+            max(0, int(round(self.prototype_count * self.round_prototype_share))),
         )
 
     def family(self, index: int) -> str:
         """:returns: prototype *index*'s family: the first
         :attr:`round_count` are round, the others binary, bent and fragment
-        in contiguous runs, in the proportions of :attr:`crooked_shares`"""
+        in contiguous runs, in the proportions of :attr:`crooked_kind_shares`"""
         if index < self.round_count:
             return "round"
-        crooked = self.prototypes - self.round_count
+        crooked = self.prototype_count - self.round_count
         x = (index - self.round_count + 0.5) / crooked
-        shares = np.asarray(self.crooked_shares, dtype=np.float64)
+        shares = np.asarray(self.crooked_kind_shares, dtype=np.float64)
         bounds = np.cumsum(shares / shares.sum())
         return self.FAMILIES[1 + min(int(np.searchsorted(bounds, x)), 2)]
 
     def round_chance(self, radius: ArrayLike, lo: float, hi: float) -> np.ndarray:
         """:returns: the chance a rock of *radius* is round, in a field of
-        radii *lo* to *hi* (log-linear between :attr:`round_share`'s)"""
+        radii *lo* to *hi* (log-linear between :attr:`round_chance_by_size`'s)"""
         r = np.asarray(radius, dtype=np.float64)
         x = np.log(np.maximum(r, lo) / lo) / max(math.log(hi / lo), 1e-12)
-        small, large = self.round_share
+        small, large = self.round_chance_by_size
         return small + (large - small) * np.clip(x, 0.0, 1.0)
 
 
@@ -420,7 +423,7 @@ class FieldSpec:
     :ivar material: what they are made of
     :ivar keep_outs: room no rock enters
     :ivar seed: each seed is a different field
-    :ivar cell_factor: the scatter's cell edge over the smallest radius of
+    :ivar scatter_cell_factor: the scatter's cell edge over the smallest radius of
         each size class (at least 4). Changes the field; a larger factor
         means fewer, fuller cells
     """
@@ -435,14 +438,14 @@ class FieldSpec:
     material: MaterialSpec = MaterialSpec()
     keep_outs: tuple[KeepOut, ...] = ()
     seed: int = 0
-    cell_factor: float = 8.0
+    scatter_cell_factor: float = 8.0
 
     def __post_init__(self):
         if self.sizes_m.lo <= 0.0:
             raise ValueError("rock radii must be positive")
-        if self.cell_factor < 4.0:
-            raise ValueError("cell_factor must be at least 4")
-        if self.shapes.prototypes < 1:
+        if self.scatter_cell_factor < 4.0:
+            raise ValueError("scatter_cell_factor must be at least 4")
+        if self.shapes.prototype_count < 1:
             raise ValueError("at least one prototype")
 
     def summary(self) -> dict[str, float]:

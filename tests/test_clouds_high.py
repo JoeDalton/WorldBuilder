@@ -9,7 +9,7 @@ genus covered (march.march_fragment), the thin-slab lighting
 (cloud_shading.glsl's thinSlabRadiance), the cirrus's flow streaks (Task 23:
 the upper wind on the GPU, genera.high_wind_cube; the streaks' CPU mirror,
 march.cirrus_streaks), the weather's cirrus by the march
-(GeneraSpec.cirrus_weather; without genera genera.weather_cirrus) and what it
+(GeneraSpec.cirrus_weather) and what it
 follows (weather.py's upper wind and cirrus cover), and GPU smoke tests.
 """
 
@@ -44,7 +44,6 @@ from world_builder.clouds.genera import (
     upper_stream,
     upper_wind_at,
     upper_wind_field,
-    weather_cirrus,
 )
 from world_builder.clouds.march import (
     CC_CELL,
@@ -141,7 +140,7 @@ def test_the_high_slab_is_a_band_of_its_own_above_the_union(weather, showcase):
     below are unchanged and it is the last, whole."""
     features = showcase_features() if showcase else DEFAULT_FEATURES
     spec = GeneraSpec(weather, features=features)
-    slabs = layer_slabs(CloudType.CONVECTIVE, 2200.0, spec)
+    slabs = layer_slabs(spec, 2200.0)
     below = sky_bands(slabs)
     bands = sky_bands([*slabs, spec.high_slab_m])
     assert bands[:-1] == below
@@ -151,7 +150,7 @@ def test_the_high_slab_is_a_band_of_its_own_above_the_union(weather, showcase):
 
 def test_the_high_slab_must_clear_the_union_and_stay_in_the_air(weather, monkeypatch):
     spec = GeneraSpec(weather)
-    check_layers(CloudType.CUMULUS, 2200.0, False, None, spec)
+    check_layers(spec, 2200.0)
     monkeypatch.setitem(
         GENUS_PRESETS,
         "tall",
@@ -159,24 +158,11 @@ def test_the_high_slab_must_clear_the_union_and_stay_in_the_air(weather, monkeyp
     )
     tall = replace(spec, genera=("convective", "tall"))
     with pytest.raises(ValueError, match=r"high layer's base \(11000 m\)"):
-        check_layers(CloudType.CUMULUS, 2200.0, False, None, tall)
+        check_layers(tall, 2200.0)
     # No high genera listed: no high layer to check
-    check_layers(CloudType.CUMULUS, 2200.0, False, None, replace(tall, high=()))
+    check_layers(replace(tall, high=()), 2200.0)
     with pytest.raises(ValueError, match="high layer's top"):
-        check_layers(CloudType.CUMULUS, 2200.0, False, 12000.0, spec)
-
-
-def test_the_weather_cirrus_has_the_high_slab_without_genera():
-    """A one-type march with the weather's cirrus (genera.weather_cirrus):
-    the high layer's slab, and its rule, without a GeneraSpec."""
-    spec = weather_cirrus(WeatherSpec(PlanetSpec(name="clouds", radius_m=R)))
-    assert spec.genera == () and spec.features == ()
-    assert spec.high_slab_m == HIGH_SLAB
-    assert high_genera(spec, covered=True) == [("cirrus", 1)]
-    check_layers(CloudType.CUMULUS, 2200.0, True, 60e3)
-    with pytest.raises(ValueError, match="high layer's top"):
-        check_layers(CloudType.CUMULUS, 2200.0, True, 12000.0)
-    check_layers(CloudType.CUMULUS, 2200.0, False, 12000.0)  # no high layer
+        check_layers(spec, 2200.0, 12000.0)
 
 
 # ── Its genera and their coverage ────────────────────────────────────────────
@@ -497,11 +483,12 @@ def test_the_high_layer_renders_only_when_covered(window, weather, genus):
         executor.shutdown()
 
 
-def test_a_one_type_march_draws_the_weather_cirrus(window, weather):
-    """PlanetClouds(cirrus=True) without genera: the march's high layer
-    draws the weather's cirrus (where its cover is thickest, looking
+def test_the_march_draws_the_weather_cirrus(window, weather):
+    """The weather's cirrus (GeneraSpec.cirrus_weather) over the convective
+    genus alone: the march's high layer draws it (where its cover is thickest, looking
     straight up, the low clouds hidden), and the C key's toggle
     (set_genus_visible("cirrus")) takes it away."""
+    from cloud_fixtures import convective_only
     from panda3d.core import Point3
 
     from world_builder.clouds.cloud import CloudSettings
@@ -516,15 +503,16 @@ def test_a_one_type_march_draws_the_weather_cirrus(window, weather):
     up = dirs[int(np.argmax(cover.reshape(-1)))]
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(
-        window.render, R, executor, altitude_m=2200.0,
-        settings=CloudSettings(octave_bands=2), weather=weather, cirrus=True,
+        window.render, R, executor,
+        convective_only(weather, cirrus_weather=True), altitude_m=2200.0,
+        settings=CloudSettings(octave_bands=2),
     )  # fmt: skip
     depth = ReversedDepthCamera(window, near=1.0)
     camera = window.camera
     pos, hpr = camera.get_pos(), camera.get_hpr()
     try:
         march = clouds.volume
-        assert march.high_genera == ["cirrus"]
+        assert march.high_genera[0] == "cirrus"
         clouds.use_depth_camera(window, depth)
         march._finish()
         camera.set_pos(0.0, 0.0, 0.0)
@@ -858,7 +846,7 @@ def test_the_wind_turns_over_the_planet(wind_spec):
     np.testing.assert_allclose(np.sum(wind * dirs, axis=1), 0.0, atol=1e-9)
 
 
-def test_a_set_wind_is_uniform_at_the_focus(weather):
+def test_a_spec_s_wind_is_uniform_at_the_focus(weather):
     from world_builder.terrain.chart import TangentFrame
 
     spec = GeneraSpec(weather, focus_deg=(10.0, 20.0), wind=(0.0, 0.8))
@@ -869,7 +857,7 @@ def test_a_set_wind_is_uniform_at_the_focus(weather):
 
 
 def test_the_cirrus_weather_is_the_marchs_only_when_asked(weather):
-    """cirrus_weather (PlanetClouds' cirrus=True, the demo's default): the
+    """cirrus_weather (a world's clouds always): the
     weather's cirrus cover fills cube B's channel 1 under the features, and
     compiles the high layer, and the weather's cirrostratus its channel 2
     (genera.WEATHER_GENERA); without it the cirrus has only its features'
@@ -1027,9 +1015,9 @@ def test_the_shader_takes_the_cirrus_constants():
     body = body[: body.index("\n}\n")]
     for name, offset in CI_OFFSETS.items():
         assert "vec3({}, {}, {})".format(*offset) in body, name
-    # Read once at the sheet point, not at jittered samples
+    # Read once at the sheet point (turned by the upper wind), not at jittered samples
     high = march[march.index("void highCrossing(") :]
-    assert "cirrusStreaks(q, dir" in high[: high.index("\n}\n")]
+    assert "cirrusStreaks(drifted, dir" in high[: high.index("\n}\n")]
     assert "uniform sampler2DArray highWind;" in march
 
 

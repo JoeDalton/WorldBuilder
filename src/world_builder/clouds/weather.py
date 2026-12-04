@@ -44,7 +44,9 @@ from __future__ import annotations
 
 import functools
 import math
+import zlib
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 from panda3d.core import SamplerState, Texture
@@ -55,6 +57,7 @@ from world_builder.clouds.synoptic.jets import upper_stream as jets_upper_stream
 from world_builder.clouds.synoptic.presets import thunderstorm_boost
 from world_builder.clouds.synoptic.rules import (
     LAYERS,
+    TC_REACH,
     GenusFields,
     apply_systems,
     instability,
@@ -62,8 +65,14 @@ from world_builder.clouds.synoptic.rules import (
     zonal_cover,
 )
 from world_builder.clouds.synoptic.state import synoptic_state
-from world_builder.sky.starfield import cube_directions, directions_to_texels
-from world_builder.terrain.chart import latlon
+from world_builder.clouds.synoptic.systems import Kind, intensity, position
+from world_builder.sky.starfield import (
+    CUBE_FACES,
+    cube_directions,
+    directions_to_texels,
+    padded_cube_directions,
+)
+from world_builder.terrain.chart import dirs_from_latlon, latlon
 from world_builder.terrain.noise import fbm
 from world_builder.terrain.planet import (
     Planet,
@@ -85,6 +94,18 @@ STREAM_TABLE_SIZE = 1024
 
 _SEED_MESO = 401
 _SEED_CIRRUS = 419
+_SEED_STORM = 431
+
+
+def derived_seed(planet_seed: int, part: str) -> int:
+    """A part's seed (the weather's, the clouds' noise) from its planet's, when
+    a world file leaves it null: one seed makes a different planet, its
+    weather and clouds with it.
+
+    :param part: ``"weather"`` or ``"clouds"`` (any text: a different seed)
+    :returns: a non-negative 31-bit seed
+    """
+    return zlib.crc32(f"{planet_seed}:{part}".encode()) & 0x7FFFFFFF
 
 
 @dataclass(frozen=True)
@@ -206,6 +227,67 @@ def sample_cube(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
     return value.reshape(shape + cube.shape[3:])
 
 
+def _padded_bilinear(cube: np.ndarray, face, row, column) -> np.ndarray:
+    size = cube.shape[1] - 2
+    y = np.clip(row + 0.5, 0.0, size + 1.0)
+    x = np.clip(column + 0.5, 0.0, size + 1.0)
+    y0 = np.minimum(np.floor(y).astype(np.int64), size)
+    x0 = np.minimum(np.floor(x).astype(np.int64), size)
+    ty, tx = y - y0, x - x0
+    if cube.ndim == 4:
+        ty, tx = ty[:, None], tx[:, None]
+    top = cube[face, y0, x0] + (cube[face, y0, x0 + 1] - cube[face, y0, x0]) * tx
+    bottom = (
+        cube[face, y0 + 1, x0]
+        + (cube[face, y0 + 1, x0 + 1] - cube[face, y0 + 1, x0]) * tx
+    )
+    return top + (bottom - top) * ty
+
+
+def sample_padded_cube(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
+    """Bilinear lookup in a padded cube map (built on
+    :func:`sky.starfield.padded_cube_directions`), continuous across the
+    faces' seams: within a texel of an edge, the neighbouring face's own
+    lookup (its border texels reach past the seam) is blended in, half and
+    half at the edge itself. (Each face's grid interpolates the field a
+    little differently: alone, the two sides disagreed at the edge, and a
+    sharp threshold downstream drew the seam as a line.)
+
+    :param cube: (6, n + 2, n + 2, ...)
+    :param dirs: (..., 3) directions (any length)
+    :returns: (...) or (..., channels)
+    """
+    dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
+    shape = np.asarray(dirs).shape[:-1]
+    size = cube.shape[1] - 2
+    face, row, column = directions_to_texels(dirs, size)
+    value = _padded_bilinear(cube, face, row, column)
+    # Texels from the nearest edge (0 on it).
+    edge = np.minimum(np.minimum(row, size - row), np.minimum(column, size - column))
+    near = edge < 1.0
+    if np.any(near):
+        d = dirs[near]
+        magnitude = np.abs(d)
+        major = np.argmax(magnitude, axis=1)
+        rows = np.arange(len(d))
+        magnitude[rows, major] = -1.0
+        second = np.argmax(magnitude, axis=1)
+        face2 = 2 * second + (d[rows, second] < 0.0)
+        along = np.abs(d[rows, second])
+        s_axis = CUBE_FACES[face2, 1]
+        t_axis = CUBE_FACES[face2, 2]
+        sc = np.einsum("ij,ij->i", d, s_axis) / along
+        tc = np.einsum("ij,ij->i", d, t_axis) / along
+        other = _padded_bilinear(
+            cube, face2, (tc + 1.0) * 0.5 * size, (sc + 1.0) * 0.5 * size
+        )
+        weight = 0.5 * (1.0 - edge[near])
+        if cube.ndim == 4:
+            weight = weight[:, None]
+        value[near] = value[near] + (other - value[near]) * weight
+    return value.reshape(tuple(shape) + cube.shape[3:])
+
+
 def build_weather_texture(cube: np.ndarray) -> Texture:
     """The (6, n, n, 2) weather (coverage, shift) as an RG32F cube map, or a
     (6, n, n, 3) one with the convective depth too, or (6, n, n, 4) with the
@@ -321,7 +403,7 @@ def coverage_to_shift(coverage: np.ndarray, table: np.ndarray) -> np.ndarray:
 
 
 def _feature_scale(spec: WeatherSpec) -> float:
-    return scaled_params(spec.planet)[0].feature_scale
+    return scaled_params(spec.planet)[0].planetary_feature_scale
 
 
 def _wind_east(lat: np.ndarray) -> np.ndarray:
@@ -416,15 +498,19 @@ def _climate_direct(spec, planet):
 
 
 def _climate_gridded(spec, planet):
-    """The climate on a coarse cube grid, bilinear in between."""
-    grid = cube_directions(CLIMATE_SIZE).reshape(-1, 3)
+    """The climate on a coarse cube grid, bilinear in between, seamless
+    across the faces' edges (a padded grid: clamped to each face's own edge,
+    the climate jumped there, and the cover's sharp edge drew the seam as a
+    line through the clouds)."""
+    n = CLIMATE_SIZE + 2
+    grid = padded_cube_directions(CLIMATE_SIZE).reshape(-1, 3)
     elevation, temperature, humidity, lift = _climate(spec, planet, grid)
     fields = np.stack([elevation, temperature, humidity, lift], axis=-1).reshape(
-        6, CLIMATE_SIZE, CLIMATE_SIZE, 4
+        6, n, n, 4
     )
 
     def climate(dirs):
-        return tuple(sample_cube(fields, dirs).T)
+        return tuple(sample_padded_cube(fields, dirs).T)
 
     return climate
 
@@ -434,6 +520,15 @@ def _climate_gridded(spec, planet):
 #: How much the mesoscale texture modulates the systems' layers, relative to
 #: its share of the cumulus's coverage.
 LAYER_TEXTURE = 2.0
+#: How far past a tropical cyclone's reach :func:`storm_texels` takes the
+#: texels (its outflow arms reach 1.3 times it).
+STORM_TEXEL_REACH = 1.35
+#: A tropical cyclone's bands' own texture's typical spread, which maps it
+#: to about [-1, 1] (:func:`synoptic.rules.tropical_structure`; its
+#: wavelength is the storm's). Read unswirled: the swirled coordinates wind
+#: tight near the eye, and the texture's stripes across the bands cut them
+#: into teeth.
+STORM_TEXTURE_SPREAD = 0.5
 #: A THUNDERSTORMS pin's cluster's cover at its centre.
 THUNDERSTORM_COVER = 0.7
 #: The channels of :func:`synoptic_cube`.
@@ -512,10 +607,17 @@ def genus_fields(
         temperature=temperature,
         elevation=elevation,
         depth=unstable,
+        texture=lambda idx, wavelength: (
+            fbm(dirs[idx] * radius, wavelength, 2, spec.seed * 1000 + _SEED_STORM)
+            / STORM_TEXTURE_SPREAD
+        ),
     )
     # The systems' layers carry the mesoscale texture too: decks and shields
     # break up as the cumulus do, with no stencilled edges.
+    # Not a tropical cyclone's own: its canopy is drawn whole.
     texture = np.clip(1.0 + LAYER_TEXTURE * spec.meso_strength * meso, 0.0, 2.0)
+    if out.storm is not None:
+        texture = 1.0 + (texture - 1.0) * (1.0 - out.storm)
     for genus, cover in out.layers.items():
         out.layers[genus] = np.clip(cover * texture, 0.0, 1.0)
     return out
@@ -550,10 +652,129 @@ def synoptic_cube(spec: WeatherSpec, size: int = WEATHER_SIZE) -> np.ndarray:
 def _synoptic_cube(spec: WeatherSpec, size: int) -> np.ndarray:
     planet = Planet(spec.planet)
     dirs = cube_directions(size).reshape(-1, 3)
-    out = genus_fields(spec, dirs, planet, _climate_gridded(spec, planet))
+    climate = _climate_gridded(spec, planet)
+    out = genus_fields(spec, dirs, planet, climate)
     channels = [out.convective, out.depth, out.shelf] + [out.layers[g] for g in LAYERS]
-    cube = np.stack(channels, axis=-1).reshape(6, size, size, len(channels))
+    values = np.stack(channels, axis=-1)
+    # A tropical cyclone's pattern prefiltered to the texels (synoptic_channels)
+    idx = storm_texels(spec, dirs)
+    if len(idx):
+        values[idx] = _storm_channels(
+            spec, dirs[idx], SYNOPTIC_CHANNELS, texel_footprint(size), planet, climate
+        )
+    cube = values.reshape(6, size, size, len(channels))
     return cube.astype(np.float32)
+
+
+@functools.cache
+def _gridded_climate(spec: WeatherSpec):
+    """:func:`_climate_gridded` of *spec*'s planet (cached per process)."""
+    return _climate_gridded(spec, Planet(spec.planet))
+
+
+def storm_texels(spec: WeatherSpec, dirs: np.ndarray) -> np.ndarray:
+    """The indices of *dirs* within a tropical cyclone's pattern (its
+    :data:`synoptic.rules.TC_REACH`, the outflow arms past it), where
+    :func:`synoptic_channels` evaluates the weather directly.
+
+    :returns: (M,) int indices
+    """
+    state = synoptic_state(spec)
+    near = np.zeros(len(dirs), dtype=bool)
+    for obj in state.systems:
+        if obj.kind is not Kind.TROPICAL or intensity(obj, state.t) <= 0.0:
+            continue
+        centre = dirs_from_latlon(*position(obj, state.t))[0]
+        angle = STORM_TEXEL_REACH * TC_REACH * obj.radius / spec.planet.radius_m
+        near |= dirs @ centre > math.cos(angle)
+    return np.nonzero(near)[0]
+
+
+def texel_footprint(size: int) -> float:
+    """A cube map's widest texel, radians: at a face's centre (2 / size; a
+    face's corner's are a third as wide). :func:`synoptic_channels`'s
+    footprint for maps of *size* texels a face edge."""
+    return 2.0 / size
+
+
+#: The prefilter of a tropical cyclone's pattern (synoptic_channels): a
+#: Gaussian of one texel's deviation, sampled STORM_TAPS x STORM_TAPS at
+#: half a texel's spacing in the tangent plane.
+STORM_TAPS = 5
+
+
+def _storm_stencil(dirs: np.ndarray, footprint: float) -> tuple:
+    """Each of *dirs* and the points round it the prefilter averages.
+
+    :returns: ((N * STORM_TAPS**2, 3) unit directions, point by point;
+        (STORM_TAPS**2,) weights summing to 1)
+    """
+    k = np.arange(STORM_TAPS) - (STORM_TAPS - 1) / 2.0
+    a, b = (v.ravel() * 0.5 for v in np.meshgrid(k, k))  # texels
+    weights = np.exp(-0.5 * (a * a + b * b))
+    weights /= weights.sum()
+    east = np.cross([0.0, 0.0, 1.0], dirs)
+    polar = np.linalg.norm(east, axis=1) < 1e-9
+    east[polar] = np.cross([1.0, 0.0, 0.0], dirs[polar])
+    east /= np.linalg.norm(east, axis=1, keepdims=True)
+    north = np.cross(dirs, east)
+    out = dirs[:, None, :] + footprint * (
+        a[None, :, None] * east[:, None, :] + b[None, :, None] * north[:, None, :]
+    )
+    out /= np.linalg.norm(out, axis=2, keepdims=True)
+    return out.reshape(-1, 3), weights
+
+
+def _storm_channels(
+    spec: WeatherSpec,
+    dirs: np.ndarray,
+    names: tuple,
+    footprint: float,
+    planet: Any,
+    climate: Any,
+) -> np.ndarray:
+    """The channels *names* evaluated at *dirs* (:func:`genus_fields`),
+    averaged over *footprint* (:func:`_storm_stencil`; 0: at each).
+
+    :returns: (N, len(names)) float64
+    """
+    points, weights = (
+        _storm_stencil(dirs, footprint) if footprint > 0.0 else (dirs, np.ones(1))
+    )
+    fields = genus_fields(spec, points, planet, climate)
+    channels = {
+        "convective": fields.convective,
+        "depth": fields.depth,
+        "shelf": fields.shelf,
+        **fields.layers,
+    }
+    values = np.stack([channels[n] for n in names], axis=-1)
+    return np.einsum("ntc,t->nc", values.reshape(len(dirs), len(weights), -1), weights)
+
+
+def synoptic_channels(
+    spec: WeatherSpec, dirs: np.ndarray, names: tuple, footprint: float = 0.0
+) -> np.ndarray:
+    """The weather's genus channels *names* (:data:`SYNOPTIC_CHANNELS`) at
+    *dirs*: bilinear from :func:`synoptic_cube`, but evaluated directly
+    within a tropical cyclone's pattern (:func:`storm_texels`), whose eye
+    and bands are finer than the cube's texels.
+
+    :param footprint: the texels' width the channels are for, radians: the
+        pattern averaged over it first (:func:`_storm_stencil`; its edges
+        are sharper than a texel, and a bilinear lookup draws an edge that
+        sharp as a staircase along the texels). 0: at each point
+    :returns: (N, len(names)) float64
+    """
+    dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
+    picks = [SYNOPTIC_CHANNELS.index(n) for n in names]
+    out = sample_cube(synoptic_cube(spec)[..., picks], dirs).astype(np.float64)
+    idx = storm_texels(spec, dirs)
+    if len(idx):
+        out[idx] = _storm_channels(
+            spec, dirs[idx], names, footprint, None, _gridded_climate(spec)
+        )
+    return out
 
 
 @functools.cache

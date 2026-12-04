@@ -24,8 +24,7 @@ A game should not name the knobs: :meth:`QualitySettings.schema` (and
 describes every one as plain data — id, label, kind, range or choices,
 unit, how it applies, default and per-level values — to build a menu
 from, so knobs WorldBuilder adds later appear in it unchanged. The ids are
-what saved settings are keyed by; a renamed knob keeps reading its old id
-(:attr:`QualitySettings.RENAMED`).
+what saved settings are keyed by.
 """
 
 from __future__ import annotations
@@ -96,7 +95,7 @@ class Knob:
         values (saved by label); None = free
     :ivar advanced: a menu may hide it behind an "advanced" switch
     :ivar help: a sentence on what it trades
-    :ivar kept: a choice rather than a level of quality (which renderer):
+    :ivar kept: a choice rather than a level of quality (the frame cap):
         moving to a preset leaves it as it is
         (:meth:`QualitySettings.at_level`), and it does not make the
         settings custom (:meth:`QualitySettings.level_of`)
@@ -153,8 +152,6 @@ class QualitySettings:
     :cvar LABEL: the section's name in a menu
     :cvar PRESETS: per level, the fields that differ from the defaults (the
         HIGH values)
-    :cvar RENAMED: old field name -> new, read from saved data so a renamed
-        knob keeps its saved value
     :cvar LEVELLED: False for a section of choices only (its knobs all
         kept, no presets: the display's frame cap): no level of its own
     :cvar DISTINCT_PRESETS: False for a section whose cheaper presets
@@ -167,7 +164,6 @@ class QualitySettings:
     DISTINCT_PRESETS: ClassVar[bool] = True
     LABEL: ClassVar[str] = ""
     PRESETS: ClassVar[dict[QualityLevel, dict[str, Any]]] = {}
-    RENAMED: ClassVar[dict[str, str]] = {}
 
     def __post_init__(self):
         hints = _type_hints(type(self))
@@ -290,7 +286,6 @@ class QualitySettings:
         knobs = dict(cls.knobs())
         values = {}
         for name, raw in data.items():
-            name = cls.RENAMED.get(name, name)
             k = knobs.get(name)
             if k is None:
                 LOGGER.warning(f"unknown setting {prefix}{name}, ignored")

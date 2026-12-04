@@ -24,7 +24,7 @@ from world_builder.asteroids.spec import Box, Density, FieldSpec, ShapeSpec, Spi
 from world_builder.terrain.terrain import Terrain, TerrainSettings
 from world_builder.terrain.workers import ChunkExecutor
 
-SHAPES = ShapeSpec(prototypes=2)
+SHAPES = ShapeSpec(prototype_count=2)
 
 
 def _native_collision() -> bool:
@@ -154,7 +154,7 @@ SPEC = FieldSpec(
     density=Density(3.0),
     sizes_m=Distribution.uniform(250.0, 450.0),
     shapes=SHAPES,
-    spin=SpinSpec(Distribution.constant(0.05), size_exponent=0.0),
+    spin=SpinSpec(Distribution.constant(0.05), spin_size_exponent=0.0),
 )
 
 

@@ -21,13 +21,15 @@ The few types that are not plain dataclasses have a convention:
   key: ``box``, ``sphere``, ``annulus``, ``isotropic``, ``around_axis``;
 - a :class:`Distribution` is ``{kind: power_law, q: 3.0, range: [50, 2000]}``
   (the factory of that name, with its arguments);
-- an Enum is its value (``cloud_type: cumulus``);
+- an Enum is its value (``preset: hurricane``);
 - ``sky.stars`` is the arguments of a :class:`Starfield`, or null for the
   default one; ``nebula.palette`` is a list of colours or a palette name;
 - image paths (a stamp's ``heightmap``, a paint's ``mask``) are relative to
   the world file's folder;
 - what a body gives its parts is not written in them: the weather's planet,
-  and the genera's weather (the cloud's own, else the default for its seed).
+  the genera's weather (the cloud's own, else the default for its seed),
+  its terrain's sea (its ``ocean`` given or not) and climate (the body's
+  ``climate.temperature`` and ``climate.humidity``).
 
 ``from_config`` reads, ``to_config`` writes the same thing back
 (``from_config(to_config(x)) == x``), and ``dump_yaml`` prints it.
@@ -52,7 +54,7 @@ from world_builder.asteroids.distributions import Distribution
 from world_builder.clouds.synoptic.presets import WeatherPin
 from world_builder.clouds.weather import WeatherSpec
 from world_builder.sky.starfield import NEBULA_PALETTES, Starfield
-from world_builder.terrain.planet import PlanetSpec
+from world_builder.terrain.planet import ClimateParams, PlanetSpec
 from world_builder.terrain.stamps import DensityPaint, Paint, Stamp
 
 
@@ -76,7 +78,14 @@ _FIELD_TYPES: dict[tuple[str, str], Any] = {
 #: Image paths: relative to the world file's folder in a file.
 _PATHS = {("Stamp", "heightmap"), ("Paint", "mask"), ("DensityPaint", "mask")}
 #: Fields a body hands to its parts: never in a file.
-_INJECTED = {("WeatherSpec", "planet"), ("GeneraSpec", "weather")}
+_INJECTED = {
+    ("WeatherSpec", "planet"),
+    ("GeneraSpec", "weather"),
+    ("PlanetSpec", "has_ocean"),
+    ("PlanetSpec", "climate"),
+}
+#: Injected fields a bare terrain (read outside a body) gives itself
+_BODY_GIVES = {("PlanetSpec", "has_ocean"), ("PlanetSpec", "climate")}
 #: Fields computed from the others: never in a file.
 _DERIVED = {("PlanetSpec", "sea_bias")}
 #: Fields a dataclass cannot give a type for (read by hand, below).
@@ -92,11 +101,17 @@ class Context:
     :ivar planet: the planet of the body being read
     :ivar weather: the weather of its clouds, once read (None: the default
         weather for its planet)
+    :ivar has_ocean: whether the body has an ``ocean`` (its terrain's
+        :attr:`PlanetSpec.has_ocean`); None: not read inside a body
+    :ivar climate: the body's temperatures and humidity (its terrain's
+        :attr:`PlanetSpec.climate`); None: not read inside a body
     """
 
     base_dir: Path | None = None
     planet: PlanetSpec | None = None
     weather: WeatherSpec | None = None
+    has_ocean: bool | None = None
+    climate: ClimateParams | None = None
 
     def injected_weather(self) -> WeatherSpec:
         """:returns: the weather the genera use when not given their own"""
@@ -383,13 +398,13 @@ def _stars(value: Any, path: str) -> Starfield | None:
         raise ConfigError(f"{path}: stars are a mapping of a Starfield's arguments")
     known = {
         "seed": int,
-        "stars": int,
+        "star_count": int,
         "galactic_pole": None,
         "glow_size": int,
         "nebula_scale": float,
         "nebula_coverage": float,
-        "red": float,
-        "blue": float,
+        "red_star_share": float,
+        "blue_star_share": float,
     }
     unknown = set(value) - set(known)
     if unknown:
@@ -419,10 +434,16 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
                 f"{path}.palette: {palette!r} is not one of {sorted(NEBULA_PALETTES)}"
             )
         value["palette"] = NEBULA_PALETTES[palette]
-    if name == "CloudLook":
-        ctx.weather = None
     hints = typing.get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
+    for key in sorted(value):
+        # In a body, its terrain's sea and climate are the body's (a bare
+        # terrain, read outside one, gives its own)
+        if (name, key) in _BODY_GIVES and ctx.has_ocean is not None:
+            raise ConfigError(
+                f"{path}.{key}: comes from the body (its ocean and climate), "
+                "not the file"
+            )
     unknown = set(value) - set(known)
     if unknown:
         raise ConfigError(
@@ -436,7 +457,7 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
             if fname in value:
                 raise ConfigError(f"{where}: is computed, not given")
             continue
-        if key in _INJECTED:
+        if key in _INJECTED and not (key in _BODY_GIVES and fname in value):
             if fname in value and not (name == "GeneraSpec"):
                 raise ConfigError(f"{where}: comes from the body, not the file")
             if fname not in value:
@@ -451,8 +472,6 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
             if key in _PATHS:
                 read = _resolve_path(read, ctx)
             kwargs[fname] = read
-            if name == "CloudLook" and fname == "weather":
-                ctx.weather = read
         else:
             raise ConfigError(f"{where}: is required")
     try:
@@ -463,6 +482,12 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
 
 
 def _injected(key: tuple[str, str], ctx: Context, where: str) -> Any:
+    if key == ("PlanetSpec", "has_ocean"):
+        # Outside a body (a bare PlanetSpec config, without the key): the
+        # field's default
+        return True if ctx.has_ocean is None else ctx.has_ocean
+    if key == ("PlanetSpec", "climate"):
+        return ClimateParams() if ctx.climate is None else ctx.climate
     if key == ("WeatherSpec", "planet"):
         if ctx.planet is None:
             raise ConfigError(f"{where}: weather is read inside a body, with a planet")
@@ -542,8 +567,6 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
     name = cls.__name__
     hints = typing.get_type_hints(cls)
     out: dict[str, Any] = {}
-    if name == "CloudLook":
-        ctx.weather = None
     for f in fields(cls):
         if not f.init:
             continue
@@ -553,10 +576,10 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
         value = getattr(obj, f.name)
         if key == ("WeatherSpec", "planet"):
             continue
+        if key in _BODY_GIVES and ctx.planet is obj:
+            continue  # the body's (its ocean, its climate)
         if key == ("GeneraSpec", "weather") and value == ctx.injected_weather():
             continue
-        if name == "CloudLook" and f.name == "weather" and value is not None:
-            ctx.weather = value
         if key in _HAND_READ:
             if value is not None and not hasattr(value, "config"):
                 raise ConfigError(
@@ -569,9 +592,24 @@ def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
         if key in _PATHS:
             dumped = _relative(dumped, ctx)
         out[f.name] = dumped
-        if _union_tagged(hints[f.name]):
+        hint = hints[f.name]
+        if _union_tagged(hint):
             out[f.name] = {"type": _snake(type(value).__name__), **dumped}
+        elif _union_tagged_items(hint):
+            out[f.name] = [
+                {"type": _snake(type(v).__name__), **d}
+                for v, d in zip(value, dumped, strict=True)
+            ]
     return out
+
+
+def _union_tagged_items(hint: Any) -> bool:
+    """Whether *hint* is ``tuple[A | B, ...]`` of dataclasses (each item
+    tagged with its type)."""
+    if typing.get_origin(hint) is not tuple:
+        return False
+    args = typing.get_args(hint)
+    return len(args) == 2 and args[1] is Ellipsis and _union_tagged(args[0])
 
 
 def _relative(value: str, ctx: Context) -> str:

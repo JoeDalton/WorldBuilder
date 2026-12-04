@@ -36,6 +36,8 @@ from panda3d.core import (
     getModelPath,
 )
 
+from world_builder.utils import filled
+
 #: The folder of ``cloud_cover.glsl``: ``#pragma include "cloud_cover.glsl"``
 #: finds it once a World is built (it is put on Panda's model path)
 GLSL_DIR = Path(__file__).resolve().parent.parent / "shaders"
@@ -96,8 +98,8 @@ class CloudCover:
         self._blank = _blank()
         # Written in place: the nodes' render states change only with the
         # textures (two, alternating), not with these.
-        self._on = PTA_int.empty_array(1)
-        self._downscale = PTA_LVecBase2f.empty_array(1)
+        self._on = filled(PTA_int, 1)
+        self._downscale = filled(PTA_LVecBase2f, 1)
         self._downscale[0] = LVecBase2f(1.0, 1.0)
         self._textures: tuple[Texture, Texture] = (self._blank, self._blank)
 

@@ -73,6 +73,7 @@ from world_builder.asteroids.spec import Annulus, Box, FieldShape, FieldSpec, Sp
 from world_builder.clouds.passes import LAYER_BIN, ensure_layer_bin
 from world_builder.depth import DEPTH_STANDARD, depth_mode_input, far_plane_test
 from world_builder.sky.sky import SKY_BIN, ensure_sky_bin
+from world_builder.utils import filled
 
 if TYPE_CHECKING:
     from world_builder.asteroids.field import AsteroidField
@@ -519,7 +520,7 @@ class FieldHaze:
         behind.set_shader_input("uHazePass", 2)
         hull = front.attach_new_node(_hull_node(tris, normals))
         hull.instance_to(behind)
-        self._clouds_top = PTA_float.empty_array(1)
+        self._clouds_top = filled(PTA_float, 1)
         node.set_shader_input("uCloudTop", self._clouds_top)
         node.set_shader(
             Shader.load(
@@ -545,15 +546,15 @@ class FieldHaze:
             node.stash()
         root = field.root
         root.set_shader_input("uVeil", 1 if enabled else 0)
-        self._cam = PTA_LVecBase3f.empty_array(1)
+        self._cam = filled(PTA_LVecBase3f, 1)
         root.set_shader_input("uCamField", self._cam)
-        self._limits = PTA_float.empty_array(16)
+        self._limits = filled(PTA_float, 16)
         root.set_shader_input("uClassFar", self._limits)
-        self._missing = PTA_float.empty_array(MISSING)
+        self._missing = filled(PTA_float, MISSING)
         root.set_shader_input("uMissing", self._missing)
         root.set_shader_input("uMissingT0", MISSING_T0)
         root.set_shader_input("uMissingLogSpan", math.log(MISSING_T1 / MISSING_T0))
-        self._start = PTA_float.empty_array(1)
+        self._start = filled(PTA_float, 1)
         root.set_shader_input("uHazeStart", self._start)
         # update()'s inputs the table was last made from (None: make it)
         self._missing_key = None
@@ -663,7 +664,7 @@ class FieldHaze:
 
 def _floats(values, size: int) -> PTA_float:
     """:returns: a float array input of *size*, *values* first"""
-    out = PTA_float.empty_array(size)
+    out = filled(PTA_float, size)
     for i, v in enumerate(np.asarray(values, dtype=np.float64)):
         out[i] = float(v)
     return out

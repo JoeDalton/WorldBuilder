@@ -246,3 +246,25 @@ def test_free_systems_keep_clear_of_pinned_ones(planet):
             spacing_radius(obj, spec.time_s) + spacing_radius(low, spec.time_s)
         )
         assert gap >= need - 1.0, (obj.kind, gap, need)
+
+
+@pytest.mark.parametrize(
+    ("compass", "math_deg"), [(None, 0.0), (90.0, 0.0), (0.0, 90.0), (180.0, -90.0)]
+)
+def test_pin_heading_is_a_compass_bearing(planet, compass, math_deg):
+    """A pin's heading is clockwise from north, as the wind's; null is 90
+    (east, the westerlies'). The system keeps its own angle from east."""
+    pin = WeatherPin(LOW_LAT, 10.0, Preset.COLD_FRONT, compass)
+    pinned, _ = solve(WeatherSpec(PLANET, pins=(pin,)), SCALES, planet)
+    low = next(o for o in pinned if o.kind is Kind.LOW)
+    turn = math.remainder(low.heading - math.radians(math_deg), math.tau)
+    assert turn == pytest.approx(0.0, abs=1e-9)
+
+
+def test_derived_seeds_are_stable_and_differ_by_part():
+    from world_builder.clouds.weather import derived_seed
+
+    assert derived_seed(1, "weather") == derived_seed(1, "weather")
+    assert derived_seed(1, "weather") != derived_seed(1, "clouds")
+    assert derived_seed(1, "weather") != derived_seed(2, "weather")
+    assert 0 <= derived_seed(19, "clouds") < 2**31

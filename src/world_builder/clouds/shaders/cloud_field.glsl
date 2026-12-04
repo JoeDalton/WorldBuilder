@@ -1,12 +1,20 @@
 // The cloud density field and the sun march through it, shared by the
-// fragment stage (cloud.frag) and the planet billboards' vertex stage
-// (cloud_sphere.vert: the layer parameters, sunDir, uCloudDebug). Include with
-// #pragma include. noise.py mirrors the density on the CPU (fbm,
-// density_on_sphere), which is what billboard placement runs on, and the sun
-// march (sun_optical_depth_on_sphere), which the far deck's lighting table is
+// march (cloud_march.glsl), its bakes and the deck (cloud.frag). Include
+// with #pragma include. noise.py mirrors the density on the CPU (fbm,
+// density_on_sphere), and the sun march (sun_optical_depth_on_sphere), which the far deck's lighting table is
 // averaged from (deck_light_table).
 uniform sampler3D cloudNoise;    // one tileable octave of value noise, R8
-uniform vec3  noiseOffset;       // wind advection, in METRES
+// The clouds' motion (clouds.motion; docs/superpowers/specs/
+// 2026-12-02-cloud-motion-design.md): the wind's turn of the noise about the
+// planet's centre (the noise read at uCloudSpin * p, the weather at p), and
+// each genus's moving offsets, MOTION_ROWS vec4s a genus slot (the deck's
+// last), noise units: octave 2's drift, octave 3's and octave 4's boiling,
+// the march's billows'. Identity and zeros: still.
+uniform mat3  uCloudSpin;
+uniform vec4  uGenusMotion[44];  // (MAX_GENERA + 1) * MOTION_ROWS
+// ... and round tropical cyclones, the swirls (cloud_swirl.glsl): the noise
+// point turned about the eyes first.
+#pragma include "cloud_swirl.glsl"
 uniform float noiseSize;         // volume resolution, for the coord → uvw divide
 uniform vec3  sunDir;            // FROM the scene TOWARD the sun, normalised
 
@@ -32,14 +40,18 @@ uniform float planetRadius;      // sea-level radius
 // convective depth, a = the anvil shelf's spread (clouds.genera; 0 in a
 // two-channel map).
 uniform samplerCube weatherMap;
-// A/B switches for profiling (bits, 0 = normal): 1 no sun march, 2 no
-// atmosphere, 4 two octaves only, 8 flat colour after the density; the
-// raymarch's: 16 its steps per pixel, red over the budget, 32 no billows, 64 the
-// clouds' light from the sun march, not the shadow maps, 128 where the steps go
-// (red empty air, green cloud, blue the budget), 256 no lighting, 512 the
-// clouds' light from the shadow maps and the sky's by the height ramp, not
-// the light volume, 1024 the light volume's whole chord toward the sun, not
-// the sun march's window, 2048 no diffuse fade, 4096 no edge widening.
+// A/B switches for profiling and comparisons (bits, 0 = normal;
+// PlanetClouds.set_debug, cloud_bench.py --cloud-debug): 1 no sun march,
+// 4 two octaves only, 8 flat colour after the density; the raymarch's: 16 its
+// steps per pixel, red over the budget, 32 no billows, 64 the clouds' light
+// from the sun march, not the shadow maps, 128 where the steps go (red empty
+// air, green cloud, blue the budget), 256 no lighting, 512 the clouds' light
+// from the shadow maps and the sky's by the height ramp, not the light
+// volume, 1024 the light volume's whole chord toward the sun, not the sun
+// march's window, 2048 no diffuse fade, 4096 no edge widening, 8192 a
+// recipe genus's own sun depth, not its table's, 16384 a far pixel's cover
+// the weather's coverage alone (no macro edges or thinning), 32768 no
+// empty-space skipping. (Bit 2 is free.)
 uniform int   uCloudDebug;
 // The far clouds' averages, by the sun's cosine (x, from deckLightCosMin to
 // 1) and the weather's coverage (y): the deck's lighting
@@ -88,6 +100,7 @@ const int GENUS_VEC4S = 16;           // noise.GENUS_VEC4S
 const int MAX_GENERA = 10;            // noise.MAX_GENERA
 const int DETAIL_LEVELS = 8;          // noise.DETAIL_LEVELS
 const int DECK_LAYER = MAX_GENERA * DETAIL_LEVELS;
+const int MOTION_ROWS = 4;            // motion.MOTION_ROWS
 const int MAX_SKY_BANDS = 4;          // march.MAX_SKY_BANDS
 const int SHIFT_TABLE_SIZE = 256;     // weather.SHIFT_TABLE_SIZE: genusShift's width
 // A noise lattice cell, in noise coordinates (noise.NOISE_FEATURE).
@@ -100,7 +113,13 @@ const float CLOUD_SHADOW_STEP_SCALE = 2.0;
 // so these are cached uniform reads.
 struct Field {
     vec3  noiseScale;
-    vec3  noiseOrigin;    // decorrelating offset plus wind advection
+    vec3  noiseOrigin;    // the decorrelating offset
+    // Its genus's moving offsets (uGenusMotion), noise units: octave 2's,
+    // octave 3's, octave 4's, the billows'.
+    vec3  drift2;
+    vec3  boil3;
+    vec3  boil4;
+    vec3  billowShift;
     vec4  octaveScales;
     vec4  octaveWeights;
     int   octaves;        // octaves evaluated; the rest count as their mean
@@ -114,7 +133,7 @@ struct Field {
     float topExponent;
     float shadowGain;       // noise.shadow_calibration
     float shadowBias;
-    float extinction;       // per BILLBOARD
+    float extinction;       // the view ray's
     float fieldExtinction;  // the field's own, for the sun march and powder
     vec4  shellFade;        // (fadeInLo, fadeInHi, fadeOutLo, fadeOutHi), metres
     int   sunSteps;
@@ -186,9 +205,12 @@ Field getField(int layer) {
     f.threshLo        = v0.w;
     f.octaveScales    = layerParams[b + 1];
     f.octaveWeights   = layerParams[b + 2];
-    // Wind arrives in metres and is scaled per layer, so every layer stays locked
-    // to its own field whatever its feature size.
-    f.noiseOrigin     = v3.xyz + noiseOffset * f.noiseScale;
+    f.noiseOrigin     = v3.xyz;
+    int m = min(genus, MAX_GENERA) * MOTION_ROWS;
+    f.drift2          = uGenusMotion[m].xyz;
+    f.boil3           = uGenusMotion[m + 1].xyz;
+    f.boil4           = uGenusMotion[m + 2].xyz;
+    f.billowShift     = uGenusMotion[m + 3].xyz;
     f.threshHi        = v3.w;
     f.slabBase        = v4.x;
     f.slabThickness   = v4.y;
@@ -257,6 +279,18 @@ float sampleNoise(vec3 coord) {
     return texture(cloudNoise, coord / noiseSize).r;
 }
 
+// The field's noise coordinates of the planet-frame point p: swirled about
+// the cyclones' eyes at a phase (swirlPoint: SWIRL_HEAVIER, 0, 1, SWIRL_OFF),
+// turned by the wind (uCloudSpin), scaled, offset (noise.field_coords).
+vec3 noiseCoordAt(Field f, vec3 p, int phase) {
+    return (uCloudSpin * swirlPoint(p, phase)) * f.noiseScale + f.noiseOrigin;
+}
+
+// ... at the heavier phase.
+vec3 noiseCoord(Field f, vec3 p) {
+    return noiseCoordAt(f, p, SWIRL_HEAVIER);
+}
+
 // Constant per-octave offsets (drifting ones would make the clouds boil). MUST
 // match OCTAVE_OFFSETS in noise.py, which drives placement; a test reads this file.
 const vec3 OCTAVE_2_OFFSET = vec3( 0.31,  0.73,  0.19);
@@ -275,10 +309,10 @@ const vec3 CELL_OFFSET = vec3(0.13, 0.59, 0.37);
 // it keeps the coverage (noise.fbm's octaves).
 float highOctaves(Field f, vec3 coord) {
     float third = f.octaves >= 3
-        ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET)
+        ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3)
         : f.octaveMean;
     float fourth = f.octaves >= 4
-        ? sampleNoise(OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET)
+        ? sampleNoise(OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET + f.boil4)
         : f.octaveMean;
     return third * f.octaveWeights.z + fourth * f.octaveWeights.w;
 }
@@ -299,7 +333,7 @@ float hgPhase(float x, float g) {
 const float BACKWARD_G = -0.4;
 
 // weights: (forward, backward, isotropic, forward anisotropy), as
-// noise.phase_weights solves them. Shared by the billboards and the cirrus.
+// noise.phase_weights solves them. Shared by the low clouds and the cirrus.
 float lobePhase(vec4 weights, float x) {
     // Clamped as a last guard: a negative radiance renders as a dark hole.
     return max(0.0,
@@ -375,7 +409,7 @@ const vec3 ANVIL_OFFSET = vec3(0.71, 0.29, 0.53);
 float anvilLow(Field f, vec3 coord) {
     vec3 c = coord * ANVIL_SCALE + ANVIL_OFFSET;
     return sampleNoise(c * f.octaveScales.x) * f.octaveWeights.x
-         + sampleNoise(c * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
+         + sampleNoise(c * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2) * f.octaveWeights.y;
 }
 
 // The column's fbm (noise.anvil_fbm), v its two coarse octaves (the cell's
@@ -404,7 +438,7 @@ float thresholdLift(Field f, float h) {
 // the slab, its threshold falling by SHELF_CLEAR; its underside rises with
 // the spread falling, to SHELF_EDGE at 0 (gone): thick by the tower, thin
 // at its rim. None under its underside. Its DENSITY fades out over (z, w):
-// a flat top cut by the threshold would cut every billboard along one
+// a flat top cut by the threshold would cut every cloud along one
 // line. Smooth, not cauliflower: the two coarse octaves only (the others
 // their mean).
 const vec4 SHELF_BAND = vec4(0.6, 0.72, 0.76, 1.0);
@@ -457,15 +491,24 @@ float cellShift(Field f, vec3 coord, float depth) {
          * (sampleNoise(coord * CELL_SCALE + CELL_OFFSET) - f.octaveMean);
 }
 
-// The density at p, the weather there given (weatherAt: it varies over
-// kilometres, so a raymarch reads it once for many samples): the column's
-// or the anvil shelf's, whichever is denser.
-float cloudDensityAt(Field f, vec3 p, vec3 weather) {
+// cloudDensityAt in its pieces, for a caller that moves the threshold after the
+// noise is fetched (the raymarch's billows): the column's density is
+// smoothstep(threshLo, threshHi, raw) * fill, the density the denser of that and
+// shelf. False where the density is 0 (the same early-outs as cloudDensityAt's,
+// at the weather given: a caller that lowers raw later gives the weather its
+// highest shift). At the current swirl phase; exact: without the noise's
+// early-outs, and centre the raw value's mean over the noise (a blend's).
+bool cloudColumnPhase(Field f, vec3 p, vec3 weather, int phase, bool exact,
+                      out float raw, out float fill, out float shelf, out float centre) {
+    raw = -NO_CLOUD_LIFT;
+    fill = 0.0;
+    shelf = 0.0;
+    centre = 0.0;
     float h = slabHeight(f, heightOf(p));
-    if (h <= 0.0 || h >= 1.0) return 0.0;
+    if (h <= 0.0 || h >= 1.0) return false;
     vec3 bias = fieldBias(f, h, weather);
-    if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return 0.0;  // no cloud here
-    vec3 coord = p * f.noiseScale + f.noiseOrigin;
+    if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return false;  // no cloud here
+    vec3 coord = noiseCoordAt(f, p, phase);
     // Exact early-outs: the octaves still to come add at most their maxima,
     // and at or below the threshold the smoothstep is 0. Clear air then costs
     // one or two noise fetches, not four (plus the weather's, on a planet).
@@ -478,50 +521,57 @@ float cloudDensityAt(Field f, vec3 p, vec3 weather) {
     float aw = anvilWeight(f, h, weather.y);
     bool sheet = bias.z > -NO_CLOUD_LIFT;
     float low = aw > 0.0 || sheet ? anvilLow(f, coord) + cell : 0.0;
-    float shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;
-    if (bias.x <= -NO_CLOUD_LIFT) return shelf;
-    float v = sampleNoise(coord * f.octaveScales.x) * f.octaveWeights.x + cell;
-    if (aw <= 0.0 && v + f.octaveWeights.y + bias.x + rest <= f.threshLo) return shelf;
-    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
-    if (aw <= 0.0 && v + bias.x + rest <= f.threshLo) return shelf;
-    float column = smoothstep(f.threshLo, f.threshHi, anvilSoftened(
-        f, anvilColumnValue(f, coord, v, low, mean, aw) + bias.x, h, weather.y));
-    return max(column * bias.y, shelf);
-}
-
-// cloudDensityAt in its pieces, for a caller that moves the threshold after the
-// noise is fetched (the raymarch's billows): the column's density is
-// smoothstep(threshLo, threshHi, raw) * fill, the density the denser of that and
-// shelf. False where the density is 0 (the same early-outs as cloudDensityAt's,
-// at the weather given: a caller that lowers raw later gives the weather its
-// highest shift).
-bool cloudColumnAt(Field f, vec3 p, vec3 weather, out float raw, out float fill,
-                   out float shelf) {
-    raw = -NO_CLOUD_LIFT;
-    fill = 0.0;
-    shelf = 0.0;
-    float h = slabHeight(f, heightOf(p));
-    if (h <= 0.0 || h >= 1.0) return false;
-    vec3 bias = fieldBias(f, h, weather);
-    if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return false;
-    vec3 coord = p * f.noiseScale + f.noiseOrigin;
-    // The early-outs and the anvil's octaves as cloudDensityAt's.
-    float rest = highOctavesMax(f);
-    float mean = f.octaveMean * (f.octaveWeights.z + f.octaveWeights.w);
-    float cell = cellShift(f, coord, weather.y);
-    float aw = anvilWeight(f, h, weather.y);
-    bool sheet = bias.z > -NO_CLOUD_LIFT;
-    float low = aw > 0.0 || sheet ? anvilLow(f, coord) + cell : 0.0;
     shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;
     if (bias.x <= -NO_CLOUD_LIFT) return shelf > 0.0;
     float v = sampleNoise(coord * f.octaveScales.x) * f.octaveWeights.x + cell;
-    if (aw <= 0.0 && v + f.octaveWeights.y + bias.x + rest <= f.threshLo) return shelf > 0.0;
-    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET) * f.octaveWeights.y;
-    if (aw <= 0.0 && v + bias.x + rest <= f.threshLo) return shelf > 0.0;
+    if (!exact && aw <= 0.0 && v + f.octaveWeights.y + bias.x + rest <= f.threshLo) {
+        return shelf > 0.0;
+    }
+    v += sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2) * f.octaveWeights.y;
+    if (!exact && aw <= 0.0 && v + bias.x + rest <= f.threshLo) return shelf > 0.0;
     raw = anvilSoftened(f, anvilColumnValue(f, coord, v, low, mean, aw) + bias.x, h,
                         weather.y);
+    if (exact) {
+        centre = anvilSoftened(f, f.octaveMean * dot(f.octaveWeights, vec4(1.0)) + bias.x,
+                               h, weather.y);
+    }
     fill = bias.y;
     return true;
+}
+
+// cloudColumnPhase's pieces, the swirl's two phases blended where both weigh
+// (each read whole: the raw values keeping the noise's spread, swirlBlend;
+// the shelves mixed). One phase's loop or two: the column's code once.
+bool cloudColumnAt(Field f, vec3 p, vec3 weather, out float raw, out float fill,
+                   out float shelf) {
+    int phases = swirlBlends(p) ? 2 : 1;
+    float first = 0.0, firstShelf = 0.0, centre = 0.0;
+    bool any = false;
+    for (int k = 0; k < phases; k++) {
+        any = cloudColumnPhase(f, p, weather, phases == 2 ? k : SWIRL_HEAVIER, phases == 2,
+                               raw, fill, shelf, centre) || any;
+        if (k == 0) {
+            first = raw;
+            firstShelf = shelf;
+        }
+    }
+    if (phases == 2) {
+        shelf = swirlMix(firstShelf, shelf);
+        // Read whole, a phase has no column only where the other has none
+        // either (the slab, the weather: the same at both).
+        if (raw > -NO_CLOUD_LIFT) raw = swirlBlend(first, raw, centre);
+    }
+    return any;
+}
+
+// The density at p, the weather there given (weatherAt: it varies over
+// kilometres, so a raymarch reads it once for many samples): the column's
+// or the anvil shelf's, whichever is denser (the swirl's phases blended where
+// both weigh: cloudColumnAt).
+float cloudDensityAt(Field f, vec3 p, vec3 weather) {
+    float raw, fill, shelf;
+    if (!cloudColumnAt(f, p, weather, raw, fill, shelf)) return shelf;
+    return max(smoothstep(f.threshLo, f.threshHi, raw) * fill, shelf);
 }
 
 float cloudDensity(Field f, vec3 p) {
@@ -572,8 +622,10 @@ vec4 recipeFrame() {
 // The recipe's coordinates of p, metres (noise.recipe_position): squeezed
 // along the frame's east by the stretch, the height in the slab by the
 // vertical stretch (about the slab's base), moved by the field's noise
-// origin (its offset and the wind).
-vec3 recipePosition(Field f, vec3 p) {
+// origin (its offset), the point first swirled at a phase (cloud_swirl.glsl)
+// and turned by the wind.
+vec3 recipePosition(Field f, vec3 p, int phase) {
+    p = uCloudSpin * swirlPoint(p, phase);  // the swirl's, the wind's turn (noise.spun)
     float r = length(p);
     vec3 q = p;
     if (f.stretch > 1.0) {
@@ -659,7 +711,7 @@ float recipeOctave(Field f, int k, vec3 coord, float feature, float footprint) {
 // y), footprint the metres a pixel (or a step) spans: the octaves, the cells
 // and the erosion finer than it resolves fade to their means (as
 // cloud_march.frag's resolved()), so far views do not alias.
-float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
+float genusRecipeDensityPhase(Field f, vec3 p, vec4 weather, float footprint, int phase) {
     float h = slabHeight(f, heightOf(p));
     if (h <= 0.0 || h >= 1.0) {
         return 0.0;
@@ -679,18 +731,19 @@ float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
         }
         family = exp2(log2(FAMILY_THIN_DENSITY) * (1.0 - s));
     }
-    vec3 m = recipePosition(f, p);
+    vec3 m = recipePosition(f, p, phase);
     vec3 coord = m * f.noiseScale;
     float unit = NOISE_FEATURE / f.noiseScale.x;
     float value = f.octaveWeights.x * recipeOctave(
         f, 0, coord * f.octaveScales.x, unit / f.octaveScales.x, footprint);
     value += f.octaveWeights.y * recipeOctave(
-        f, 1, coord * f.octaveScales.y + OCTAVE_2_OFFSET, unit / f.octaveScales.y, footprint);
+        f, 1, coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2, unit / f.octaveScales.y,
+        footprint);
     value += f.octaveWeights.z * recipeOctave(
-        f, 2, OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET,
+        f, 2, OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3,
         unit / f.octaveScales.z, footprint);
     value += f.octaveWeights.w * recipeOctave(
-        f, 3, OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET,
+        f, 3, OCTAVE_4_TURN * (coord * f.octaveScales.w) + OCTAVE_4_OFFSET + f.boil4,
         unit / f.octaveScales.w, footprint);
     float meanF1 = recipeFrame().w;
     // What the faded octaves would have spread the value by (the march's
@@ -747,6 +800,19 @@ float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
     return smoothstep(edge.x, edge.y, raw) * recipeProfile(f, h) * family;
 }
 
+// genusRecipeDensityPhase, the swirl's phases mixed where both weigh (one
+// phase's loop or two: the recipe's code once).
+float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
+    int phases = swirlBlends(p) ? 2 : 1;
+    float density = 0.0;
+    for (int k = 0; k < phases; k++) {
+        density += genusRecipeDensityPhase(f, p, weather, footprint,
+                                           phases == 2 ? k : SWIRL_HEAVIER)
+                 * (phases == 2 ? swirlWeight(k) : 1.0);
+    }
+    return density;
+}
+
 // Optical depth along a straight stretch of the field: steps samples
 // stepLength apart along dir (unit) from start, the first half a step out,
 // through the two lowest octaves calibrated onto the full field
@@ -757,6 +823,7 @@ float genusRecipeDensity(Field f, vec3 p, vec4 weather, float footprint) {
 // The density (a sum of the column's and the shelf's, before the step's
 // length) at one sample of the march through the calibrated two octaves:
 // shift and mean as slabOpticalDepthCell's.
+// position: already turned about a cyclone's eye (swirlTurnAt: the march's).
 float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float mean) {
     float h = slabHeight(f, heightOf(position));
     if (h <= 0.0 || h >= 1.0) {
@@ -766,7 +833,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) {
         return 0.0;
     }
-    vec3 coord = position * f.noiseScale + f.noiseOrigin;
+    vec3 coord = noiseCoordAt(f, position, SWIRL_OFF);
     // The anvil's and the shelf's octaves as cloudDensityAt's (mean and shift
     // carry the cell's here).
     float aw = anvilWeight(f, h, weather.y);
@@ -782,7 +849,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
             && (first + f.octaveWeights.y) * f.shadowGain + shift + bias.x <= f.threshLo) {
         return shelf;
     }
-    float pair = first + sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET)
+    float pair = first + sampleNoise(coord * f.octaveScales.y + OCTAVE_2_OFFSET + f.drift2)
                        * f.octaveWeights.y;
     pair = mix(pair, low, aw);
     float column = smoothstep(f.threshLo, f.threshHi,
@@ -808,6 +875,11 @@ float slabOpticalDepthCell(Field f, vec3 start, vec3 dir, float stepLength,
         return 0.0;
     }
 #endif
+    // One turn about a cyclone's eye for the whole march (the weather is
+    // given: the turned points alone are read)
+    mat3 turn = swirlTurnAt(start);
+    position = turn * position;
+    increment = turn * increment;
     for (int i = 0; i < steps; i++, position += increment) {
         density += slabSampleDensity(f, position, weather, shift, mean);
     }
@@ -816,7 +888,7 @@ float slabOpticalDepthCell(Field f, vec3 start, vec3 dir, float stepLength,
 
 float slabOpticalDepthAt(Field f, vec3 start, vec3 dir, float stepLength, int steps,
                          vec3 weather) {
-    float cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+    float cell = cellShift(f, noiseCoord(f, start), weather.y);
     return slabOpticalDepthCell(f, start, dir, stepLength, steps, weather, cell);
 }
 
@@ -910,7 +982,7 @@ bool cloudShadowMarch(Field f, samplerCube weatherCube, vec3 p, vec3 dir, int ma
     if (chord <= 0.0) {
         return false;
     }
-    cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+    cell = cellShift(f, noiseCoord(f, start), weather.y);
     if (f.recipe != 0) {
         return true;  // the early-out bounds the convective field's octaves
     }
@@ -1109,7 +1181,7 @@ float skyShadowLevels(vec3 p, vec3 dir, int maxSteps, float stepScale, bool cut,
             }
 #endif
             vec3 weather = genusWeatherAt(g, start).gba;
-            float cell = cellShift(f, start * f.noiseScale + f.noiseOrigin, weather.y);
+            float cell = cellShift(f, noiseCoord(f, start), weather.y);
             if (atStart && f.recipe == 0) {
                 // cloudShadowMarch's exact early-out: the weather leaves no cloud.
                 float most = f.octaveWeights.x + f.octaveWeights.y;
@@ -1127,18 +1199,21 @@ float skyShadowLevels(vec3 p, vec3 dir, int maxSteps, float stepScale, bool cut,
             float scale = stepLength * f.fieldExtinction * f.shadowStrength;
             vec3 position = start + increment * 0.5;
             float own = 0.0;
+            mat3 turn = swirlTurnAt(start);  // one turn about a cyclone's eye
             for (int i = 0; i < steps; i++, position += increment) {
                 if (!atStart) {
                     weather = genusWeatherAt(g, position).gba;
-                    cell = cellShift(f, position * f.noiseScale + f.noiseOrigin, weather.y);
+                    cell = cellShift(f, noiseCoord(f, position), weather.y);
                 }
+                vec3 turned = turn * position;
 #ifdef CLOUD_RECIPE_SHADOWS
                 float density = (f.recipe != 0
-                    ? genusRecipeDensity(f, position, vec4(1.0, weather), f.sunStepLength)
-                    : slabSampleDensity(f, position, weather, f.shadowBias + cell, rest + cell))
+                    ? genusRecipeDensityPhase(f, turned, vec4(1.0, weather), f.sunStepLength,
+                                              SWIRL_OFF)
+                    : slabSampleDensity(f, turned, weather, f.shadowBias + cell, rest + cell))
                     * scale;
 #else
-                float density = slabSampleDensity(f, position, weather, f.shadowBias + cell,
+                float density = slabSampleDensity(f, turned, weather, f.shadowBias + cell,
                                                   rest + cell) * scale;
 #endif
                 for (int k = 0; k < 3; k++) {
@@ -1184,36 +1259,6 @@ vec2 skyChordAt(vec3 start, vec3 dir, vec2 distance, out float summed) {
         summed += chord;
     }
     return before;
-}
-
-// The clouds far along the sun's ray from a cloud at p (planet frame): the
-// optical depth from where the cloud's own march stops (sunSteps steps of
-// sunStepLength) out to reach metres, or to where the ray leaves the
-// slab's top if sooner, in steps of about CLOUD_FAR_STEP (at most
-// CLOUD_FAR_STEPS): a low sun's ray runs along the slab for kilometres,
-// through the clouds sunward. The weather is taken where the segment
-// starts. Slowly varying across a billboard, so taken at its centre
-// (cloud_sphere.vert). noise.far_cloud_depth on the CPU.
-const float CLOUD_FAR_STEP = 600.0;
-const int CLOUD_FAR_STEPS = 12;
-float cloudFarDepth(Field f, vec3 p, vec3 dir, float reach) {
-    float near = float(max(f.sunSteps, 0)) * f.sunStepLength;
-    vec3 start;
-    float chord;
-    if (reach <= near || !cloudShadowChord(f, p, dir, start, chord)) {
-        return 0.0;
-    }
-    // From p, inside or under the slab: the ray leaves the top at its
-    // chord's end (enter + chord from p).
-    float leave = length(start - p) + chord;
-    float end = min(reach, leave);
-    if (end <= near) {
-        return 0.0;
-    }
-    int steps = clamp(int(ceil((end - near) / CLOUD_FAR_STEP)), 1, CLOUD_FAR_STEPS);
-    vec3 from = p + dir * near;
-    return slabOpticalDepthAt(f, from, dir, (end - near) / float(steps), steps,
-                              weatherAt(from));
 }
 
 // One cloud shadow map at a point of the base's sphere (unit dir): its
@@ -1350,8 +1395,7 @@ float cloudMapSunDepth(Field f, vec3 p, vec3 dir, vec3 weather, int localSteps,
     return held;
 }
 
-// The clouds' light volume's chart (clouds.light_volume; RENDERING_PLAN.md
-// C.1): voxels of a field's slab around the camera, an atlas of slices.
+// The clouds' light volume's chart (clouds.light_volume): voxels of a field's slab around the camera, an atlas of slices.
 //
 // Horizontally the cloud shadow maps' azimuthal equidistant chart on the
 // slab base's sphere (its centre's up, east, north), warped radially: a
@@ -1469,7 +1513,7 @@ uniform vec4  cloudLightChart[4];
 uniform int   cloudLightOn;
 // Whether the sample takes the sun march's local steps before the volume
 // (the raymarch clears it for samples too far for a pixel to show the
-// nearby clouds' shape, RENDERING_PLAN.md C.3's alternate path: the volume
+// nearby clouds' shape: the volume
 // alone, from the sample itself).
 bool cloudLightLocal = true;
 
@@ -1714,7 +1758,15 @@ float planetCloudShadow(vec3 p, vec3 dir, int maxSteps, float footprint) {
                                 texel)) {
         depth = texel.r;
     } else {
-        depth = skyShadowDepth(p, dir, maxSteps);
+        // Ground in the bands' shell (above the lowest base: with the genera,
+        // the stratus's 600 m): the maps' levels past p (cloudMapLevelsAt, as
+        // the clouds' own lighting), the march where they do not hold it.
+        float before, beyond, total;
+        float held = cloudMapLevelsAt(p, dir, 0.0, 0.0, before, beyond, total);
+        depth = max(total - before, 0.0);
+        if (held < 1.0) {
+            depth = mix(skyShadowDepth(p, dir, maxSteps), depth, held);
+        }
     }
     return mix(exp2(-depth), mean, far);
 }

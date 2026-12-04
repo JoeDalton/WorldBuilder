@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cloud_fixtures import TEST_FIELD, convective_only
 
 from world_builder.clouds.cloud import PRESETS, CloudSettings, CloudType
 from world_builder.clouds.field_setup import _noise
@@ -47,7 +48,7 @@ from world_builder.clouds.noise import (
     with_threshold,
 )
 from world_builder.clouds.planet import PlanetClouds
-from world_builder.clouds.weather import coverage_to_shift, shift_table
+from world_builder.clouds.weather import WeatherSpec, coverage_to_shift, shift_table
 from world_builder.quality import QualityLevel
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
@@ -141,7 +142,7 @@ def test_the_scene_clips_the_segments():
 
 
 def test_the_shortest_step_is_a_share_of_the_finest_feature():
-    field = PRESETS[CloudType.CUMULUS].field
+    field = TEST_FIELD
     finest = NOISE_FEATURE / (field.noise_scale[0] * field.octave_scales[-1])
     assert min_step(field) == pytest.approx(MIN_STEP_FEATURE * finest)
 
@@ -381,12 +382,11 @@ def test_the_composite_is_no_farther_than_the_scene():
     # behind the ground under them, and the depth test cut them).
     text = (SHADER.parent / "cloud_composite.frag").read_text()
     assert "depth = depthNoFartherThan(depth, scene);" in text
-    assert "uSceneDepthCut != 0" in text
 
 
 @pytest.fixture(scope="module")
 def field():
-    raw = replace(PRESETS[CloudType.CUMULUS].field, slab=SLAB)
+    raw = replace(TEST_FIELD, slab=SLAB)
     peaks = sphere_column_peaks(_noise(7), raw, R)
     return with_threshold(raw, peaks, fbm_sigma(_noise(7), raw)), peaks
 
@@ -458,7 +458,7 @@ def _clouds(showbase, executor):
         executor,
         altitude_m=2200.0,
         settings=CloudSettings(octave_bands=2),
-        planet=load_planet("forest"),
+        genera=convective_only(WeatherSpec(load_planet("forest"), seed=11)),
     )
 
 
@@ -678,8 +678,6 @@ def test_the_settings_name_a_block():
     assert block_of((4, 2)) == (4, 2)
     assert block_of([3, 3]) == (3, 3)
     assert block_of("4x2") == (4, 2)
-    # The old march_resolution, per axis
-    assert [block_of(r) for r in (1.0, 0.5, 0.25)] == [(1, 1), (2, 2), (4, 4)]
     with pytest.raises(ValueError):
         block_of((5, 2))
     assert set(BLOCKS) == {(1, 1), (2, 2), (4, 2), (3, 3), (4, 4)}
@@ -687,10 +685,7 @@ def test_the_settings_name_a_block():
     assert set(choices.values()) == set(BLOCKS)
 
 
-def test_a_saved_march_resolution_keeps_its_block():
-    saved = {"march_resolution": "Quarter"}
-    settings = CloudSettings.from_overrides(CloudSettings(), saved)
-    assert settings.march_block == (4, 4)
+def test_the_presets_blocks():
     assert CloudSettings.preset(QualityLevel.LOW).march_block == (4, 4)
     # HIGH traces an eighth (4 x 2), ULTRA a quarter (2 x 2), MID a sixteenth
     assert CloudSettings().march_block == (4, 2)
@@ -788,9 +783,8 @@ def test_one_march_covers_the_view(window, executor):
         (layer,) = march._layers
         (card,) = layer.composites
         assert layer.lens is depth.lens
-        # No depth pass of its own (Task 7: 1.1-1.45 ms of a frame): the
-        # view's depth, copied after each frame, at the view's resolution.
-        assert layer.depth_buffers == []
+        # No depth pass of its own: the view's depth, copied after each
+        # frame, at the view's resolution.
         assert layer.scene_depth is depth.depth_texture
         for reader in (layer.card, card, *(r.card for r in layer.resolves)):
             assert reader.get_shader_input("uSceneDepth").get_texture() == (
@@ -805,7 +799,6 @@ def test_one_march_covers_the_view(window, executor):
         assert layer._previous is not None  # the history runs
         greater = DepthTestAttrib.M_greater
         assert card.get_attrib(DepthTestAttrib).get_mode() == greater
-        assert layer.scene_cut[0] == 1
         # The history survives a jump that is small against the clouds'
         # distance (a fast descent from orbit), not one that is not.
         from world_builder.clouds.march import HISTORY_JUMP, HISTORY_JUMP_SHARE
@@ -820,41 +813,6 @@ def test_one_march_covers_the_view(window, executor):
         assert layer._resolve_inputs[(frame + 2) % 2].valid[0] == 0
         layer.set_active(False)
         assert card.is_hidden()
-    finally:
-        clouds.remove()
-        depth.destroy()
-
-
-def test_the_march_traces_more_pixels_while_moving_when_asked(window, executor):
-    """CloudSettings.march_refresh_moving: the moving block (MOVING_BLOCKS)
-    while the camera moves, its buffer room for it, the still block again
-    after MOVING_HOLD still frames; without it, one block."""
-    from dataclasses import replace
-
-    from world_builder.clouds.march import MOVING_BLOCKS, MOVING_HOLD
-    from world_builder.depth import ReversedDepthCamera, planet_far
-
-    clouds = _clouds(window, executor)
-    depth = ReversedDepthCamera(window, near=1.0)
-    try:
-        clouds.use_depth_camera(window, depth)
-        march = clouds.volume
-        (layer,) = march._layers
-        assert layer.blocks[0] == layer.blocks[1]
-        march.set_settings(replace(march.settings, march_refresh_moving=True))
-        (layer,) = march._layers
-        still = layer.blocks[0]
-        assert layer.blocks[1] == MOVING_BLOCKS[still]
-        here = np.array([0.0, 0.0, R + 3000.0])
-        depth.update(planet_far(R, R + 3000.0))
-        for k in range(3):
-            layer.update(window, k, here + [0.0, 0.0, 50.0 * k])
-        assert layer.block == MOVING_BLOCKS[still]
-        used = tuple(-(-v // b) for v, b in zip(layer._view, layer.block))
-        assert layer._march_size(layer._view) == used  # room for the moving block
-        for k in range(MOVING_HOLD + 1):
-            layer.update(window, 3 + k, here + [0.0, 0.0, 100.0])
-        assert layer.block == still
     finally:
         clouds.remove()
         depth.destroy()
@@ -956,10 +914,10 @@ def test_a_genus_can_be_hidden_live(showbase, executor):
     clouds = _clouds(showbase, executor)
     try:
         march = clouds.volume
-        assert clouds.genus_names == ["clouds"]
+        assert clouds.genus_names == ["convective"]
         everything = march._genus_mask[0]
         assert clouds.genus_visible(0)
-        clouds.set_genus_visible("clouds", False)
+        clouds.set_genus_visible("convective", False)
         assert not clouds.genus_visible(0)
         assert march._genus_mask[0] == everything & ~1
         assert march._inputs["uGenusMask"] is march._genus_mask

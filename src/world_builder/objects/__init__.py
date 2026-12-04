@@ -80,8 +80,10 @@ from panda3d.core import (
 from world_builder.atmosphere import bind_defaults
 from world_builder.atmosphere.sky_view import bind_sky_view_defaults
 from world_builder.clouds.shadow_defaults import cloud_shadow_defaults
+from world_builder.lightning_light import bind_lightning_light
 from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
+from world_builder.utils import filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 LOGGER = logging.getLogger(__name__)
@@ -400,6 +402,7 @@ class ModelLighting:
         self.inputs.set_shader(model_shader(self.settings.shading))
         bind_defaults(self.inputs)
         bind_shadow_defaults(self.inputs)
+        bind_lightning_light(self.inputs)  # lightning_light.glsl
         cloud_shadow_defaults(self.inputs)
         # The sky-view table (the PBR_SKY tier): none until the world's
         # sky binds its own (SkyView.bind)
@@ -414,15 +417,15 @@ class ModelLighting:
         self.set_ground_albedo(GROUND_ALBEDO)
         self._frame = {}
         for name in ("uCamRender", "uSunDir", "uSunColour"):
-            array = PTA_LVecBase3f.empty_array(1)
+            array = filled(PTA_LVecBase3f, 1)
             self._frame[name] = array
             self.inputs.set_shader_input(name, array)
         # A mat3 input is given as a 4x4 (its upper-left 3x3 is taken).
-        self._axes = PTA_LMatrix4f.empty_array(1)
+        self._axes = filled(PTA_LMatrix4f, 1)
         self._axes[0] = LMatrix4f.ident_mat()
         # The body's rotation last given to the shader (see update)
         self._rotation: np.ndarray | None = None
-        self._scale = PTA_float.empty_array(1)
+        self._scale = filled(PTA_float, 1)
         self.inputs.set_shader_inputs(
             uPlanetAxes=self._axes,
             uLightScale=self._scale,

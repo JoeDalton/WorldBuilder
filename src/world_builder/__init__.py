@@ -6,8 +6,8 @@ WorldBuilder: procedural worlds for Panda3D.
              LOD, collision queries
     ocean    the sea, drawn by the terrain's chunks: its near look (waves,
              swell, reflection) and what it costs
-    clouds   a planet's clouds: volumetric billboards near, a deck far, one
-             pattern following a weather map, and high cirrus above them
+    clouds   a planet's clouds: raymarched by genus from the ground to
+             orbit, following a weather map, high cirrus above them
     atmosphere  single-scattering atmospheres (plus a twilight fill),
              applied by every shader; CPU copies to light anything else
     sky      star field (procedural or painted) and the sun, through the air

@@ -130,7 +130,7 @@ class PrototypeShape:
             short = float(spec.crooked_elongation.sample(family.random()))
             middle = short + (1.0 - short) * float(family.random())
             self.axes = np.array([short, middle, 1.0])
-            self._bend = float(spec.bend.sample(family.random()))
+            self._bend = float(spec.bend_amount.sample(family.random()))
         elif self.family == "fragment":
             self._planes = self._make_planes(family)
             self.craters = self.craters[: len(self.craters) // 2]
@@ -163,7 +163,7 @@ class PrototypeShape:
         """(k, 4): each clipping plane's unit normal and its distance from
         the centre, a share of the ellipsoid's radius that way."""
         s = self.spec
-        count = int(s.facets.sample(rng.random()))
+        count = int(s.fragment_facet_count.sample(rng.random()))
         normals = rng.normal(size=(count, 3))
         normals /= np.linalg.norm(normals, axis=1)[:, None]
         depth = s.facet_depth.sample(rng.random(count))
@@ -178,7 +178,7 @@ class PrototypeShape:
         s = self.spec
         relief = (
             amplitude
-            * s.lumps
+            * s.lump_amplitude
             * noise.fbm(
                 dirs,
                 s.lump_scale_radii,
@@ -187,7 +187,7 @@ class PrototypeShape:
                 min_wavelength=min_wavelength,
             )
         )
-        if s.ridges > 0.0:
+        if s.ridge_amplitude > 0.0:
             ridged = noise.ridged(
                 dirs,
                 s.lump_scale_radii * RIDGE_SCALE,
@@ -195,7 +195,7 @@ class PrototypeShape:
                 seed + 1,
                 min_wavelength=min_wavelength,
             )
-            relief = relief + amplitude * s.ridges * 2.0 * (ridged - 0.5)
+            relief = relief + amplitude * s.ridge_amplitude * 2.0 * (ridged - 0.5)
         return relief
 
     def _body(self, dirs: np.ndarray, min_wavelength: float | None):
@@ -232,7 +232,7 @@ class PrototypeShape:
             )  # fmt: skip
             # faded out toward the tips, where the radius turns fastest
             taper = (1.0 - bent[:, 2] ** 2)[:, None]
-            warped = bent + s.warp * taper * twist
+            warped = bent + s.direction_twist * taper * twist
             warped /= np.linalg.norm(warped, axis=1)[:, None]
             body = _ellipsoid(warped, self.axes)
             return body, self._lumps(dirs * body[:, None], seed, min_wavelength)
@@ -249,8 +249,8 @@ class PrototypeShape:
         body = _ellipsoid(dirs, self.axes)
         points = dirs * body[:, None]
         relief = self._lumps(points, seed, min_wavelength)
-        if s.bulges > 0.0:
-            relief = relief + s.bulges * noise.fbm(
+        if s.bulge_amplitude > 0.0:
+            relief = relief + s.bulge_amplitude * noise.fbm(
                 points,
                 BULGE_SCALE,
                 BULGE_OCTAVES,

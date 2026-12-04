@@ -33,7 +33,7 @@ and no look gets the far look only.
 - **Near** (`terrain_sea.frag`, the same source with `SEA_NEAR`): `sea.glsl`'s
   waves, the planar reflection, colour by depth and shoreline foam.
 - **The blend.** `Sea.update` blends from the near look below
-  `near_band_m` (12 km) to the far one above 18 km (`uSeaNear`, smoothstep).
+  `near_look_fade_altitudes_m` (12 km) to the far one above 18 km (`uSeaNear`, smoothstep).
   There is no switch, so nothing pops. The reflection pass runs only while
   the near look shows.
 - **Who pays.** Chunks with water hang under `Terrain.sea_root`. A `Sea` gives
@@ -71,7 +71,7 @@ and no look gets the far look only.
 - **Anchored to the ground.**
   - The waves live on the tangent plane at the camera's nadir, in the
     coordinates of a chart anchored near it. The chart is re-anchored, with a
-    jump in the pattern, once the nadir is `anchor_range_m` (50 km) away.
+    jump in the pattern, once the nadir is `wave_reanchor_distance_m` (50 km) away.
   - Each octave's phase at the plane's origin (frequency × direction · chart
     position, plus time) is computed in float64 on the CPU (`wave_phases`,
     `uWavePhase`). The shader adds only the local part, so the finest octaves
@@ -133,7 +133,7 @@ and no look gets the far look only.
     with the chunk's level like the geometry's. Evaluating the field again per
     pixel cost 0.8-1.6 ms a frame low over the sea on a GTX 1070 (32 lattice
     hashes a pixel, each five 32-bit integer multiplies).
-  - The field also shifts the small waves' phase (`fm_depth_rad`), so the
+  - The field also shifts the small waves' phase (`swell_phase_modulation_rad`), so the
     dominant octave's tiling drifts.
 
 ## Colour by depth and foam

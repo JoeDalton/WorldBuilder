@@ -456,7 +456,7 @@ GPU after every timed frame (a one-pixel read back), so a frame is CPU plus
 GPU in series, and the difference between two runs is the difference in
 work. Its options: `--size`, `--offscreen`, `--quality
 low|mid|high|ultra` (the whole world's preset), a `--<part>-quality` per
-part over it (`--clouds-quality`, `--ocean-quality`, ...), `--no-clouds`, `--cloud-debug BITS` (cloud.frag's `uCloudDebug`: 1 no
+part over it (`--clouds-quality`, `--ocean-quality`, ...), `--no-clouds`, `--cloud-debug BITS` (cloud_field.glsl's `uCloudDebug`: 1 no
 sun march, 4 two octaves only, 8 flat colour), `--frames
 N`. `flight_bench.py` takes the same.
 
@@ -662,7 +662,7 @@ What remains:
   broken down.
 - **Between 12 and 18 km the near look fades out** instead of switching at
   15 km, so the reflection pass and the near look run up to 18 km (2.5 ms at
-  17 km, where the old ocean was hidden). `OceanLook.near_band_m` sets the
+  17 km, where the old ocean was hidden). `OceanLook.near_look_fade_altitudes_m` sets the
   band; a lower one moves that cost down.
 
 Flights: the low flight 15.3 → 14.5 ms median (`flight_bench.py`), and the
