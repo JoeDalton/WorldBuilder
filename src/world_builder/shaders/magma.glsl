@@ -44,12 +44,13 @@ float magmaRead(vec3 q) {
     return textureLod(uMagmaVolume, q / MAGMA_VOLUME_SIZE, 0.0).a;
 }
 
-// Two reads slid along the tangent slope, each restarting in turn,
-// crossfaded so neither jump shows; steep patches lower.
-float magmaFlowed(vec3 q, vec4 slow, vec3 normal, float phase, mat3 turn) {
+// Two reads slid along the tangent slope (and drift, texels a cycle in the
+// scale's frame, before the turn), each restarting in turn, crossfaded so
+// neither jump shows; steep patches lower.
+float magmaFlowed(vec3 q, vec4 slow, vec3 normal, float phase, mat3 turn, vec3 drift) {
     vec3 g = slow.rgb * 2.0 - 1.0;
     vec3 tangent = g - dot(g, normal) * normal;
-    vec3 v = turn * (uMagma.x * tangent);
+    vec3 v = turn * (uMagma.x * tangent + drift);
     float a = magmaRead(q + phase * v);
     float b = magmaRead(q + MAGMA_PAIR_OFFSET + fract(phase + 0.5) * v);
     float h = a + (b - a) * abs(1.0 - 2.0 * phase);
@@ -60,8 +61,9 @@ float magmaFlowed(vec3 q, vec4 slow, vec3 normal, float phase, mat3 turn) {
 // pixel footprint wide there, the first scales of the look drawn, at the
 // node's clock (uMagmaPhase): (heat in [0, 1], 1 the hottest; the mean
 // table's column for the footprint). A scale under its pixels (sunFadeIn's
-// rule) is its mean.
-vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
+// rule) is its mean. Each scale's features slide along drift too (texels a
+// flow cycle, the surface's axes: a river's current).
+vec2 magmaHeatDrifting(vec3 p, vec3 normal, float footprint, int scales, vec3 drift) {
     int drawn = clamp(scales, 1, uMagmaCount);
     uint seed = uint(uMagmaSeed);
     float wide = max(footprint, 1e-9);
@@ -88,11 +90,12 @@ vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
             vec4 slow = textureLod(uMagmaVolume, q / uMagma.y / MAGMA_VOLUME_SIZE, 0.0);
             vec3 nr = rotation * normal;
             float phase = fract(uMagmaPhase[i] + MAGMA_STAGGER * slow.a);
-            float flowed = magmaFlowed(q, slow, nr, phase, mat3(1.0));
+            vec3 bias = rotation * drift;
+            float flowed = magmaFlowed(q, slow, nr, phase, mat3(1.0), bias);
             if (i == uMagmaBreaker) {
                 vec3 q2 = uMagmaOrigin[i] + (MAGMA_TURN * rotation) * local
                           + MAGMA_SECOND_OFFSET + warp;
-                float second = magmaFlowed(q2, slow, nr, phase, MAGMA_TURN);
+                float second = magmaFlowed(q2, slow, nr, phase, MAGMA_TURN, bias);
                 float blend = smoothstep(0.3, 0.7, valueNoise(cell + 53.0, seed));
                 flowed += (second - flowed) * blend;
             }
@@ -104,6 +107,10 @@ vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
     float column = clamp((log(wide) - uMagmaFootprint.x)
                          / (uMagmaFootprint.y - uMagmaFootprint.x), 0.0, 1.0);
     return vec2(heat, column);
+}
+
+vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
+    return magmaHeatDrifting(p, normal, footprint, scales, vec3(0.0));
 }
 
 // The blackbody table at heat h (linear, relative radiance).

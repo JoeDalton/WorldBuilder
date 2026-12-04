@@ -13,6 +13,7 @@ in vec4 biome_b;        // desert, the strata mask (beach is the rest of the
                         // bits) with the skirt flag (top bit), set at upload
 in vec4 forest;         // the far forest's: the trees' cover / 2, then the far
                         // groups' densities (world_builder.terrain.forest)
+in vec4 flow;           // a river's flow there, planet axes, 128 + 127 x per byte
 in float liquid;        // the level of a river or lake near it, metres above sea
                         // level: over the ground where it covers it, under it
                         // on its banks (far below any ground: none; rivers.DRY)
@@ -47,6 +48,7 @@ out float vHeight;    // height above sea level as drawn, metres
 out float vSeabed;    // under a liquid: the ground's height under its surface
                       // (< 0); elsewhere the ground's height, at least 0
 out float vRiver;     // 1 under a river or lake (not the sea), 0 elsewhere
+out vec3 vFlow;       // a river's flow, planet axes (rivers.liquid_flow): 0 still
 out vec3 vNormal;
 out vec3 vUp;         // local vertical
 out vec4 vBiomeA;
@@ -138,6 +140,7 @@ void main() {
                   : (river ? min(ground - liquid, -0.01)
                            : (banked ? max(ground - liquid, 0.01) : max(ground, 0.0)));
     vRiver = banked ? 1.0 : 0.0;
+    vFlow = (flow.xyz * 255.0 - 128.0) / 127.0;
     vNormal = N;
     vUp = up;
     vBiomeA = biome_a;

@@ -19,7 +19,7 @@ from world_builder.climate import (
     UpperWindLook,
     WeatherLook,
     clouds_seed,
-    eruption_pins,
+    eruption_features,
     genera_spec,
     tower_feature,
     weather_spec,
@@ -182,40 +182,6 @@ def test_genera_cap_sets_the_drawn_genera(level, cap):
     assert spec.cirrus_weather
 
 
-def test_erupting_volcanoes_stand_ash_columns_where_they_are():
-    """Each erupting volcano of the planet is a cumulonimbus tower over its
-    crater (its anvil the ash blown downwind); the others none."""
-    from world_builder.terrain.volcanoes import Volcano, VolcanoKind
-
-    erupting = Volcano(-6.4, 33.4, 14000.0, 4500.0, 1200.0, 450.0, VolcanoKind.ERUPTING)
-    dormant = replace(erupting, lat_deg=10.0, kind=VolcanoKind.DORMANT)
-    planet = replace(PLANET, volcanoes=(erupting, dormant))
-    (pin,) = eruption_pins(planet)
-    assert (pin.lat_deg, pin.lon_deg, pin.genus) == (-6.4, 33.4, "cumulonimbus")
-    assert pin.radius_m == 5.0 * 1200.0 and pin.core_coverage == 1.0
-    small = replace(erupting, crater_radius_m=300.0)
-    (pin,) = eruption_pins(replace(PLANET, volcanoes=(small,)))
-    assert pin.radius_m == 6000.0  # at least a few of the maps' texels
-    spec = genera_spec(CLIMATE, weather_spec(CLIMATE, planet), ALL)
-    assert spec.features[-1] == tower_feature(pin, planet.radius_m)
-    assert len(spec.features) == 2  # the climate's tower pin, then the column
-    ((_, centre, _),) = [
-        (f, c, a) for f, c, a in _feature_dirs(spec) if f == spec.features[-1]
-    ]
-    target = np.asarray(TangentFrame.at(-6.4, 33.4).up)
-    assert np.linalg.norm(centre - target) * PLANET.radius_m < 1.0
-    # Every cap draws the convective genus, so the column at every one
-    for cap in GENERA_CAPS:
-        spec = genera_spec(
-            CLIMATE, weather_spec(CLIMATE, planet), CloudSettings(genera=cap)
-        )
-        assert spec.features[-1] == tower_feature(pin, planet.radius_m)
-
-
-def test_the_volcanic_planet_erupts_twice():
-    assert len(eruption_pins(load_planet("volcanic"))) == 2
-
-
 def test_a_climate_without_clouds_has_no_genera():
     climate = replace(CLIMATE, weather=replace(CLIMATE.weather, clouds=None))
     with pytest.raises(ValueError, match="without clouds"):
@@ -227,3 +193,39 @@ def test_climate_round_trips_with_both_pins():
     data = parse_yaml(text)
     assert [p["type"] for p in data["weather"]["pins"]] == ["system_pin", "tower_pin"]
     assert build(ClimateLook, data, Context(), "climate") == CLIMATE
+
+
+def test_each_erupting_volcano_stands_a_pyrocumulus_on_its_lake():
+    """A pyrocumulus over each erupting volcano: at its lat/lon, rooted in its
+    crater's lake (the traced one), from a vent a little narrower than it."""
+    from world_builder.clouds.genera import PYROCUMULUS
+    from world_builder.terrain.volcanoes import VolcanoKind
+
+    planet = load_planet("volcanic").resolved()
+    erupting = [v for v in planet.volcanoes if v.kind is VolcanoKind.ERUPTING]
+    features = eruption_features(planet)
+    assert len(features) == len(erupting) >= 1
+    climate = ClimateLook.of(planet, CLIMATE.weather)
+    spec = genera_spec(climate, weather_spec(climate, planet), CloudSettings())
+    placed = [(f, c) for f, c, _ in _feature_dirs(spec) if f.genus == PYROCUMULUS]
+    assert [f for f, _ in placed] == list(features)
+    for volcano, (feature, centre) in zip(erupting, placed, strict=True):
+        assert centre == pytest.approx(np.asarray(volcano.centre), abs=1e-9)
+        lake = next(
+            k
+            for k in planet.river_paths.lakes
+            if np.allclose(k.centre, volcano.centre, atol=1e-9)
+        )
+        assert feature.base_m == pytest.approx(lake.surface_m)
+        assert 0.0 < feature.vent_radius_m < lake.radius_m
+        assert feature.radius_m > volcano.crater_radius_m
+        assert feature.coverage == 1.0
+
+
+def test_an_untraced_planets_pyrocumulus_stands_on_the_same_lake():
+    planet = load_planet("volcanic")
+    assert eruption_features(planet) == eruption_features(planet.resolved())
+
+
+def test_no_pyrocumulus_without_erupting_volcanoes():
+    assert eruption_features(PLANET) == ()

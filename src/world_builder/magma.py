@@ -733,12 +733,15 @@ def _read(q: np.ndarray) -> np.ndarray:
     return sample_volume(magma_volume(), q)[..., 3]
 
 
-def _flowed(q, slow, normal, phase, flow, turn=None):
-    """al-ro's texture distortion: two reads slid along the tangent slope,
-    each restarting in turn, crossfaded so neither jump shows."""
+def _flowed(q, slow, normal, phase, flow, turn=None, drift=None):
+    """al-ro's texture distortion: two reads slid along the tangent slope
+    (and *drift*, texels a cycle in the scale's frame, before *turn*), each
+    restarting in turn, crossfaded so neither jump shows."""
     g = slow[..., :3] * 2.0 - 1.0
     tangent = g - np.sum(g * normal, axis=-1, keepdims=True) * normal
     v = flow * tangent
+    if drift is not None:
+        v = v + drift
     if turn is not None:
         v = v @ turn.T
     a = _read(q + phase[..., None] * v)
@@ -748,9 +751,15 @@ def _flowed(q, slow, normal, phase, flow, turn=None):
 
 
 def _scale_heights(
-    p, normal, time, inputs: MagmaInputs, origins: ArrayLike | None = None
+    p,
+    normal,
+    time,
+    inputs: MagmaInputs,
+    origins: ArrayLike | None = None,
+    drift: ArrayLike | None = None,
 ) -> np.ndarray:
-    """(count, ...) each of the look's scales' flowed height at *p* (unfaded)."""
+    """(count, ...) each of the look's scales' flowed height at *p*
+    (unfaded), slid along *drift* too (texels a cycle, the surface's axes)."""
     p = np.asarray(p, dtype=np.float64)
     normal = np.asarray(normal, dtype=np.float64)
     normal = normal / np.linalg.norm(normal, axis=-1, keepdims=True)
@@ -773,11 +782,12 @@ def _scale_heights(
         slow = sample_volume(inputs.volume, q / look.steering_noise_scale)
         nr = normal @ rotation.T
         phase = np.mod(np.mod(time * inverse, 1.0) + MAGMA_STAGGER * slow[..., 3], 1.0)
-        h = _flowed(q, slow, nr, phase, look.flow_texels)
+        bias = None if drift is None else np.asarray(drift) @ rotation.T
+        h = _flowed(q, slow, nr, phase, look.flow_texels, drift=bias)
         if i == inputs.breaker:
             turned = local @ (MAGMA_TURN @ rotation).T
             q2 = origins[i] + turned + MAGMA_SECOND_OFFSET + warp
-            h2 = _flowed(q2, slow, nr, phase, look.flow_texels, MAGMA_TURN)
+            h2 = _flowed(q2, slow, nr, phase, look.flow_texels, MAGMA_TURN, bias)
             blend = _smoothstep(0.3, 0.7, value_noise(cell + 53.0, seed))
             h = h + (h2 - h) * blend
         out.append(h)
@@ -812,17 +822,20 @@ def heat(
     time: ArrayLike,
     inputs: MagmaInputs,
     origins: ArrayLike | None = None,
+    drift: ArrayLike | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``magmaHeat``: at points *p* ((..., 3), surface units) of a surface
-    of *normal*, a pixel *footprint* wide there, the first *scales* of the
-    look drawn, at *time* seconds, each scale read from its *origins*
-    (texels; None: zeros).
+    """``magmaHeat`` (``magmaHeatDrifting`` with *drift*): at points *p*
+    ((..., 3), surface units) of a surface of *normal*, a pixel *footprint*
+    wide there, the first *scales* of the look drawn, at *time* seconds, each
+    scale read from its *origins* (texels; None: zeros), its features slid
+    along *drift* ((..., 3) texels a flow cycle, the surface's axes: a
+    river's current) as well as their own slopes.
 
     :returns: (heat in [0, 1]: 1 the hottest, the mean table's column for
         the footprint in [0, 1])
     """
     p = np.asarray(p, dtype=np.float64)
-    heights = _scale_heights(p, normal, time, inputs, origins)
+    heights = _scale_heights(p, normal, time, inputs, origins, drift)
     fades = _fades(footprint, _drawn(scales, inputs), inputs)
     s = np.zeros(p.shape[:-1])
     for i in range(inputs.count):

@@ -131,12 +131,6 @@ Raised after the clouds' motion
 
 From the lava planet ([world files](docs/source/world_file.md#lava-volcanoes-and-rivers)).
 
-- **The erupting volcanoes' ash columns are not drawn.** Each `erupting`
-  volcano is a cumulonimbus tower pin in the genera spec
-  (`climate.eruption_pins`, in `genera_spec`: tested there), but no column
-  shows in a render, even from 6 km and at ULTRA clouds. Find where the
-  march loses it (the tower's coverage under the climate's cover, its slab,
-  the genus maps' resolution against a 6-7.5 km radius).
 - **The lava lights nothing.** It is drawn as emission on its own surface
   only: the ground near it is lit by a fake (`shore_glow`, an uplight
   falling off with the height over the lava's level), the clouds above get
@@ -150,6 +144,12 @@ From the lava planet ([world files](docs/source/world_file.md#lava-volcanoes-and
   Not checked since: fly along the volcanic planet's lava rivers from
   orbit down; widen the liquid mask to two vertex spacings at coarse levels
   if they pop.
+- **The pyrocumulus's funnel is the GPU's alone.** The CPU's density
+  (`noise`'s slab density, `sun_visibility`, the weather's cover queries)
+  sees a plain cumulonimbus over an erupting volcano, its foot down to the
+  slab's base round the cone. Its funnel is straight up: it does not lean
+  with the wind below the anvil, and the ash does not glow from the lava
+  under it.
 
 ## Sun (#61)
 

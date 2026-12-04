@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from world_builder.clouds.cloud import CloudSettings
-from world_builder.clouds.genera import HIGH_SLAB, Feature, GeneraSpec
+from world_builder.clouds.genera import HIGH_SLAB, PYROCUMULUS, Feature, GeneraSpec
 from world_builder.clouds.motion import CloudWind
 from world_builder.clouds.synoptic.presets import Preset, WeatherPin
 from world_builder.clouds.weather import WeatherSpec, derived_seed
@@ -58,9 +58,9 @@ __all__ = [
     "UpperWindLook",
     "WeatherLook",
     "clouds_seed",
-    "eruption_pins",
     "genera_spec",
     "tower_feature",
+    "eruption_features",
     "weather_spec",
 ]
 
@@ -370,11 +370,20 @@ def clouds_seed(clouds: CloudsLook, planet: PlanetSpec) -> int:
 _ORIGIN = TangentFrame.at(0.0, 0.0)
 
 
-def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
-    """:returns: *pin* as the genera's feature, east and north metres from lat
-    0, lon 0 along the ground (the genera place features by that offset's
-    great circle: exact anywhere but the antipode)"""
-    d = dirs_from_latlon(pin.lat_deg, pin.lon_deg)[0]
+#: An erupting volcano's pyrocumulus: its radius against its crater's, and
+#: at least; its vent's radius against its crater lake's
+PYRO_RADIUS_SHARE = 5.0
+PYRO_MIN_RADIUS_M = 6000.0
+PYRO_VENT_SHARE = 0.8
+
+
+def _ground_offset(
+    lat_deg: float, lon_deg: float, radius_m: float
+) -> tuple[float, float]:
+    """:returns: east and north metres from lat 0, lon 0 to the point along
+    the ground (the genera place features by that offset's great circle:
+    exact anywhere but the antipode)"""
+    d = dirs_from_latlon(lat_deg, lon_deg)[0]
     up = np.asarray(_ORIGIN.up)
     cos = float(np.clip(d @ up, -1.0, 1.0))
     offset = math.acos(cos)
@@ -386,43 +395,50 @@ def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
         side /= norm
         east = offset * radius_m * float(side @ np.asarray(_ORIGIN.east))
         north = offset * radius_m * float(side @ np.asarray(_ORIGIN.north))
+    return east, north
+
+
+def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
+    """:returns: *pin* as the genera's feature, east and north metres from lat
+    0, lon 0 along the ground (:func:`_ground_offset`)"""
+    east, north = _ground_offset(pin.lat_deg, pin.lon_deg, radius_m)
     return Feature(east, north, pin.radius_m, pin.genus, pin.core_coverage)
 
 
-#: An erupting volcano's ash column: its radius against its crater's, and
-#: at least this many metres; its genus (a cumulonimbus: a tower to the top
-#: of the clouds' slab, its anvil blown downwind; grey with an ash world's
-#: ``cloud_albedo``)
-ERUPTION_RADIUS_CRATERS = 5.0
-ERUPTION_MIN_RADIUS_M = 6000.0
-ERUPTION_GENUS = "cumulonimbus"
-
-
-def eruption_pins(planet: PlanetSpec) -> tuple[TowerPin, ...]:
-    """:returns: a tower over each of *planet*'s erupting volcanoes
-    (:class:`terrain.volcanoes.Volcano`): its column of ash, wholly
-    covering its core"""
+def eruption_features(planet: PlanetSpec) -> tuple[Feature, ...]:
+    """:returns: a pyrocumulus over each of *planet*'s erupting volcanoes
+    (:class:`terrain.volcanoes.Volcano`): a cumulonimbus, wholly covered,
+    its base on its crater's lake, from a vent a little narrower than it
+    (:data:`genera.PYROCUMULUS`)"""
+    from world_builder.terrain.rivers import find_lake
     from world_builder.terrain.volcanoes import VolcanoKind
 
-    return tuple(
-        TowerPin(
-            v.lat_deg,
-            v.lon_deg,
-            ERUPTION_GENUS,
-            max(ERUPTION_RADIUS_CRATERS * v.crater_radius_m, ERUPTION_MIN_RADIUS_M),
-            1.0,
+    out = []
+    for index, v in enumerate(getattr(planet, "volcanoes", ())):
+        if v.kind is not VolcanoKind.ERUPTING:
+            continue
+        lake = find_lake(planet, index)
+        east, north = _ground_offset(v.lat_deg, v.lon_deg, planet.radius_m)
+        out.append(
+            Feature(
+                east,
+                north,
+                max(PYRO_RADIUS_SHARE * v.crater_radius_m, PYRO_MIN_RADIUS_M),
+                PYROCUMULUS,
+                1.0,
+                base_m=lake.surface_m,
+                vent_radius_m=PYRO_VENT_SHARE * lake.radius_m,
+            )
         )
-        for v in getattr(planet, "volcanoes", ())
-        if v.kind is VolcanoKind.ERUPTING
-    )
+    return tuple(out)
 
 
 def genera_spec(
     climate: ClimateLook, weather: WeatherSpec, settings: CloudSettings
 ) -> GeneraSpec:
     """:returns: the engine's clouds by genus for *climate*: the genera
-    *settings* allow (:data:`GENERA_CAPS`), its towers and its planet's
-    erupting volcanoes' ash columns (:func:`eruption_pins`), its slabs
+    *settings* allow (:data:`GENERA_CAPS`), its towers and the erupting
+    volcanoes' pyrocumulus (:func:`eruption_features`), its slabs
 
     :raises ValueError: a climate without clouds
     """
@@ -432,11 +448,13 @@ def genera_spec(
     genera = GENERA_CAPS[settings.genera]
     radius = weather.planet.radius_m
     towers = [p for p in climate.weather.pins if isinstance(p, TowerPin)]
-    towers += eruption_pins(weather.planet)  # the volcanoes' ash columns
     return GeneraSpec(
         weather,
         focus_deg=(0.0, 0.0),
-        features=tuple(tower_feature(p, radius) for p in towers),
+        features=(
+            *(tower_feature(p, radius) for p in towers),
+            *eruption_features(weather.planet),
+        ),
         stratus_altitude_m=clouds.stratus_base_altitude_m,
         genera=genera,
         high_slab_m=clouds.cirrus_family.slab_m,

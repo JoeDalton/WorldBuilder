@@ -130,6 +130,7 @@ from world_builder.clouds.genera import (
     high_genera,
     high_jet,
     high_wind_cube,
+    pyro_rows,
 )
 from world_builder.clouds.noise import (
     DECK_LAYER,
@@ -169,6 +170,7 @@ from world_builder.clouds.shadow_defaults import (
     _no_deck_light_array,
     _no_shift,
     cloud_shadow_defaults,
+    no_pyro,
     still_swirls,
 )
 from world_builder.clouds.weather import (
@@ -2556,6 +2558,14 @@ class CloudMarch:
         )
         # The swirls round the cyclones' eyes (cloud_swirl.glsl): none until set
         self._swirl_inputs = still_swirls()
+        # The erupting volcanoes' funnels (cloud_field.glsl's uPyroSite):
+        # fixed, from the genera's pyrocumulus
+        self._pyro_inputs = no_pyro()
+        top = sum(self.genus_slab(0))
+        for k, (site, shape) in enumerate(pyro_rows(self._genera_spec, top)):
+            self._pyro_inputs["uPyroSite"][k] = LVecBase4f(*site)
+            self._pyro_inputs["uPyroShape"][k] = LVecBase4f(*shape)
+            self._pyro_inputs["uPyroCount"][0] = k + 1
         #: The motion now (:meth:`set_motion`), and the one before it
         self.motion: cloud_motion.CloudMotion | None = None
         self._last_motion: cloud_motion.CloudMotion | None = None
@@ -2570,6 +2580,7 @@ class CloudMarch:
             "uGenusMotion": self._genus_motion,
             "uHighSpin": self._high_spin,
             **self._swirl_inputs,
+            **self._pyro_inputs,
             "deckLightCosMin": DECK_LIGHT_COS_MIN,
             "planetRadius": self.radius,
             "uOwnAtmosphere": -1 if atmosphere is None else int(atmosphere),
@@ -3024,6 +3035,7 @@ class CloudMarch:
             uCloudSpin=self._spin,
             uGenusMotion=self._genus_motion,
             **self._swirl_inputs,
+            **self._pyro_inputs,
             deckLightCosMin=DECK_LIGHT_COS_MIN,
             uCloudDebug=0,
             genusCoverA=_no_coverage(),

@@ -473,6 +473,61 @@ vec3 fieldBias(Field f, float h, vec3 weather) {
     return vec3(column, fill, shelf);
 }
 
+// The pyrocumulus funnels (clouds.genera.pyro_rows): an erupting volcano's
+// cloud is a cumulonimbus in the maps, its base held in the crater: under
+// its full radius's height, no cloud outside a cone from its vent and no
+// anvil shelf (its column shows to there), none under its base, out to
+// PYRO_REACH radii. Its centre (planet frame) and base (m above sea level);
+// its vent's radius, its full radius, the height it is reached at (m).
+const int MAX_PYRO = 4;                 // genera.MAX_PYRO
+const vec2 PYRO_REACH = vec2(2.0, 2.4); // genera.PYRO_REACH
+// What the carve lowers the column's and the shelf's fbm by, at its full:
+// past the noise's range
+const float PYRO_CARVE = 2.0;
+uniform int  uPyroCount;
+uniform vec4 uPyroSite[MAX_PYRO];
+uniform vec4 uPyroShape[MAX_PYRO];
+
+// How much of the column (x) and of the anvil shelf (y) the funnels carve
+// away at p (planet frame), 0-1.
+vec2 pyroCarve(vec3 p) {
+    vec2 carve = vec2(0.0);
+    for (int i = 0; i < uPyroCount; ++i) {
+        vec4 site = uPyroSite[i];
+        vec4 shape = uPyroShape[i];
+        float along = dot(p, site.xyz);
+        if (along <= 0.0) continue;
+        float r = length(p - along * site.xyz);   // from its axis, metres
+        if (r >= PYRO_REACH.y * shape.y) continue;
+        float z = length(p) - planetRadius;
+        if (z >= shape.z) continue;                // its full radius's height up
+        // The funnel's radius here: the vent's at the base, the full at its height
+        float rise = (z - site.w) / max(shape.z - site.w, 1.0);
+        float allowed = mix(shape.x, shape.y, clamp(rise, 0.0, 1.0));
+        float edge = max(0.25 * allowed, 200.0);
+        float cut = z <= site.w ? 1.0 : smoothstep(allowed, allowed + edge, r);
+        // Its foot fades in over the vent's radius above the base
+        cut = max(cut, 1.0 - smoothstep(site.w, site.w + shape.x, z));
+        float reach = 1.0 - smoothstep(PYRO_REACH.x * shape.y, PYRO_REACH.y * shape.y, r);
+        // The shelf rises to the full height over its last 300 m
+        float under = 1.0 - smoothstep(shape.z - 300.0, shape.z, z);
+        carve = max(carve, vec2(cut, under) * reach);
+    }
+    return carve;
+}
+
+// fieldBias with the pyrocumulus funnels carved out of the column and the
+// shelf at p.
+vec3 fieldBiasAt(Field f, float h, vec3 weather, vec3 p) {
+    vec3 bias = fieldBias(f, h, weather);
+    if (uPyroCount > 0 && max(bias.x, bias.z) > -NO_CLOUD_LIFT) {
+        vec2 carve = PYRO_CARVE * pyroCarve(p);
+        bias.xz -= vec2(bias.x > -NO_CLOUD_LIFT ? carve.x : 0.0,
+                        bias.z > -NO_CLOUD_LIFT ? carve.y : 0.0);
+    }
+    return bias;
+}
+
 // The shelf's density at slab height h for its coarse fbm v (the two
 // coarse octaves, the others' mean, the cell octave's shift), its bias
 // given (noise._shelf_density).
@@ -506,7 +561,7 @@ bool cloudColumnPhase(Field f, vec3 p, vec3 weather, int phase, bool exact,
     centre = 0.0;
     float h = slabHeight(f, heightOf(p));
     if (h <= 0.0 || h >= 1.0) return false;
-    vec3 bias = fieldBias(f, h, weather);
+    vec3 bias = fieldBiasAt(f, h, weather, p);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) return false;  // no cloud here
     vec3 coord = noiseCoordAt(f, p, phase);
     // Exact early-outs: the octaves still to come add at most their maxima,
@@ -829,7 +884,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
     if (h <= 0.0 || h >= 1.0) {
         return 0.0;
     }
-    vec3 bias = fieldBias(f, h, weather);
+    vec3 bias = fieldBiasAt(f, h, weather, position);
     if (max(bias.x, bias.z) <= -NO_CLOUD_LIFT) {
         return 0.0;
     }

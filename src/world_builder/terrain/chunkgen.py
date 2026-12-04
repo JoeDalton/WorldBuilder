@@ -41,6 +41,8 @@ __all__ = ["QUADS", "VERTS", "VERTEX_DTYPE", "ChunkData", "generate_chunk"]
 #: cover / forest.COVER_MAX, then each far group's tree density.
 #: ``liquid`` is a river's or lake's surface over the vertex, metres above
 #: sea level (:data:`rivers.DRY`: none), which the shader lifts it to.
+#: ``flow`` is a river's flow there (:func:`rivers.liquid_flow`), planet
+#: axes, each byte 128 + 127 x (:func:`flow_bytes`); the fourth unused.
 VERTEX_DTYPE = np.dtype(
     [
         ("vertex", np.float32, 3),
@@ -50,8 +52,20 @@ VERTEX_DTYPE = np.dtype(
         ("biome_b", np.uint8, 4),
         ("forest", np.uint8, 4),
         ("liquid", np.float32),
+        ("flow", np.uint8, 4),
     ]
 )
+
+#: A vertex's flow bytes where nothing flows
+NO_FLOW = (128, 128, 128, 0)
+
+
+def flow_bytes(flow: np.ndarray) -> np.ndarray:
+    """:returns: (N, 4) uint8, a vertex's ``flow`` for (N, 3) vectors of
+    length up to 1"""
+    out = np.zeros((len(flow), 4), dtype=np.uint8)
+    out[:, :3] = np.clip(np.rint(128.0 + 127.0 * flow), 1, 255).astype(np.uint8)
+    return out
 
 
 @dataclass
@@ -313,6 +327,11 @@ def generate_chunk(spec: PlanetSpec, key: Key, version: int = 0) -> ChunkData:
             local, inner_dirs, elevation, centre, radius, spec.has_ocean, liquid
         )
         box_min, box_max = local.min(axis=0), local.max(axis=0)
+    # The rivers' flow (the native pack leaves none), the skirts their edge's
+    if getattr(sample, "flow", None) is not None:
+        count = VERTS * VERTS
+        vertices["flow"][:count] = flow_bytes(sample.flow[inner].reshape(-1, 3))
+        vertices["flow"][count:] = vertices["flow"][skirt_ring()]
     return ChunkData(
         key=key,
         version=version,
@@ -465,6 +484,7 @@ def _pack_vertices(
     out["biome_b"][:count, 0:2] = w_bytes[:, 4:6]
     out["forest"][:count] = w_bytes[:, 6 : 6 + FOREST_BYTES]
     out["liquid"][:count] = DRY if liquid is None else liquid
+    out["flow"][:count] = NO_FLOW
 
     skirt = out[count:]
     skirt[:] = out[ring]

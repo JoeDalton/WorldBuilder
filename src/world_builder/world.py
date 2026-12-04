@@ -890,6 +890,8 @@ class World:
                 )
             if look.lava is not None:
                 body.lava = LavaSurface(terrain, look.lava, clock, look.exposure)
+                for effect in body.lava.effects:
+                    effect.attach(app.render)
             self.bodies.append(body)
 
         self.fields: list[AsteroidField] = []
@@ -1701,6 +1703,9 @@ class World:
                 body.models.set_exposure(exposure)
             if body.clouds is not None:
                 body.clouds.set_exposure(exposure)
+            if body.lava is not None:
+                for effect in body.lava.effects:
+                    effect.set_exposure(exposure)
         self.space_models.set_exposure(SPACE_MODEL_EXPOSURE * factor)
         for look, built in zip(self._field_looks, self.fields):
             built.set_exposure(look.exposure * factor)
@@ -1826,6 +1831,12 @@ class World:
                 if body.clouds.bolts is not None:
                     # Lightning's bolts behind a cloud fade by it
                     self.track_translucent(body.clouds.bolts.root)
+            if body.lava is not None:
+                # The lava's spatter behind the scene is hidden,
+                # behind a cloud faded
+                for effect in body.lava.effects:
+                    effect.set_depth_mode(depth.mode)
+                    self.track_translucent(effect.root)
         for asteroids in self.fields:
             asteroids.haze.set_depth_mode(depth.mode)
 
@@ -2030,6 +2041,8 @@ class World:
             if body.ocean is not None:
                 body.ocean.update(camera)
             if body.lava is not None:
+                if pixel_angle is not None and body.lava.spatter is not None:
+                    body.lava.spatter.set_pixel_angle(pixel_angle)
                 body.lava.update()
         self._shimmer(camera)
         origin = np.asarray(origin_world, dtype=np.float64)

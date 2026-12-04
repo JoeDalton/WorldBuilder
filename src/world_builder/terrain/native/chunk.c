@@ -116,7 +116,7 @@ static int64_t ring_index(int64_t k) {
   return (QUADS - t) * VERTS;                           /* west */
 }
 
-/* chunkgen.VERTEX_DTYPE: 44 bytes. */
+/* chunkgen.VERTEX_DTYPE: 48 bytes. */
 typedef struct {
   float vertex[3];
   float normal[3];
@@ -125,6 +125,7 @@ typedef struct {
   uint8_t biome_b[4];
   uint8_t forest[4];
   float liquid;
+  uint8_t flow[4]; /* a river's flow (chunkgen.flow_bytes): Python fills it */
 } Vertex;
 
 /* rivers.DRY: no river or lake over the vertex. */
@@ -150,7 +151,7 @@ WB_API void wb_chunk_pack(const double *dirs, const double *elevation, const dou
   int64_t k;
   int a;
   float lo[3] = {INFINITY, INFINITY, INFINITY}, hi[3] = {-INFINITY, -INFINITY, -INFINITY};
-  if (sizeof(Vertex) != 44) return; /* never: no padding in this layout */
+  if (sizeof(Vertex) != 48) return; /* never: no padding in this layout */
   for (k = 0; k < count; k++) {
     const double *d = dirs + 3 * k;
     double h = radius + elevation[k];
@@ -166,6 +167,7 @@ WB_API void wb_chunk_pack(const double *dirs, const double *elevation, const dou
     memcpy(v[k].forest, weights + WEIGHT_BYTES * k + 6, 4);
     v[k].biome_b[2] = 0, v[k].biome_b[3] = 0;
     v[k].liquid = liquid ? (float)liquid[k] : (float)DRY;
+    v[k].flow[0] = v[k].flow[1] = v[k].flow[2] = 128, v[k].flow[3] = 0; /* NO_FLOW */
     for (a = 0; a < 3; a++) {
       if (sea && elevation[k] < 0.0)
         drawn[a] = (float)(d[a] * radius - centre[a]);

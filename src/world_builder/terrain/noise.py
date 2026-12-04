@@ -317,7 +317,7 @@ def _ridged_plan(
 # ── native library ────────────────────────────────────────────────────────────
 
 #: Interface version of the native library (``WB_NOISE_ABI`` in noise.c).
-_NATIVE_ABI = 14
+_NATIVE_ABI = 15
 _SUFFIX = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
 #: Where the native noise library is built and shipped. Found by path: the
 #: ``native`` package's own imports lead back here.
@@ -552,7 +552,7 @@ class _NativeNoise:
             vertex (``rivers.DRY``: none); None = none anywhere
         :returns: the drawn vertices' box (min, max), centre-relative float32
         """
-        assert out.dtype.itemsize == 44 and out.flags.c_contiguous
+        assert out.dtype.itemsize == 48 and out.flags.c_contiguous
         assert weights.shape[1] == 10
         dirs = np.ascontiguousarray(dirs, dtype=np.float64)
         elevation = np.ascontiguousarray(elevation, dtype=np.float64)

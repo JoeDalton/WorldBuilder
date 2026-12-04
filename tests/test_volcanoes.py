@@ -11,7 +11,12 @@ import pytest
 
 from world_builder.config import ConfigError, from_config, to_config
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS, Planet
-from world_builder.terrain.volcanoes import Volcano, VolcanoKind, volcano_relief
+from world_builder.terrain.volcanoes import (
+    DETAIL_GAIN,
+    Volcano,
+    VolcanoKind,
+    volcano_relief,
+)
 from world_builder.world_file import load_planet
 
 VOLCANO = Volcano(10.0, 20.0, 9000.0, 2800.0, 700.0, 220.0, VolcanoKind.DORMANT)
@@ -119,9 +124,11 @@ def _nearest_index(planet: Planet, direction: np.ndarray) -> tuple[int, int, int
 
 def test_the_height_bounds_reach_its_peak(planet):
     assert planet.height_bounds[1] == pytest.approx(
-        PLANET_HEIGHT_BOUNDS[1] + VOLCANO.peak_m
+        PLANET_HEIGHT_BOUNDS[1] + planet.spec.volcano_peak_m
     )
-    assert planet.spec.volcano_peak_m == VOLCANO.peak_m
+    # The cone's peak, and its rough ground's (the detail, if roughened on it)
+    rough = max(DETAIL_GAIN - 1.0, 0.0) * 3.0 * planet.spec.elevation.detail_height_m
+    assert planet.spec.volcano_peak_m == pytest.approx(VOLCANO.peak_m + rough)
 
 
 @pytest.mark.parametrize(

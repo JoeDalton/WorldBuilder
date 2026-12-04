@@ -577,6 +577,22 @@ takes 8.6-12.5 ms, above the showcase's 60 FPS: the cumulus row 12.2-12.5
 ms, the southern sheets 8.6 (St) to 10.4 ms (Sc) (performance §37, "Phase
 5 summary").
 
+**The pyrocumulus.** An erupting volcano's cloud (`climate.eruption_features`,
+`genera.PYROCUMULUS`): a feature with a cumulonimbus's maps (`genera.TOWER_SPECIES`:
+its core, ring and anvil), five crater radii across (6 km at least), wholly
+covered, whose base is held in the crater. The march carves its funnel
+(`cloud_field.glsl`'s `pyroCarve`, `fieldBiasAt`; `genera.pyro_rows`,
+`uPyroSite`, `uPyroShape`, up to `MAX_PYRO` 4): under its base, the crater
+lake's level (`Feature.base_m`, `rivers.find_lake`), no cloud; above it, none
+outside a cone from its vent (`Feature.vent_radius_m`, 0.8 of the lake's
+radius) widening to the full radius `PYRO_FULL_SHARE` (40 %) of the way up to
+the convective slab's top, and no anvil shelf under that height (the shelf's
+underside, at 60 % of the slab, would hide the cone); past that it is a
+cumulonimbus. The carve fades
+out from 2 to 2.4 radii (`PYRO_REACH`): the weather's clouds round it are
+whole. It holds a thunderstorm (`lightning.STORM_GENERA`) from its full
+radius's height up. The CPU's density (`noise`) does not carve the funnel.
+
 **Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an
 anvil shelf where they are deepest, but are not yet stretched downwind as a

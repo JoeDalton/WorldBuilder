@@ -19,6 +19,7 @@ from world_builder.terrain.rivers import (
     Liquids,
     River,
     carve,
+    liquid_flow,
     liquid_surface,
 )
 from world_builder.terrain.volcanoes import VolcanoKind
@@ -111,16 +112,27 @@ def test_a_coarse_mesh_paints_the_river_it_cannot_carve(wet):
 
 
 def test_a_lava_river_volcano_has_a_lake_and_a_river(volcanic):
+    """An active volcano's crater holds lava well under its rim (an inner
+    wall of rock above it); a lava river volcano's river leaves by its flank,
+    from under the lake's level (seeping out through the cone)."""
     liquids = volcanic.spec.river_paths
-    sources = [v for v in volcanic.spec.volcanoes if v.kind is VolcanoKind.LAVA_RIVER]
-    assert len(liquids.lakes) == len(sources) == len(liquids.rivers)
-    for volcano, lake, path in zip(sources, liquids.lakes, liquids.rivers, strict=True):
+    kinds = (VolcanoKind.LAVA_RIVER, VolcanoKind.ERUPTING)
+    active = [v for v in volcanic.spec.volcanoes if v.kind in kinds]
+    sources = [v for v in active if v.kind is VolcanoKind.LAVA_RIVER]
+    assert len(liquids.lakes) == len(active)
+    assert len(liquids.rivers) == len(sources)
+    for volcano, lake in zip(active, liquids.lakes, strict=True):
         index = volcanic.spec.volcanoes.index(volcano)
         floor = volcanic.volcano_base(index) + volcano.floor_height_m
         rim = volcanic.volcano_base(index) + volcano.rim_height_m
-        assert floor < lake.surface_m < rim
-        _, surface = path.arrays()
-        assert surface[0] < lake.surface_m + 50.0
+        assert floor < lake.surface_m < rim - 0.4 * volcano.crater_depth_m
+    river_lakes = [liquids.lakes[active.index(v)] for v in sources]
+    for volcano, lake, path in zip(sources, river_lakes, liquids.rivers, strict=True):
+        points, surface = path.arrays()
+        assert surface[0] < lake.surface_m
+        out = np.degrees(np.arccos(np.clip(points[0] @ volcano.centre, -1, 1)))
+        out *= np.pi / 180.0 * volcanic.spec.radius_m
+        assert out > 1.05 * volcano.crater_radius_m  # the flank, not the rim
         assert np.all(np.diff(surface) <= 0.0)
     # One runs into the lava sea: its surface ends at sea level
     assert any(path.arrays()[1][-1] == 0.0 for path in liquids.rivers)
@@ -185,9 +197,38 @@ def test_a_river_chunk_packs_the_same_natively(volcanic, monkeypatch):
     expected = generate_chunk(spec, key)
     got, want = chunk.vertices(), expected.vertices()
     np.testing.assert_allclose(got["liquid"], want["liquid"], atol=1e-3)
+    np.testing.assert_array_equal(got["flow"], want["flow"])
+    assert (got["flow"][wet, :3] != 128).any()  # the river's current
     np.testing.assert_allclose(got["vertex"], want["vertex"], atol=1e-3)
     np.testing.assert_allclose(chunk.aabb_min, expected.aabb_min, atol=1e-3)
     np.testing.assert_allclose(chunk.aabb_max, expected.aabb_max, atol=1e-3)
+
+
+def test_a_river_flows_down_its_path_and_is_still_at_its_ends(volcanic):
+    """The flow runs down the path, tangent to the ground, at most 1; it
+    fades in from the source and out to the mouth (where the still sea and
+    the lakes take over without a seam)."""
+    liquids = volcanic.spec.river_paths
+    radius = volcanic.spec.radius_m
+    path = max(liquids.rivers, key=lambda p: len(p.points))
+    points, _ = path.arrays()
+    ground, _, _ = volcanic.sample_dirs(points)
+    flow = liquid_flow(liquids, points, ground, radius, None)
+    speed = np.linalg.norm(flow, axis=1)
+    assert np.all(speed <= 1.0 + 1e-9)
+    assert np.allclose(np.einsum("ij,ij->i", flow, points), 0.0, atol=1e-9)
+    middle = len(points) // 2
+    down = points[middle + 1] - points[middle - 1]
+    assert flow[middle] @ down > 0.0 and speed[middle] > 0.3
+    assert speed[0] == pytest.approx(0.0, abs=1e-9)
+    assert speed[-1] == pytest.approx(0.0, abs=1e-9)
+    # Its lakes are still; and so is the dry ground
+    for lake in liquids.lakes:
+        centre = np.array(lake.centre)[None, :]
+        here, _, _ = volcanic.sample_dirs(centre)
+        assert not liquid_flow(liquids, centre, here, radius, None).any()
+    far = dirs_from_latlon(60.0, -100.0)
+    assert not liquid_flow(liquids, far, np.zeros(1), radius, None).any()
 
 
 def test_rivers_cost_nothing_without_any():

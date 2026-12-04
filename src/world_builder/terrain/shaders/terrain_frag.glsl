@@ -28,6 +28,7 @@ in vec3 vPlanetPos;  // from the planet's centre, its own axes (its shadow map's
 in vec2 vUv;
 in float vHeight;
 in float vSeabed;   // < 0 under a liquid (sea, river, lake): its depth there
+in vec3 vFlow;      // a river's flow, planet axes (0 still)
 in float vRiver;    // 1 under a river or lake
 in vec3 vNormal;
 in vec3 vUp;
@@ -60,6 +61,15 @@ uniform int   uLiquid;           // its liquid (sea, rivers, lakes): 1 water, 2 
 uniform vec4  uLava;              // emission gain, crust roughness, scales drawn, glow height (m)
 uniform vec3  uLavaCrust;         // the cooled crust's albedo, linear
 uniform vec3  uLavaGlow;          // the shore's red uplight at the lava's level, linear
+uniform float uRiverFlow;         // a river's current at its fastest, texels a flow cycle
+// Lava seeping down the active volcanoes' upper flanks (ocean.lava.LavaSeep)
+#define MAX_SEEPING 8
+uniform int   uSeepCount;                  // the volcanoes it runs on (0: none)
+uniform vec4  uSeepVolcano[MAX_SEEPING];   // centre (unit, planet axes), base radius m
+uniform vec4  uSeepCrater[MAX_SEEPING];    // crater radius m, the volcano's index
+uniform vec4  uSeep;          // lanes, active share, reach (share of the flank), gain
+uniform vec4  uSeepRun;       // width m (low, high), pulses' speed m/s, their spacing m
+uniform float uSeepTime;      // the clock, seconds (wrapped)
 uniform float uHeatDistance;      // the heat shimmer's reach, m (0: none): the
                                   // heat goes in the alpha, as 1 - heat
 #endif
@@ -73,6 +83,62 @@ uniform int   uDebugMode;  // 0 shaded, 1 LOD, 2 biomes, 3 slope, 4 normals, 5 s
 uniform int   uMaxLevel;
 
 out vec4 fragColour;
+
+#ifdef LAVA
+const float SEEP_TAU = 6.283185307179586;
+
+// The seeping lava's heat at a point of the ground (planet axes, metres from
+// the centre), a pixel footprint wide: 0 off every rivulet, up to 1 on one,
+// its pulses running down it. Each lane round a cone holds a rivulet or none
+// (uSeep.y of them), of its own width and length, meandering (the lane's
+// position wanders with value noise along the flank); narrower than a pixel,
+// its light is spread over the pixel (its coverage), not lost.
+float volcanoSeep(vec3 planetPos, float footprint) {
+    vec3 d = normalize(planetPos);
+    float radius = length(planetPos);
+    float heat = 0.0;
+    for (int i = 0; i < uSeepCount; ++i) {
+        vec4 v = uSeepVolcano[i];
+        // The arc to the centre: atan of the sine and the cosine (acos of a
+        // cosine near 1 loses metres in float32 on a planet)
+        float r = atan(length(cross(d, v.xyz)), dot(d, v.xyz)) * radius;
+        float crater = uSeepCrater[i].x;
+        float flank = (r - crater) / (v.w - crater);   // 0 at the rim, 1 at the base
+        if (flank < -0.03 || flank > uSeep.z) continue;
+        vec3 east = cross(vec3(0.0, 0.0, 1.0), v.xyz);
+        east = length(east) > 1e-6 ? normalize(east) : vec3(1.0, 0.0, 0.0);
+        vec3 north = cross(v.xyz, east);
+        float theta = atan(dot(d, north), dot(d, east));
+        float lanes = uSeep.x;
+        float a = (theta / SEEP_TAU + 0.5) * lanes;
+        uint seed = uint(uSeepCrater[i].y) * 7919u + 17u;
+        // Meanders: the lane's position wanders down the flank
+        a += 0.9 * (valueNoise(vec3(a * 0.5, flank * 9.0, 3.0), seed) - 0.5)
+           + 0.35 * (valueNoise(vec3(a * 1.3, flank * 31.0, 5.0), seed) - 0.5);
+        float lane = floor(a);
+        vec3 h = hash01(vec3(mod(lane, lanes), float(i), 1.0), seed);
+        if (h.x > uSeep.y) continue;
+        float spacing = SEEP_TAU * max(r, crater) / lanes;   // metres between lanes
+        float across = abs(fract(a) - 0.5) * spacing;
+        float width = mix(uSeepRun.x, uSeepRun.y, h.y);
+        float wide = max(width, footprint);
+        float line = (1.0 - smoothstep(0.35 * wide, 0.5 * wide + 0.5 * footprint, across))
+                   * (width / wide);
+        float reach = uSeep.z * mix(0.35, 1.0, h.z);
+        float along = smoothstep(-0.03, 0.0, flank) * (1.0 - smoothstep(0.6 * reach, reach, flank));
+        // Broken into runs: it seeps out of the cracks and sinks back
+        float breaks = valueNoise(vec3(lane, flank * 18.0, 7.0), seed);
+        along *= smoothstep(0.3, 0.45, breaks + 0.25 * (1.0 - flank / max(reach, 1e-3)));
+        // Brightest at the vent, cooling down the run
+        along *= mix(1.0, 0.45, clamp(flank / max(reach, 1e-3), 0.0, 1.0));
+        float down = flank * (v.w - crater);   // metres down the flank
+        float pulse = 0.6 + 0.4 * sin(SEEP_TAU * (down - uSeepTime * uSeepRun.z) / uSeepRun.w
+                                      + 40.0 * h.x);
+        heat = max(heat, line * along * pulse);
+    }
+    return heat;
+}
+#endif
 
 #ifdef SEA_NEAR
 #pragma include "../../ocean/shaders/swell.glsl"
@@ -302,7 +368,9 @@ void main() {
         // grazing angle the longer one is many times the other, and the
         // features faded to their mean (flat) a few times too near
         int scales = int(uLava.z);
-        vec2 heat = magmaHeat(vPlanetPos, normalize(vPlanetPos), footprintArea, scales);
+        // A river's current: its crust slides down its path too
+        vec2 heat = magmaHeatDrifting(vPlanetPos, normalize(vPlanetPos), footprintArea,
+                                      scales, vFlow * uRiverFlow);
         C += magmaLight(heat, scales) * uLava.x;
     } else if (!lava && uLiquid == 2 && uDebugMode == 0) {
         // The shore lit from below by the lava's glow, fading with the height
@@ -310,6 +378,14 @@ void main() {
         // vSeabed, smooth from one to the other).
         float above = vSeabed;
         C += albedo * uLavaGlow * exp(-max(above, 0.0) / max(uLava.w, 1.0));
+        // Lava seeping down an active volcano's flank: the magma's light at
+        // the rivulet's heat (its sharp end of the table: column 0)
+        float seep = uSeepCount > 0 ? volcanoSeep(vPlanetPos, footprint) : 0.0;
+        if (seep > 0.0) {
+            int scales = int(uLava.z);
+            C += magmaLight(vec2(mix(0.55, 0.92, seep), 0.0), scales)
+               * (uLava.x * uSeep.w * seep);
+        }
     }
 #endif
     if (uDebugMode == 5) {

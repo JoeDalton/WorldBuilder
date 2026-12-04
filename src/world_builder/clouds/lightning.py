@@ -38,7 +38,12 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.clouds.genera import GeneraSpec, _feature_dirs
+from world_builder.clouds.genera import (
+    PYRO_FULL_SHARE,
+    PYROCUMULUS,
+    GeneraSpec,
+    _feature_dirs,
+)
 from world_builder.plasma import BoltBranch, BoltShape, BoltTimeline, bolt_branches
 
 __all__ = [
@@ -53,8 +58,10 @@ __all__ = [
 
 #: The most flashes lit in the clouds at once (march.MAX_FLASHES)
 MAX_FLASHES = 4
-#: The genus whose features hold lightning
+#: The genera whose features hold lightning (an erupting volcano's
+#: pyrocumulus too: its ash's static)
 STORM_GENUS = "cumulonimbus"
+STORM_GENERA = (STORM_GENUS, PYROCUMULUS)
 
 
 @dataclass(frozen=True)
@@ -76,8 +83,10 @@ class StormSite:
 
 
 def storm_sites(genera: GeneraSpec, base_m: float, top_m: float) -> list[StormSite]:
-    """The storms of *genera*: its cumulonimbus features (their core: a
-    feature's depth is 1 to its radius) and its weather's THUNDERSTORMS pins
+    """The storms of *genera*: its cumulonimbus and pyrocumulus features
+    (their core: a feature's depth is 1 to its radius; a pyrocumulus's base
+    where its column is full, its bolts down to the volcano's flanks) and its
+    weather's THUNDERSTORMS pins
     (a cluster :data:`synoptic.presets.THUNDERSTORM_RADIUS` cyclone radii
     wide).
 
@@ -91,11 +100,12 @@ def storm_sites(genera: GeneraSpec, base_m: float, top_m: float) -> list[StormSi
     sites: list[StormSite] = []
     radius = genera.weather.planet.radius_m
     for feature, centre, _angle in _feature_dirs(genera):
-        if feature.genus == STORM_GENUS:
+        if feature.genus in STORM_GENERA:
+            base = base_m
+            if feature.genus == PYROCUMULUS:
+                base = feature.base_m + PYRO_FULL_SHARE * (top_m - feature.base_m)
             sites.append(
-                StormSite(
-                    np.asarray(centre), feature.radius_m, base_m, top_m, len(sites)
-                )
+                StormSite(np.asarray(centre), feature.radius_m, base, top_m, len(sites))
             )
     pins = [
         pin

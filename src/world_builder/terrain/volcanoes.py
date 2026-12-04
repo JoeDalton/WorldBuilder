@@ -2,18 +2,22 @@
 Volcanoes pinned on a planet (:attr:`PlanetSpec.volcanoes`): a cone with
 radial gullies and a crater at its summit, laid on the ground at its centre.
 
-The ground under a volcano is levelled toward its centre's height (read at
-full detail, once, so every level of detail builds the same cone), then the
-cone is added: a concave profile ``height * (1 - x) ** CONE_POWER`` of the
-distance from its centre over its base radius, furrowed by gullies running
-down its flanks. The crater is a bowl cut into the summit, below the cone's
-height at its edge, with a rim round it (the asteroids' crater, with the
-depth and radius given). A crater narrower than the mesh can carry fades out
-with the level of detail, as noise octaves do.
+The ground's large relief under a volcano (its ranges and hills) is levelled
+toward its centre's height (read at full detail, once, so every level of
+detail builds the same cone); its small relief (the terrain's ``detail``
+band) is kept, softened on the cone (:data:`DETAIL_GAIN`) and faded out in
+the crater. Then the cone is added: a concave profile
+``height * (1 - x) ** CONE_POWER``
+of the distance from its centre over its base radius, furrowed by gullies
+running down its flanks. The crater is a bowl cut into the summit, below the
+cone's height at its edge, with a rim round it (the asteroids' crater, with
+the depth and radius given). A crater narrower than the mesh can carry fades
+out with the level of detail, as noise octaves do.
 
 A volcano's kind says what it does beside its shape: ``dormant`` nothing,
 ``lava_river`` feeds a river from its crater (:mod:`terrain.rivers`),
-``erupting`` stands a column of ash over it (the weather's clouds).
+``erupting`` stands a column of ash over it (a pyrocumulus of the
+weather's clouds).
 """
 
 from __future__ import annotations
@@ -29,6 +33,7 @@ from world_builder.terrain.noise import fbm, octave_weight, smoothstep
 
 __all__ = [
     "CONE_POWER",
+    "DETAIL_GAIN",
     "Volcano",
     "VolcanoKind",
     "volcano_relief",
@@ -44,10 +49,14 @@ RIM_WIDTH = 0.22
 #: (a share of its base radius); levelling fades out by the base
 LEVEL_INNER = 0.55
 #: The gullies' depth against the volcano's height, their count round the
-#: cone at its base, and how much longer than wide they run
-GULLY_DEPTH = 0.05
+#: cone at its base, how much longer than wide they run, and their octaves
+GULLY_DEPTH = 0.07
 GULLY_COUNT = 28.0
 GULLY_STRETCH = 6.0
+GULLY_OCTAVES = 5
+#: The ground's small relief on the cone, times its own (a tenth of 2.5, the
+#: first try's; 1 at the base, where the cone meets the plain)
+DETAIL_GAIN = 0.25
 #: The gullies' noise seed, against the planet's
 _SEED_GULLY = 7919
 
@@ -140,6 +149,7 @@ def volcano_relief(
     radius_m: float,
     seed: int,
     min_wavelength: float | None,
+    detail: np.ndarray | None = None,
 ) -> np.ndarray:
     """*elevation* with *volcano* on it.
 
@@ -151,6 +161,9 @@ def volcano_relief(
     :param seed: the planet's noise seed
     :param min_wavelength: the shortest wavelength the mesh carries, metres;
         None = all (the crater and the gullies fade under it)
+    :param detail: (N,) the small relief in *elevation*, metres: kept under
+        the volcano (not levelled), roughened on the cone; None = none (all
+        of *elevation* is levelled)
     :returns: (N,) the new elevation
     """
     centre = volcano.centre
@@ -164,7 +177,13 @@ def volcano_relief(
     angle = np.arccos(np.clip(cosine[near], -1.0, 1.0))
     x = angle / reach  # base radii from the centre
     level = smoothstep(1.0, LEVEL_INNER, x)
-    ground = out[near] * (1.0 - level) + base_m * level
+    small = np.zeros(len(d)) if detail is None else np.asarray(detail)[near]
+    ground = (out[near] - small) * (1.0 - level) + base_m * level
+    # The small relief on top, rougher up the cone, none in the crater (its
+    # floor stays under its lake)
+    r_crater = x * volcano.base_radius_m / volcano.crater_radius_m
+    rough = 1.0 + (DETAIL_GAIN - 1.0) * smoothstep(1.0, 0.5, x)
+    ground = ground + small * rough * smoothstep(0.8, 1.4, r_crater)
     cone = volcano.cone_height(x)
 
     # Gullies down the flanks: noise round the cone (its angle about the
@@ -190,7 +209,11 @@ def volcano_relief(
     )
     if gully_weight > 0.0:
         furrows = fbm(
-            points, wavelength, 3, seed + _SEED_GULLY, min_wavelength=min_wavelength
+            points,
+            wavelength,
+            GULLY_OCTAVES,
+            seed + _SEED_GULLY,
+            min_wavelength=min_wavelength,
         )
         flank = smoothstep(0.0, 0.25, x) * smoothstep(1.0, 0.6, x)
         cone = cone - gully_weight * GULLY_DEPTH * volcano.height_m * (
@@ -203,7 +226,7 @@ def volcano_relief(
         None if min_wavelength is None else 2.0 / min_wavelength,
     )
     if crater_weight > 0.0 and volcano.crater_depth_m > 0.0:
-        r = x * volcano.base_radius_m / volcano.crater_radius_m
+        r = r_crater
         edge = volcano.cone_height(volcano.crater_radius_m / volcano.base_radius_m)
         bowl = edge - volcano.crater_depth_m * (1.0 - np.minimum(r, 1.0) ** 2)
         inside = r < 1.0

@@ -35,7 +35,7 @@ from world_builder.clouds.noise import (
     with_shelf,
     with_threshold,
 )
-from world_builder.clouds.shadow_defaults import _still_motion, still_swirls
+from world_builder.clouds.shadow_defaults import _still_motion, no_pyro, still_swirls
 from world_builder.clouds.weather import (
     WeatherSpec,
     build_weather_texture,
@@ -396,6 +396,7 @@ void main() {
         uCloudSpin=LMatrix4f.ident_mat(),
         uGenusMotion=_still_motion(),
         **still_swirls(),
+        **no_pyro(),
         sunDir=Vec3(0.0, 0.0, 1.0),
         layerParams=params,
         # Layer 0: genus 0 at level 0, its two octaves, no threshold offset

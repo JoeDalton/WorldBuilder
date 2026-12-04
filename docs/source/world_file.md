@@ -338,22 +338,49 @@ bodies:
       crust_roughness: 0.7
       shore_glow: [1.2, 0.25, 0.05]      # its red light on the shore, linear
       shore_glow_height_m: 40.0   # over which that light falls by e
+      river_current_texels: 3.0   # a river's crust down its path, a flow cycle
       heat_shimmer:               # HeatShimmer; leave out for still air
         strength_px: 2.5          # the most a pixel moves (of a 1440-line view)
         max_distance_m: 3000.0    # how far the heat is seen
         rise_px: 60.0             # how far above the hot ground it shimmers
         speed: 1.5                # the eddies' drift up, their size a second
+      seep:                       # LavaSeep; leave out for none
+        lanes: 48                 # the lanes round each active cone
+        active_share: 0.3         # the share holding a rivulet
+        width_m: [6.0, 20.0]      # a rivulet's width
+        reach: 0.5                # the longest, a share of the flank
+        gain: 1.5                 # times emission_gain
+        speed_mps: 4.0            # the pulses running down
+        pulse_m: 60.0             # their spacing
+      spatter:                    # LavaSpatter; leave out for none
+        bombs: 1200               # an erupting volcano's a cycle
+        launch_speed_mps: [40.0, 110.0]
+        spread_deg: 20.0          # the widest from the vertical
+        gravity_mps2: 9.81
+        size_m: [1.5, 6.0]
+        bursts: 6                 # the bursts a cycle
+        cycle_s: 24.0             # at least 2 x the fastest launch / gravity
+        vent_share: 0.25          # vents within this share of the lake's radius
+        cooling_s: 15.0           # bright orange to dull red
+        gain: 6.0                 # times emission_gain
+        max_distance_m: 60000.0   # drawn within this of the vent
 ```
 
 - **Biome tints** multiply the shared ground materials per biome, so a
   planet can have black rock without textures of its own. The terrain
   preview is tinted the same way.
 - **A volcano** is a concave cone with gullies, laid on the ground at its
-  centre (levelled under it), with a crater and a rim at its summit. Its
-  `kind` says what else it does: `dormant` nothing, `lava_river` fills its
-  crater with a lake to its lowest rim and sends a river down from there,
-  `erupting` stands a cumulonimbus tower over it (the ash column, grey with
-  the climate's `cloud_albedo`).
+  centre, with a crater and a rim at its summit. The ground's ranges and
+  hills are levelled under it; its small relief is kept, softened on the cone,
+  none in the crater. Its
+  `kind` says what else it does: `dormant` nothing, `lava_river` holds a
+  lake low in its crater (under half its depth from the rim) and sends a
+  river down from a vent on its flank, `erupting` holds the same lake and,
+  on a planet with clouds, stands a pyrocumulus over it: a cumulonimbus
+  rooted in its crater, with a thunderstorm inside. On a lava
+  planet both may glow with rivulets
+  down their upper flanks (`seep`) and throw spatter from their lake
+  (`spatter`; an erupting one all its `bombs`, a `lava_river` one 30 %).
 - **A river** is traced once, downhill from its source, when the planet is
   built: it never rises, cuts through a pit up to `max_cut_m`, and ends in
   the sea, in a crater's lake or at `max_length_m`. Its channel is carved
@@ -366,7 +393,9 @@ bodies:
   area, so a grazing view keeps them a few times further than its longer
   axis would), and that flat lava shows on screen what the textured lava
   does on average (the magma's table is matched through the tonemap at
-  `emission_gain` times the body's `exposure`). The heat shimmer
+  `emission_gain` times the body's `exposure`). A lava river flows: its
+  crust slides down its path (`river_current_texels`), faster where it is
+  steep, still at its source, in a lake and where it meets the sea. The heat shimmer
   is a post pass, so it is off on a view drawn straight into the window,
   and the `render` settings' `heat_shimmer` turns it off.
 

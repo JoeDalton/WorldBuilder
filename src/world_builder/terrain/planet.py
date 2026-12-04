@@ -56,9 +56,15 @@ from world_builder.terrain.chart import dirs_from_latlon, latlon
 from world_builder.terrain.cubesphere import face_dirs, grid_for
 from world_builder.terrain.noise import fbm, native_library, ridged, smoothstep, warp
 from world_builder.terrain.plates import PlateFields, make_plates, plate_fields
-from world_builder.terrain.rivers import Liquids, carve, liquid_surface, trace_rivers
+from world_builder.terrain.rivers import (
+    Liquids,
+    carve,
+    liquid_flow,
+    liquid_surface,
+    trace_rivers,
+)
 from world_builder.terrain.strata import Strata, make_strata
-from world_builder.terrain.volcanoes import volcano_relief
+from world_builder.terrain.volcanoes import DETAIL_GAIN, volcano_relief
 
 #: Default terrain planet radius, metres (a small, Kerbin-like world).
 TERRAIN_RADIUS_M = 600e3
@@ -383,7 +389,12 @@ class PlanetSpec:
     def volcano_peak_m(self) -> float:
         """The most its volcanoes rise above their ground, metres (0: none):
         what the highest ground can exceed the relief's bound by."""
-        return max((v.peak_m for v in self.volcanoes), default=0.0)
+        if not self.volcanoes:
+            return 0.0
+        # The ground's small relief on the cone, if roughened there: up to 3
+        # times its height in ranges, times the gain's extra
+        rough = max(DETAIL_GAIN - 1.0, 0.0) * 3.0 * self.elevation.detail_height_m
+        return max(v.peak_m for v in self.volcanoes) + rough
 
     def resolved(self) -> PlanetSpec:
         """:returns: this spec with its derived sea bias, then its traced
@@ -457,6 +468,8 @@ class GridSample:
     :ivar liquid: (rows, columns) the surface of a river or lake over the
         ground, metres above sea level (:data:`rivers.DRY` elsewhere); None =
         nowhere
+    :ivar flow: (rows, columns, 3) the river's flow there, planet axes
+        (:func:`rivers.liquid_flow`); None = nowhere
     """
 
     dirs: np.ndarray
@@ -466,6 +479,7 @@ class GridSample:
     weights: np.ndarray | None = None
     strata: np.ndarray | None = None
     liquid: np.ndarray | None = None
+    flow: np.ndarray | None = None
 
 
 #: The heights a planet's ground can take, metres above sea level: before a
@@ -740,7 +754,7 @@ class Planet:
         )
         elevation = elevation + detail + self.ground_offset
         if volcanoes:
-            elevation = self._apply_volcanoes(dirs, elevation, min_wavelength)
+            elevation = self._apply_volcanoes(dirs, elevation, min_wavelength, detail)
         if self.spec.river_paths:
             elevation = carve(
                 self.spec.river_paths, dirs, elevation, spec.radius_m, min_wavelength
@@ -908,15 +922,17 @@ class Planet:
         strata = None
         if self.elevation.has_tablelands:
             strata = self._tables(low, self._base(low)).reshape(shape)
-        liquid = None
+        liquid = flow = None
         if self.spec.river_paths:
-            liquid = liquid_surface(
+            args = (
                 self.spec.river_paths,
                 dirs,
                 elevation,
                 self.spec.radius_m,
                 4.0 * spacing,
-            ).reshape(shape)
+            )
+            liquid = liquid_surface(*args).reshape(shape)
+            flow = liquid_flow(*args).reshape((*shape, 3))
         return GridSample(
             dirs=dirs,
             elevation=elevation.reshape(shape),
@@ -924,6 +940,7 @@ class Planet:
             humidity=humidity.reshape(shape),
             strata=strata,
             liquid=liquid,
+            flow=flow,
         )
 
     def stamp_base(self, index: int) -> float:
@@ -957,7 +974,11 @@ class Planet:
         return self._volcano_bases[index]
 
     def _apply_volcanoes(
-        self, dirs: np.ndarray, elevation: np.ndarray, min_wavelength: float | None
+        self,
+        dirs: np.ndarray,
+        elevation: np.ndarray,
+        min_wavelength: float | None,
+        detail: np.ndarray | None = None,
     ) -> np.ndarray:
         for index, volcano in enumerate(self.spec.volcanoes):
             elevation = volcano_relief(
@@ -968,6 +989,7 @@ class Planet:
                 self.spec.radius_m,
                 self.spec.seed * 1000,
                 min_wavelength,
+                detail,
             )
         return elevation
 

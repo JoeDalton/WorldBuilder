@@ -786,6 +786,12 @@ class Terrain:
         """:returns: metres above sea level of a planet-frame position"""
         return float(np.linalg.norm(camera_planet)) - self.spec.radius_m
 
+    @property
+    def camera_planet(self) -> np.ndarray:
+        """The camera in the planet's frame at the last :meth:`update`,
+        metres (float64; a copy)."""
+        return self._camera.copy()
+
     def to_render(self, point_planet: ArrayLike) -> np.ndarray:
         """Where a planet-frame point is in the render frame this frame.
 

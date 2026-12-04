@@ -113,7 +113,10 @@ class Feature:
     :ivar genus: a cumulus species (:data:`CONVECTIVE_SPECIES`):
         ``"cumulonimbus"`` (depth 1 to 1.4 radii: its core, then its anvil's
         overhang; a ring of congestus to 2.2 radii; its anvil's shelf to 3
-        radii), ``"congestus"`` (depth 0.5) and the rest of
+        radii), ``"pyrocumulus"`` (an erupting volcano's: a cumulonimbus
+        whose base is held in the crater, :attr:`base_m` and
+        :attr:`vent_radius_m`, its column widening from it to its full radius
+        aloft: :func:`pyro_rows`), ``"congestus"`` (depth 0.5) and the rest of
         :data:`GENUS_DEPTHS`; or another genus of :data:`GENUS_PRESETS`
         (``"stratus"``, ``"stratocumulus"``, ``"nimbostratus"``,
         ``"altostratus"``, ``"altocumulus"``), which fills its own coverage map
@@ -122,6 +125,10 @@ class Feature:
     :ivar coverage: the share of its columns holding cloud at its core (a
         cumulonimbus's near 1: a solid tower, the noise carving its edges;
         less, and a deep column holds scattered blobs at every height)
+    :ivar base_m: a pyrocumulus's base, metres above sea level (its crater's
+        lake); 0 for the others
+    :ivar vent_radius_m: a pyrocumulus's radius at its base, metres; 0 for
+        the others
     """
 
     east_m: float
@@ -129,6 +136,8 @@ class Feature:
     radius_m: float
     genus: str
     coverage: float = 0.6
+    base_m: float = 0.0
+    vent_radius_m: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -409,9 +418,22 @@ HIGH_OPTICS = {
 #: cumulonimbus is depth 1 and its anvil, :func:`genus_planes`): its clouds'
 #: top rises with it (``DensityField.min_top``), a congestus's to 6.85 km.
 GENUS_DEPTHS = {"humilis": 0.0, "mediocris": 0.2, "congestus": 0.5}
+#: An erupting volcano's cloud: a cumulonimbus rooted in its crater
+PYROCUMULUS = "pyrocumulus"
+#: The genera drawn as a cumulonimbus (its core, overhang, ring and anvil)
+TOWER_SPECIES = ("cumulonimbus", PYROCUMULUS)
 #: The features of the convective genus (the weather cube's coverage and
 #: depth); every other feature's genus has a coverage map of its own.
-CONVECTIVE_SPECIES = ("cumulonimbus", *GENUS_DEPTHS)
+CONVECTIVE_SPECIES = (*TOWER_SPECIES, *GENUS_DEPTHS)
+#: The most pyrocumulus funnels the march carves (cloud_field.glsl's
+#: MAX_PYRO), the first ones of the features
+MAX_PYRO = 4
+#: A pyrocumulus reaches its full radius this share of the way from its base
+#: to the convective slab's top (narrower under it: a funnel from its vent)
+PYRO_FULL_SHARE = 0.4
+#: A funnel's carve fades out from these many tower radii to the next (the
+#: tower's ring and the weather's clouds beyond are left whole)
+PYRO_REACH = (2.0, 2.4)
 
 #: The showcase's northern row (:func:`showcase_features`): (genus,
 #: bearing east of north in degrees, distance in metres, radius in metres,
@@ -708,6 +730,31 @@ def _feature_dirs(spec: GeneraSpec) -> list[tuple[Feature, np.ndarray, float]]:
     return out
 
 
+def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple]]:
+    """The pyrocumulus funnels the march carves (cloud_field.glsl's
+    ``uPyroSite``, ``uPyroShape``), the first :data:`MAX_PYRO`: under each,
+    no cloud outside a cone from its vent (:attr:`Feature.vent_radius_m` at
+    its :attr:`Feature.base_m`) to its full radius :data:`PYRO_FULL_SHARE`
+    of the way up to *top_m* (the convective slab's top), none under its
+    base, out to :data:`PYRO_REACH` radii.
+
+    :returns: [((centre x, y, z, base m), (vent radius m, radius m, full
+        radius's height m, 0)), ...]
+    """
+    rows = []
+    for f, centre, _angle in _feature_dirs(spec):
+        if f.genus != PYROCUMULUS or len(rows) == MAX_PYRO:
+            continue
+        full = f.base_m + PYRO_FULL_SHARE * max(top_m - f.base_m, 1.0)
+        rows.append(
+            (
+                (*map(float, centre), float(f.base_m)),
+                (float(f.vent_radius_m), float(f.radius_m), float(full), 0.0),
+            )
+        )
+    return rows
+
+
 #: The step the upper wind's stream function is differenced over, metres.
 _WIND_STEP = 1000.0
 
@@ -943,7 +990,7 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
             continue  # a map of its own (genus_coverage)
         distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
         core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
-        if f.genus == "cumulonimbus":
+        if f.genus in TOWER_SPECIES:
             # Depth 1 over the core and around it, where the sparser columns
             # hold cloud mostly in the anvil's band (an overhang); congestus
             # beyond, gone by 2.2 radii.

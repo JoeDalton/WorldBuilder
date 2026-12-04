@@ -193,3 +193,45 @@ def test_the_march_skips_a_hidden_genus():
     body = body[: body.index("\n}\n")]
     assert re.search(r"\(uGenusMask >> g\) & 1\) == 0", body)
     assert "uniform int   uGenusMask;" in text
+
+
+def test_a_pyrocumulus_is_drawn_as_a_cumulonimbus():
+    """The maps hold a pyrocumulus as a cumulonimbus (its funnel is carved in
+    the march: cloud_field.glsl's pyroCarve)."""
+    from dataclasses import replace
+
+    from world_builder.clouds.genera import PYROCUMULUS
+
+    storm = Feature(0.0, 0.0, 6e3, "cumulonimbus", 1.0)
+    pyro = replace(storm, genus=PYROCUMULUS, base_m=4000.0, vent_radius_m=900.0)
+    a = genus_planes(_spec(features=(storm,), background=False))
+    b = genus_planes(_spec(features=(pyro,), background=False))
+    np.testing.assert_array_equal(a, b)
+
+
+def test_pyro_rows_are_the_funnels():
+    from world_builder.clouds.genera import (
+        MAX_PYRO,
+        PYRO_FULL_SHARE,
+        PYROCUMULUS,
+        _feature_dirs,
+        pyro_rows,
+    )
+
+    pyros = tuple(
+        Feature(
+            20e3 * k, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=3000.0 + k, vent_radius_m=800.0
+        )
+        for k in range(MAX_PYRO + 1)
+    )
+    spec = _spec(features=(Feature(0.0, 9e4, 5e3, "cumulonimbus", 1.0), *pyros))
+    rows = pyro_rows(spec, 12e3)
+    assert len(rows) == MAX_PYRO
+    dirs = [c for f, c, _ in _feature_dirs(spec) if f.genus == PYROCUMULUS]
+    for k, (site, shape) in enumerate(rows):
+        assert site[:3] == pytest.approx(tuple(dirs[k]))
+        assert site[3] == 3000.0 + k
+        base = 3000.0 + k
+        assert shape == pytest.approx(
+            (800.0, 6e3, base + PYRO_FULL_SHARE * (12e3 - base), 0.0)
+        )
