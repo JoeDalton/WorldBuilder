@@ -326,8 +326,8 @@ bodies:
         desert: [0.023, 0.04, 0.14] # ash: the orange sand made dark grey
         beach: [0.019, 0.024, 0.052] # black sand
       volcanoes:                  # Volcano, pinned
-        - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 9000.0, height_m: 2800.0,
-           crater_radius_m: 700.0, crater_depth_m: 220.0, kind: erupting,
+        - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 14000.0, height_m: 2500.0,
+           crater_radius_m: 1200.0, crater_depth_m: 450.0, kind: erupting,
            outline_irregularity: 0.25, outline_lobes: 2}  # its outline: a share of its radius, bulges
       rivers:                     # River: a source traced downhill
         - {lat_deg: 42.3, lon_deg: 10.2, width_m: 120.0, depth_m: 6.0,
@@ -406,7 +406,8 @@ bodies:
   steep, still at its source, in a lake and where it meets the sea. Its
   `glow` lights what is round it: the clouds' undersides over it and the
   ground near it, each by the share of lava within the height above it
-  (about 4 km wide near the ground, up to 30 km under high clouds), at the
+  (about 5 km wide near the ground, up to 38 km under high clouds, on the
+  volcanic planet), at the
   lava's far colour times `cloud_gain` or `ground_gain` (the ground's
   basalt is dark: its gain is the larger), and an erupting volcano's vent
   lights its pyrocumulus's foot orange. Left out, only the shore's

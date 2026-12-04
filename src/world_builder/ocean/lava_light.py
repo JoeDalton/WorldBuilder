@@ -1,14 +1,16 @@
 """
 The light a planet's lava sends up, for the clouds over it and the ground
-round it (``cloud_shading.glsl``'s ``lavaUnderglow``, ``terrain_frag.glsl``'s
-``lavaLightAt``).
+round it (``shaders/lava_light.glsl``'s ``lavaShare``, read by
+``cloud_shading.glsl``'s ``lavaUnderglow`` and the lava variant of
+``terrain_frag.glsl``).
 
 A glowing plane lights a point at height z above it mostly from within
 about z of the point under it: the light there is the lava's radiance times
 the share of the ground within that radius that is lava. The bake holds that
-share at four radii (:data:`LIGHT_LEVELS`: about 4, 7, 15 and 30 km), one
-channel each of an RGBA cube map; the shaders pick between them by the
-height above the lava. The lava counted:
+share at four radii (:data:`LIGHT_LEVELS`: about 5, 9, 19 and 38 km on the
+volcanic planet, at a face's centre), one channel each of an RGBA cube map;
+the shaders pick between them by the height above the lava. The lava
+counted:
 
 * the sea (the ground under sea level, its share smooth across the coasts,
   :data:`COAST_BAND_M`);
@@ -55,7 +57,8 @@ __all__ = [
     "texel_m",
 ]
 
-#: The bake's size, texels a face edge (3.7 km on the volcanic planet)
+#: The bake's size, texels a face edge (4.7 km at a face's centre on the
+#: volcanic planet)
 LAVA_LIGHT_SIZE = 256
 #: Its levels, one a channel: the bake's own texels, then each twice as wide
 LIGHT_LEVELS = 4

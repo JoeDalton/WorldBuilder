@@ -2564,7 +2564,7 @@ class CloudMarch:
         )
         # The swirls round the cyclones' eyes (cloud_swirl.glsl): none until set
         self._swirl_inputs = still_swirls()
-        # The erupting volcanoes' funnels (cloud_field.glsl's uPyroSite):
+        # The erupting volcanoes' columns (cloud_field.glsl's uPyroSite):
         # fixed, from the genera's pyrocumulus
         self._pyro_inputs = no_pyro()
         top = sum(self.genus_slab(0))

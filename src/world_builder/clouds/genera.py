@@ -426,7 +426,7 @@ TOWER_SPECIES = ("cumulonimbus", PYROCUMULUS)
 #: The features of the convective genus (the weather cube's coverage and
 #: depth); every other feature's genus has a coverage map of its own.
 CONVECTIVE_SPECIES = (*TOWER_SPECIES, *GENUS_DEPTHS)
-#: The most pyrocumulus funnels the march carves (cloud_field.glsl's
+#: The most pyrocumulus columns the march shapes (cloud_field.glsl's
 #: MAX_PYRO), the first ones of the features
 MAX_PYRO = 4
 #: A pyrocumulus's column flares from its vent to its full radius at the
@@ -437,8 +437,8 @@ PYRO_FLARE = 2.5
 #: to the slab's top (the shelf's own underside, 60 % up the slab, would
 #: hide its column)
 PYRO_SHELF_SHARE = 0.6
-#: A funnel's carve fades out from these many tower radii to the next (the
-#: tower's ring and the weather's clouds beyond are left whole)
+#: A column's shaping fades out from these many tower radii to the next
+#: (the tower's ring and the weather's clouds beyond are left whole)
 PYRO_REACH = (2.0, 2.4)
 #: How far its column leans downwind at the slab's top, in tower radii at
 #: the jets' fastest (the upper wind at the tower, as its anvil's: the lean
@@ -761,13 +761,16 @@ def pyro_lean(spec: GeneraSpec, f: Feature, centre: np.ndarray) -> np.ndarray:
 
 
 def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple, tuple]]:
-    """The pyrocumulus funnels the march carves (cloud_field.glsl's
-    ``uPyroSite``, ``uPyroShape``), the first :data:`MAX_PYRO`: under each,
-    none under its base (:attr:`Feature.base_m`), then no cloud outside its
-    column, flaring from its vent (:attr:`Feature.vent_radius_m`) to its
-    full radius at *top_m* (the convective slab's top; :data:`PYRO_FLARE`),
-    and no anvil shelf under :data:`PYRO_SHELF_SHARE` of the way up, out to
-    :data:`PYRO_REACH` radii; the column leaning downwind (:data:`PYRO_LEAN`).
+    """The pyrocumulus columns the march shapes (cloud_field.glsl's
+    ``pyroColumn``: ``uPyroSite``, ``uPyroShape``, ``uPyroLean``), the first
+    :data:`MAX_PYRO`: under each, no cloud under its base
+    (:attr:`Feature.base_m`); over it the cumulus field's noise meets the
+    threshold about a funnel (loosely: cauliflower) flaring from its vent
+    (:attr:`Feature.vent_radius_m`) to its full radius at *top_m* (the
+    convective slab's top; :data:`PYRO_FLARE`), and no anvil shelf under
+    :data:`PYRO_SHELF_SHARE` of the way up, out to :data:`PYRO_REACH` radii;
+    the column leaning downwind (:data:`PYRO_LEAN`, :func:`pyro_lean`). Its
+    vent lights its foot (cloud_shading.glsl's ``VENT_GLOW``).
 
     :returns: [((centre x, y, z, base m), (vent radius m, radius m, top m,
         the shelf's lowest m), (the lean at the top, planet frame, m; 0)),

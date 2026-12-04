@@ -36,14 +36,14 @@ __all__ = ["LAVA", "MAX_SEEPING", "HeatShimmer", "LavaLook", "LavaSeep", "LavaSu
 
 #: The terrain's liquid name for lava (:meth:`Terrain.set_liquid`)
 LAVA = "lava"
-#: The most active volcanoes a planet's seeping lava is drawn on (the
-#: shader's MAX_SEEPING; the first ones of its spec)
+#: The most ``lava_river`` volcanoes a planet's seeping lava is drawn on
+#: (the shader's MAX_SEEPING; the first ones of its spec)
 MAX_SEEPING = 8
 
 
 @dataclass(frozen=True)
 class LavaSeep:
-    """Lava seeping down an active volcano's upper flanks: thin glowing
+    """Lava seeping down a ``lava_river`` volcano's upper flanks: thin glowing
     rivulets from under its crater's rim, meandering down in lanes round the
     cone, pulsing downhill, each lane its own length (terrain_lava.frag's
     ``volcanoSeep``).
@@ -128,7 +128,7 @@ class LavaLook:
         at its source and its mouth); 0: no current
     :ivar heat_shimmer: the air shimmering over it; None = still air (the
         key left out of a world file)
-    :ivar seep: lava seeping down the active volcanoes' flanks; None = none
+    :ivar seep: lava seeping down the ``lava_river`` volcanoes' flanks; None = none
         (the key left out)
     :ivar spatter: incandescent spatter thrown from their craters; None =
         none (the key left out)
@@ -250,7 +250,7 @@ class LavaSurface:
 
     @staticmethod
     def _bind_seep(root, terrain: Terrain, seep: LavaSeep | None) -> None:
-        """The seeping lava's inputs: its look, and the active volcanoes
+        """The seeping lava's inputs: its look, and the ``lava_river`` volcanoes
         (their centre and base radius; their crater's radius) it runs on."""
         from panda3d.core import LVecBase4f, PTA_LVecBase4f
 

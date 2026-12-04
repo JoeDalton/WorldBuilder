@@ -111,7 +111,7 @@ def still_swirls() -> dict:
 
 
 def no_pyro() -> dict:
-    """cloud_field.glsl's pyrocumulus funnels (genera.pyro_rows): none."""
+    """cloud_field.glsl's pyrocumulus columns (genera.pyro_rows): none."""
     count = filled(PTA_int, 1)
     count[0] = 0
     return {

@@ -168,7 +168,7 @@ lava:                             # its sea of lava (LavaLook); leave out for no
     max_distance_m: 3000.0        # how far the heat is seen, metres (it fades out toward it)
     rise_px: 60.0                 # how far above the hot ground the air shimmers, pixels of a 1440-line view
     speed: 1.5                    # the eddies' drift upward, their size a second
-  seep:                           # lava seeping down the active volcanoes' upper flanks (LavaSeep); leave out for none
+  seep:                           # lava seeping down the lava_river volcanoes' upper flanks (LavaSeep); leave out for none
     lanes: 48                     # the lanes round the cone (a rivulet's place in each)
     active_share: 0.3             # the share of the lanes that hold one, 0-1
     width_m: [6.0, 20.0]          # (narrowest, widest) a rivulet's width, metres

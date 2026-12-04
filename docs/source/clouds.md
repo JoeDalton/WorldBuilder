@@ -179,7 +179,7 @@ Each sample is lit as the reference shader lights a cloud:
   look's `cloud_gain` and the share of the ground that is lava within the
   cloud's height of the point under it (a glowing plane lights a point z
   above it mostly from within about z: `ocean.lava_light`'s bake, four
-  levels about 4 to 30 km wide in one cube map's channels, picked by the
+  levels about 5 to 38 km wide on the volcanic planet, in one cube map's channels, picked by the
   height, `shaders/lava_light.glsl`), full at a column's base and
   `LAVA_LIGHT_TOP` (0.15) of it at its top. An erupting volcano's open vent
   lights its pyrocumulus from close by, an area light of `VENT_GLOW` (10)
@@ -506,6 +506,22 @@ cloud there), then a ring of congestus (depth ½) to 2.2 radii. Those change
 over 2-4 km: the genus maps are twice the weather's resolution
 (`GENUS_SIZE`, 1.85 km texels on a 600 km planet).
 
+**How the maps are read.** A feature's coverage, depth and anvil spread
+are averaged over each texel's footprint (`genera._feature_profile`, with
+the hurricanes' stencil, `weather._storm_stencil`): its edges, a texel or
+two wide, would otherwise step along the texels. The weather cube is read
+through a cubic B-spline over its texels (`cloud_field.glsl`'s
+`cubeBSpline`, four bilinear fetches in the face's plane; on the CPU
+`weather.sample_cube_smooth`) wherever the march, the deck, the shadows and
+the lightning read it: a 6 km cumulonimbus on 1.85 km texels was a diamond
+from above, its contours are round. A genus is read where its coverage or
+its anvil's spread is over 0 (`weatherHolds`), so the anvil's shelf,
+spreading past the columns, is not cut along the texels' outline of zero
+coverage, and the empty-space skip's top map holds the slab's top under the
+shelf too (`march.genus_tops`). A feature narrower than about two texel
+footprints is diluted by the averaging (a 12 km congestus alone reads 0.63
+of its coverage at 128 texels a face on a 600 km planet, all of it at 512).
+
 **The anvil's shelf.** A cumulonimbus's anvil spreads under the
 tropopause well past its tower: a smooth lens, thick by the tower and thin
 at its rim, unlike the cauliflower column under it. The shelf is drawn
@@ -622,7 +638,7 @@ weather's clouds round it are whole. It holds a thunderstorm
 (`lightning.STORM_GENERA`) from the shelf's lowest up. The CPU's density
 (`noise`) does not shape it.
 
-**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
+**Not yet, for the convective clouds.** A cumulonimbus's anvil does not lean downwind with height (a shear; a pyrocumulus's column does, above).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an
 anvil shelf where they are deepest, but are not yet stretched downwind as a
 feature's is. The plume is straight: the wind is read at the tower, not

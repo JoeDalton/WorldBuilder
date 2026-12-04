@@ -523,7 +523,7 @@ vec3 fieldBias(Field f, float h, vec3 weather) {
     return vec3(column, fill, shelf);
 }
 
-// The pyrocumulus funnels (clouds.genera.pyro_rows): an erupting volcano's
+// The pyrocumulus columns (clouds.genera.pyro_rows): an erupting volcano's
 // cloud is a cumulonimbus in the maps, its base held in its crater. Round
 // it, under the slab's top, its column is the cumulus field's own, its
 // noise meeting the threshold about a funnel flaring from its vent to its
@@ -556,7 +556,7 @@ uniform vec4 uPyroSite[MAX_PYRO];
 uniform vec4 uPyroShape[MAX_PYRO];
 uniform vec4 uPyroLean[MAX_PYRO];
 
-// The funnels at p (planet frame): x how much they set the column's bias
+// The columns at p (planet frame): x how much they set the column's bias
 // (0-1), y its offset from the threshold's middle at the noise's mean
 // (noise units), z how much of the anvil shelf they carve away, w how much
 // of the anvil's smoothing they take off (0-1).

@@ -1,5 +1,5 @@
 """
-Incandescent spatter thrown from an active volcano's crater lake: lava bombs
+Incandescent spatter thrown from an active volcano's crater: lava bombs
 on ballistic arcs, flung up in bursts (Strombolian), glowing bright orange at
 launch and cooling to a dull red as they fly (:class:`LavaSpatter`, a lava
 look's optional ``spatter``).
@@ -71,7 +71,7 @@ BOMB_DTYPE = np.dtype(
 
 @dataclass(frozen=True)
 class LavaSpatter:
-    """Lava bombs thrown from an active volcano's crater lake.
+    """Lava bombs thrown from an active volcano's crater.
 
     :ivar bombs: an erupting volcano's bombs in a cycle (a ``lava_river``
         one's :data:`SPATTER_RIVER_SHARE` of them)

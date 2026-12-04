@@ -66,7 +66,7 @@ uniform vec4  uLavaLight;         // the lava's mean radiance times the ground's
                                   // the light bake's level 0 texel, m (0: none;
                                   // ocean.lava_light, lava_light.glsl)
 uniform float uRiverFlow;         // a river's current at its fastest, texels a flow cycle
-// Lava seeping down the active volcanoes' upper flanks (ocean.lava.LavaSeep)
+// Lava seeping down the lava_river volcanoes' upper flanks (ocean.lava.LavaSeep)
 #define MAX_SEEPING 8
 uniform int   uSeepCount;                  // the volcanoes it runs on (0: none)
 uniform vec4  uSeepVolcano[MAX_SEEPING];   // centre (unit, planet axes), base radius m
@@ -388,7 +388,7 @@ void main() {
             C += albedo * uLavaLight.rgb
                * lavaShare(vPlanetPos, max(above, 0.0), uLavaLight.w);
         }
-        // Lava seeping down an active volcano's flank: the magma's light at
+        // Lava seeping down a lava_river volcano's flank: the magma's light at
         // the rivulet's heat (its sharp end of the table: column 0)
         float seep = uSeepCount > 0 ? volcanoSeep(vPlanetPos, footprint) : 0.0;
         if (seep > 0.0) {
