@@ -178,7 +178,7 @@ def march_limits(
     size: int, radius: float, top: float, step_texels: float = STEP_TEXELS
 ) -> tuple[float, int, float, int]:
     """The march's constants for a cube map of *size* (:func:`march_ceiling`,
-    ``shadow_bake.frag``).
+    ``shadow_bake_cube.frag``).
 
     :returns: (step, radians: half a texel at a face's centre; the first
         step counted (the nearest occluder: *step_texels*); the angle from
@@ -252,7 +252,7 @@ def march_ceiling(
     top: float | None = None,
 ) -> np.ndarray:
     """The shadow ceiling at directions *dirs* by marching each toward the
-    sun over *heights*: what ``shadow_bake.frag`` bakes on the GPU, on the
+    sun over *heights*: what ``shadow_bake_cube.frag`` bakes on the GPU, on the
     CPU (its twin, for a few points). From the first counted step on (half
     a texel each, at a face's centre), a node *k* steps toward the sun
     along the great circle bounds the ceiling at its ground less the rise

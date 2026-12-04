@@ -1,5 +1,5 @@
 """
-The sky-view table (Hillaire 2020; RENDERING_PLAN.md B.3): the air between
+The sky-view table (Hillaire 2020): the air between
 the camera and space for every direction, baked on the GPU once a frame
 while the camera is inside an atmosphere, read by the sky (``sky.frag``, the
 sea's reflection with it) and the stars instead of marching every pixel and

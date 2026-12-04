@@ -236,7 +236,7 @@ class DensityField:
     cell_power      the cell octave's weight grows as depth ** this (1:
                     linear); below 1, a congestus is gathered into towers
 
-    Its motion at a time (:mod:`motion`: :func:`motion.moved_field`), none
+    Its motion at a time (:mod:`motion`: :meth:`motion.CloudMotion.moved`), none
     by default; the GPU takes it from uniforms (``uCloudSpin``,
     ``uGenusMotion``), not from the packed parameters:
 
@@ -783,7 +783,7 @@ def mix_pairs(
 #: slab's top. At spread 1 (the weather's fourth channel), the slab heights
 #: it rises in over (the first two; none below), its threshold falling by
 #: :data:`SHELF_CLEAR`, and its DENSITY fades out over (the last two): a
-#: flat top cut by the threshold would cut every billboard along one line.
+#: flat top cut by the threshold would cut every cloud along one line.
 #: Its underside rises as the spread falls, to :data:`SHELF_EDGE` at 0
 #: (the slab's top: gone): thick by the tower, thin at its rim. Of its
 #: middle at spread 1, :data:`SHELF_COVERAGE` is cloud (:func:`with_shelf`).

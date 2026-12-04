@@ -3,7 +3,7 @@
 What hides the sun from a point. Every shader that lights something by the
 sun multiplies its sunlight by a product of independent visibility terms,
 and a CPU twin of each term lights what the CPU lights (Panda3D's lights,
-the sea's near look). Issues #11 and #13; the plan is `SHADOWS_PLAN.md`.
+the sea's near look). Issues #11 and #13.
 
 | Term | Casters | Receivers | Status |
 |---|---|---|---|
@@ -220,7 +220,7 @@ sun.
 - **Receivers.** The terrain (land, far water) per pixel at its planet-frame
   position (a varying from terrain.vert: an airless moon has its craters'
   shadows too) and its drawn height; the near sea through `sunShade`; the
-  clouds (billboards and cirrus per vertex, the deck per fragment: peaks
+  clouds (the march per sample, the deck per fragment: peaks
   between a low sun and the clouds; bound through
   `PlanetClouds.bind_inputs(shadow_map.bind)`). The CPU twin, `ShadowMap.visibility` (kept per
   25 m cell until the next bake), is in `World.sun_visibility` and
@@ -416,7 +416,7 @@ of the terrain and the sea.
   the pixel's (`GROUND_SHADOW_AGREE`): a silhouette's far side or a model in
   front is left out. Where none agrees (a silhouette's edge), and in the sea's
   reflection (`vMirror`), per pixel as before. `uGroundShadowOn` is 1 while the
-  passes draw; the billboards have none (`ground_shadow_defaults`).
+  passes draw (`ground_shadow_defaults` when none).
 - **Look.** The terrain's debug view 6 shows the shade alone: against per
   pixel, the same but at far shadows' edges, moved by a pixel (half the
   resolution) near the horizon (1-2 % of pixels over 2 levels in that view).
@@ -424,7 +424,7 @@ of the terrain and the sea.
 
 ## The cloud light volume
 
-`clouds.light_volume.CloudLightVolumes` (RENDERING_PLAN.md part C; EVE-Redux's
+`clouds.light_volume.CloudLightVolumes` (EVE-Redux's
 `LightVolume`): the light the raymarched clouds are lit by, in place of the
 shadow maps' four levels, whose bands showed in towers.
 
@@ -656,8 +656,7 @@ ringlets and gaps in it); and its planet's shadow falls across it.
   sun 20° off its plane. `World` adds every ring field's
   (`FieldLook` with an `Annulus`).
 - **Receivers.** The terrain (land, far water, the near sea), the models,
-  the clouds (per billboard, the cirrus per vertex, and the deck per
-  fragment), and the air: the
+  the clouds (per sample of the march, and the deck per fragment), and the air: the
   direct sun of its samples (not the lit sky's fill, as the clouds'
   shadow), taken at a quarter and three quarters of each segment, linear
   between. Per sample it cost ~2.5 ms a frame with the ring in the sky;

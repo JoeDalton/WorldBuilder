@@ -183,13 +183,6 @@ steps a ray, `march_block` the share of the view's pixels it traces a frame
 at ULTRA), `shell_octaves` the noise octaves per distance band of the march
 and `octave_bands` how many bands before the deck's far field takes over.
 
-The billboard renderer was removed on 2026-11-15, and its knobs with it
-(`renderer`, `count_scale`, `overlap_near`, `overlap_far`,
-`interior_growth`, `half_resolution`, `uploads_per_frame`,
-`resorts_per_frame`, `tile_cache`): a saved config holding them loads with
-them skipped (with a warning). `octave_bands` was `shells`; `RENAMED` maps
-the old key, so an old save keeps its value.
-
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
 | `march_steps` | Raymarch steps | live | 8 to 256 steps | 24 | 40 | 64 | 96 |
@@ -306,8 +299,7 @@ No presets: every knob is kept by LOW to ULTRA. See
 | LOW | 93.2 | 10.4 ms | 15.6 ms |
 
 LOW's visible trades: the sea reflects only the sky (no terrain and no
-clouds in it), there were fewer and larger cloud billboards (the renderer
-of the time, removed 2026-11-15), the textures
+clouds in it), the textures
 stop at 1.5 km, and the ground is three levels coarser.
 
 ## The demo
@@ -319,4 +311,4 @@ stop at 1.5 km, and the ground is three levels coarser.
 - F6 cycles them all.
 
 `terrain_shots.py` and `flight_bench.py` take the same arguments
-(`add_world_arguments`, `settings_from_args`).
+(`tools.add_quality_arguments`, `settings_from_args`).

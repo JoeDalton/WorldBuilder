@@ -646,7 +646,7 @@ def test_a_cloud_shadow_map_is_the_march_from_the_base(window):
         executor.shutdown()
 
 
-# ── a cloud's lighting from the shadow map's levels (phase 2 of MARCH_PLAN) ─────
+# ── a cloud's lighting from the shadow map's levels ─────────────────────────
 
 
 def _slab_points(field, n=300, seed=3):

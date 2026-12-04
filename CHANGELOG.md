@@ -55,6 +55,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Comments and docstrings that still spoke of the billboards as present (`cloud_sphere.vert`, `sphere.CloudVolume`, "moved out of sphere"), `AtmosphereSettings.vertex_steps` (the stars only now), and the `uCloudDebug` bit list (8192, 16384 and 32768 added, the free bit 2 dropped from it).
   - `deck.CLOUD_BIN` ("cloud_sphere", the billboards' name) is `deck.DECK_BIN` ("cloud_deck"): it holds only the decks.
   - `PlanetClouds.set_wind` (never called: the wind is the one `PlanetClouds(wind=)` is made with).
+  - The billboard era's settings shims: `CloudSettings.RENAMED` (`shells` → `octave_bands`, `march_resolution` → `march_block`), `march.block_of`'s old resolutions (0.25, 0.5, 1.0) and `cloud_bench.py --march-resolution`. A saved `shells` or `march_resolution` is now an unknown knob.
+  - References to deleted plans and specs (`RENDERING_PLAN.md`, `SHADOWS_PLAN.md`, `MARCH_PLAN.md`, `ASTEROID_EDGE_PLAN.md`, the genera and synoptic-weather specs) point at the docs that hold their content, or go; names left by renames corrected in docstrings and comments (`AtmosphereParams.sunlight_slant_radius_m`, `star_hpr_deg`, `swell_frequency_per_m`, `genusWeatherAt`, `haloRing`, `CloudMotion.moved`, `billow_gain`, `cloudShadowDepth`, `shadow_bake_cube.frag`, `widened_a`, `tools.add_quality_arguments`, `uHighJet`); the README's clouds (no more billboards or flat field).
 
 ### Fixed
 - `test_the_haze_starts_at_the_near_plane[True]` failed alone or under `pytest -n auto`: its `ReversedDepthCamera` takes the window's clear colour when made, and was made before the test's shots set it black (Panda's grey background drowned the haze); the test sets it first

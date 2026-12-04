@@ -1,5 +1,5 @@
 """
-The clouds' light volume (clouds.light_volume, RENDERING_PLAN.md part C):
+The clouds' light volume (clouds.light_volume):
 its chart, its bake read back against the CPU twin (each voxel the cloud
 shadow march from itself, toward the sun and up), and its change-driven
 rules (nothing a frame with all still; baked again into the back atlas, the

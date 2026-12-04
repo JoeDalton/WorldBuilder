@@ -3,7 +3,7 @@ The cloud shadow maps: the clouds' shadow on the ground, marched once per
 texel instead of once per pixel of ground (part E of the shadows' plan).
 
 The ground's shadow from the planet's clouds (cloud_field.glsl's
-``cloudShadow``) is a march along the sun's ray through the slab. That ray
+``cloudShadowDepth``) is a march along the sun's ray through the slab. That ray
 is the same for every point below the slab on it, so the march can be
 stored by where the ray enters the slab's base: a map on the base's sphere
 around the camera, each texel marched once (a render-to-texture pass,
@@ -118,8 +118,8 @@ class _Map:
         self.chart_rows: np.ndarray | None = None
 
     def rebind(self) -> None:
-        """Take the field's inputs again, from the clouds' volume now (a change
-        of renderer makes a new one), and be drawn again."""
+        """Take the field's inputs again, from the clouds' volume now (a
+        rebuilt volume is a new one), and be drawn again."""
         self._bind(self.card)
         self.drawn = None
 

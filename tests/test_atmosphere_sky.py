@@ -81,7 +81,7 @@ def test_sunlight_through_the_air():
     )
 
 
-def test_sunset_radius_reddens_only_a_low_sun():
+def test_the_sunlight_slant_radius_reddens_only_a_low_sun():
     """A larger sunset radius lengthens the grazing path (redder near the
     terminator) and leaves the sun overhead as it was."""
     physical, earthlike = Atmospheres(), Atmospheres()

@@ -58,13 +58,13 @@ uniform int   uGenusMask;        // the genera drawn, a bit each, the high gener
 uniform int   uLayerCount;       // a genus's detail levels (its bands, then its far one)
 uniform sampler2D uBlueNoise;    // march.blue_noise, 64 x 64, the steps' jitter
 uniform int   uFrame;            // this pixel's visits: moves its steps' jitter (march.visit_of)
-// The edges' billows (what the billboards' sprites carry): a fine billowy
+// The edges' billows (what the billboards' sprites carried): a fine billowy
 // noise, uDetailScale times the field's first octave, moving the threshold
 // by up to uDetailErosion of its window, about its mean uBillowMean.
 uniform float uDetailScale;
 uniform float uDetailErosion;
 uniform float uBillowMean;
-uniform float uBillowGain;       // march.billow_stats: the blobs' spread, as the ridged noise's
+uniform float uBillowGain;       // march.billow_gain: the blobs' spread, as the ridged noise's
 uniform float uBillowRawMean;    // the noise volume's own mean
 // The billows bent by a curl noise (noise.curl_noise_volume, RGB as (c + 1) / 2):
 // by up to uCurlStrength of the billows' noise units, its features uCurlFrequency

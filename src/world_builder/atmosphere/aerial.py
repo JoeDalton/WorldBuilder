@@ -1,5 +1,5 @@
 """
-The aerial-perspective cells (Hillaire 2020; RENDERING_PLAN.md B.4): the air
+The aerial-perspective cells (Hillaire 2020): the air
 between the camera and every cell of a 32 x 32 x 32 grid over the main
 camera's view, baked on the GPU each frame, read by ``applyAtmospheres``
 (the terrain, the near sea, the models) in place of their per-pixel march.

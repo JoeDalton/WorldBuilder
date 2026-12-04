@@ -177,9 +177,6 @@ class CloudSettings(QualitySettings):
     """What the clouds cost (:mod:`world_builder.quality`), for a planet's
     (:class:`march.CloudMarch`, a raymarch at a fraction of the view's
     resolution on the view's depth camera, its high layer the cirrus).
-    A config saved with the billboards' knobs (renderer,
-    billboard count, overlap, interior growth, half resolution, tile
-    uploads, re-sorts and cache) loads with those skipped.
 
     :ivar march_steps: most steps of the raymarch per pixel (it stops
         sooner once the cloud is opaque). Live
@@ -331,7 +328,6 @@ class CloudSettings(QualitySettings):
 
     LABEL: ClassVar = "Clouds"
     # Saved by label: "Quarter", "Half" and "Full" keep their blocks.
-    RENAMED: ClassVar = {"march_resolution": "march_block", "shells": "octave_bands"}
     # The sun march carries the clouds' form, so it is stepped gently.
     PRESETS: ClassVar = {
         QualityLevel.LOW: {

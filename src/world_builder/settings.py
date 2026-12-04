@@ -24,7 +24,7 @@ Usage::
 A preset (:meth:`WorldSettings.preset`) sets every section to the same
 level; changing one knob afterwards makes it "custom" (:meth:`is_custom`),
 saved as the preset plus that override. A few knobs are choices rather than
-quality (``Knob.kept``, e.g. the clouds' renderer): moving to a preset
+quality (``Knob.kept``, e.g. the frame cap): moving to a preset
 (:meth:`with_level`, :meth:`with_section_level`) keeps them, and they make
 nothing custom.
 """

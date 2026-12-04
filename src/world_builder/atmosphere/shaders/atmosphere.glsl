@@ -97,7 +97,7 @@ vec2 atmoChapman(vec2 x, float cosChi) {
 // ground of radius R. Huge if the planet is in the way. curve >= 1 takes the
 // slant through the air as over a planet that many times larger: the same
 // overhead, longer near the horizon (redder sunsets on a small planet;
-// atmosphere.AtmosphereParams.sunset_radius).
+// atmosphere.AtmosphereParams.sunlight_slant_radius_m).
 vec2 atmoDepthToward(float r, float cosChi, float R, vec2 H, float curve) {
     vec2 density = exp(-(r - R) / H);
     vec2 k = curve / H;
@@ -116,7 +116,7 @@ vec2 atmoDepthToward(float r, float cosChi, float R, vec2 H, float curve) {
 }
 
 // Sunlight reaching radius r from a direction at cosine mu from the vertical
-// through atmosphere i: atmoDepthToward's transmittance (the sunset_radius
+// through atmosphere i: atmoDepthToward's transmittance (the sunlight_slant_radius_m
 // curvature with it), from its table (Bruneton's (r, mu) mapping,
 // tables.transmittance_uv). 0 into the ground; r clamped to the air.
 // Differences of squares are factored: as float32 r^2 - R^2 near the ground

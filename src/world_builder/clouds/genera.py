@@ -381,7 +381,7 @@ class HighOptics:
     :ivar cap: what a crossing's optical depth saturates toward (a grazing
         one's; ``march.thin_optical_depth``)
     :ivar halo: the 22 degree halo's strength in its phase, 0 = none
-        (``cloud_march.glsl``'s ``haloPhase``)
+        (``cloud_shading.glsl``'s ``haloRing``)
     """
 
     depth: float
@@ -1092,7 +1092,7 @@ def genus_weather_at(
     cube: np.ndarray, channel: int, table: np.ndarray, points: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
     """A genus's weather at *points* from a coverage cube (the shader's
-    ``genusWeather``): the coverage filtered off its channel, then the shift
+    ``genusWeatherAt``): the coverage filtered off its channel, then the shift
     its table gives that coverage.
 
     :param cube: (6, n, n, 4) :func:`coverage_cube`

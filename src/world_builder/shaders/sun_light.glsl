@@ -1,5 +1,5 @@
 // A surface lit by the sun as a sphere, not a point (world_builder.sun's
-// sphere_light_cosine, representative_point, widened_roughness: the CPU
+// sphere_light_cosine, representative_point, widened_a: the CPU
 // twins). Include with #pragma include; sun.glsl (shadows.glsl has it) gives
 // the disc's size at the camera, uSunAngularRadius.
 

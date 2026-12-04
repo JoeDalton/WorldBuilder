@@ -49,7 +49,7 @@ uniform float uExposure;
 uniform float uLightScale;  // World.light_scale, taken back off the ambient
 // 1: the model is authored in linear light (glTF: its colour textures are
 // sRGB, decoded by the GPU; its factors linear); 0: as displayed (decoded
-// here). Set per part by world_builder.objects.mark_linear.
+// here). Set per part by world_builder.objects (its authored-linear test).
 uniform int   uBaseLinear;
 
 #ifdef MODEL_PBR

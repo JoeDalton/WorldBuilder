@@ -678,8 +678,6 @@ def test_the_settings_name_a_block():
     assert block_of((4, 2)) == (4, 2)
     assert block_of([3, 3]) == (3, 3)
     assert block_of("4x2") == (4, 2)
-    # The old march_resolution, per axis
-    assert [block_of(r) for r in (1.0, 0.5, 0.25)] == [(1, 1), (2, 2), (4, 4)]
     with pytest.raises(ValueError):
         block_of((5, 2))
     assert set(BLOCKS) == {(1, 1), (2, 2), (4, 2), (3, 3), (4, 4)}
@@ -687,10 +685,7 @@ def test_the_settings_name_a_block():
     assert set(choices.values()) == set(BLOCKS)
 
 
-def test_a_saved_march_resolution_keeps_its_block():
-    saved = {"march_resolution": "Quarter"}
-    settings = CloudSettings.from_overrides(CloudSettings(), saved)
-    assert settings.march_block == (4, 4)
+def test_the_presets_blocks():
     assert CloudSettings.preset(QualityLevel.LOW).march_block == (4, 4)
     # HIGH traces an eighth (4 x 2), ULTRA a quarter (2 x 2), MID a sixteenth
     assert CloudSettings().march_block == (4, 2)

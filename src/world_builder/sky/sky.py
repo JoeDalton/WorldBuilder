@@ -319,7 +319,7 @@ class Sky:
         self.node.set_shader_input("uStarBrightness", float(brightness))
 
     def set_star_rotation(self, hpr: ArrayLike) -> None:
-        """Turn the star map in the world (``star_hpr``).
+        """Turn the star map in the world (``star_hpr_deg``).
 
         :param hpr: heading, pitch, roll, degrees
         """

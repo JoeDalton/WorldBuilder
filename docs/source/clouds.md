@@ -565,7 +565,7 @@ cumulus from 1 km over the start, along its bearing; a low sheet (St, Sc,
 Ns) from 60 m over the ground under its centre, looking along its bearing 6
 degrees over its far edge (its underside the ceiling, its outline in the
 lower third); the altostratus from by its near edge, looking at it against
-the sun (`SHOWCASE_AGAINST_SUN`: its "ground glass"); the altocumulus from
+the sun (its "ground glass"); the altocumulus from
 under its centre, as the low sheets (its pattern of patches is its
 identity). From the start the
 stratus, 38 km off, was a line 1.5 degrees up; from just outside its near
@@ -577,8 +577,7 @@ takes 8.6-12.5 ms, above the showcase's 60 FPS: the cumulus row 12.2-12.5
 ms, the southern sheets 8.6 (St) to 10.4 ms (Sc) (performance §37, "Phase
 5 summary").
 
-**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear; it is
-the genus framework's, docs/superpowers/plans/2026-11-15-cloud-genera.md).
+**Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an
 anvil shelf where they are deepest, but are not yet stretched downwind as a
 feature's is. The plume is straight: the wind is read at the tower, not
@@ -705,8 +704,7 @@ sheet hid the sun; now its disc shows, dimmed, and the far table lets
 8-60 % of the noon sun through a full sheet, tested) and lit as ice
 (`GenusPreset.optics`: sky fill 0.2, an ice cloud's forward lobe). Its slab
 sits above the altocumulus's 3.5-3.8 km: a sample inside two genera's
-slabs evaluates both. Its showcase pose looks at it against the sun
-(`terrain_shots.SHOWCASE_AGAINST_SUN`).
+slabs evaluates both. Its showcase pose looks at it against the sun.
 
 A faint contour crossed the sheet near that pose's far side, in the
 flat-colour debug view too (an alpha step, not lighting). Not the steps
@@ -918,7 +916,7 @@ the sun's outline plain through it, its 22° halo):
   whole layer, as the recipe genera's shared axis. Far from the focus
   (thousands of kilometres) the stretch drifts off the local wind. The
   cirrus follows the wind's own form on the GPU (below); the cirrostratus
-  and the cirrocumulus keep the one axis (their stretch, `alongJet`, and
+  and the cirrocumulus keep the one axis (their stretch along `uHighJet`, and
   the cirrocumulus's ripple phase, `dot(q, jet)`, are linear in the
   position: with an axis that turns over the planet, `|q|` of 600 km times
   its turn would shear them).

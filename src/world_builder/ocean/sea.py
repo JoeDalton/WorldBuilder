@@ -360,7 +360,7 @@ class Sea:
         troughs.
 
         :param amplitude: metres; the swell's wavelength (about
-            1 / ``swell_scale``, 250 m) should stay well above it
+            1 / ``swell_frequency_per_m``, 250 m) should stay well above it
         """
         self.swell_amplitude = float(amplitude)
         self._swell_time = None  # hand the swell over again

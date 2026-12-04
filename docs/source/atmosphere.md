@@ -128,7 +128,7 @@ The demo uses them each frame for:
 
 ### The tables
 
-`world_builder.atmosphere.tables` (RENDERING_PLAN.md part B; Hillaire 2020,
+`world_builder.atmosphere.tables` (Hillaire 2020,
 "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 rather than Bruneton's 4D tables, which are dearer to build and fixed per
 atmosphere). Per atmosphere, both atmospheres stacked in one RGBA16F texture
@@ -230,7 +230,7 @@ march's 4. Their sizes are the same at every preset. From space the march stays,
 fetch and the ozone a sample: +0.24 ms on the orbit pose, the cheapest frame
 (3.6 ms), left as it is.
 
-**God rays** (RENDERING_PLAN.md C.5, `AtmosphereSettings.god_rays`: off at
+**God rays** (`AtmosphereSettings.god_rays`: off at
 LOW and MID). The two bakes that march the air per texel, the aerial cells
 and the sky-view table, take the shadows of the clouds and the mountains on
 it: each sample's direct sunlight times `atmoGodRays` (`god_rays.glsl`,

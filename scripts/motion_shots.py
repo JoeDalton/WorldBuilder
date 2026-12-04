@@ -18,7 +18,7 @@ converged shot, missing from the moving one) and found (the reverse); then
 the means. Saves each sample's moving / converged / no-cloud shots side by
 side in --out.
 
-Made for the clouds' refresh (RENDERING_PLAN.md, "clouds in motion"): the
+Made for the clouds' refresh in motion: the
 stratus/mountain edge sliding and the clouds vanishing in a fast descent,
 both seen moving forward only.
 """

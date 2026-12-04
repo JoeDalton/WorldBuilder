@@ -1,7 +1,6 @@
 """
 Where a frame's time goes, per part, at fixed poses of a world file (the
-reference profile, RENDERING_PLAN.md part A; results in
-docs/source/frame_profile.md)::
+reference profile; results in docs/source/frame_profile.md)::
 
     python scripts/frame_profile.py [WORLD.yaml] [--pose NAME ...] [--size "W H"]
         [--quality LEVEL] [--frames N] [--offscreen] [--pipelined]

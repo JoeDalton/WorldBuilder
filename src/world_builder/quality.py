@@ -96,7 +96,7 @@ class Knob:
         values (saved by label); None = free
     :ivar advanced: a menu may hide it behind an "advanced" switch
     :ivar help: a sentence on what it trades
-    :ivar kept: a choice rather than a level of quality (which renderer):
+    :ivar kept: a choice rather than a level of quality (the frame cap):
         moving to a preset leaves it as it is
         (:meth:`QualitySettings.at_level`), and it does not make the
         settings custom (:meth:`QualitySettings.level_of`)

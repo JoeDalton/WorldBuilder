@@ -132,8 +132,7 @@ Ways to make them better:
   Measured 2026-11-15: the far plane (1,000 km) is the line, the class
   limits a fainter one; the mean brightness matches across both, the grain
   does not. The far plane now reaches the fields' rocks
-  (`AsteroidField.reach`, `World.far_distance`); the options left are in
-  `ASTEROID_EDGE_PLAN.md`.
+  (`AsteroidField.reach`, `World.far_distance`).
 
 - **Shadows.** The haze and the rocks take no shadows: a planet's shadow
   across its ring, the ring's on the planet, the rocks' on each other are

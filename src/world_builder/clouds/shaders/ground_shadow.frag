@@ -1,11 +1,11 @@
 #version 330
 // The clouds' shadow on the scene, once a frame at half the view's
-// resolution (clouds.march.GroundShadow): what the terrain's and the sea's
+// resolution (clouds.march._GroundShadow): what the terrain's and the sea's
 // pixels took per pixel (terrain_frag.glsl's cloudShade, planetCloudShadow),
 // for the scene in the view's depth (last frame's). There each pixel's work ran
 // for every pixel of the 2 x 2 quads of the ground's small triangles (0.8-0.9
 // ms a frame at 2560 x 1440, performance.md §33); here it runs once per
-// texel, and the ground reads it back by its distance (cloudShadeAt).
+// texel, and the ground reads it back by its distance (terrain_light.glsl's uGroundShadow).
 //
 // Out: r the sun's share the clouds leave, g the scene's distance there in
 // kilometres (a half float: a part in two thousand), -1 where the depth

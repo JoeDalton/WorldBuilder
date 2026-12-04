@@ -438,7 +438,7 @@ float thresholdLift(Field f, float h) {
 // the slab, its threshold falling by SHELF_CLEAR; its underside rises with
 // the spread falling, to SHELF_EDGE at 0 (gone): thick by the tower, thin
 // at its rim. None under its underside. Its DENSITY fades out over (z, w):
-// a flat top cut by the threshold would cut every billboard along one
+// a flat top cut by the threshold would cut every cloud along one
 // line. Smooth, not cauliflower: the two coarse octaves only (the others
 // their mean).
 const vec4 SHELF_BAND = vec4(0.6, 0.72, 0.76, 1.0);
@@ -1395,8 +1395,7 @@ float cloudMapSunDepth(Field f, vec3 p, vec3 dir, vec3 weather, int localSteps,
     return held;
 }
 
-// The clouds' light volume's chart (clouds.light_volume; RENDERING_PLAN.md
-// C.1): voxels of a field's slab around the camera, an atlas of slices.
+// The clouds' light volume's chart (clouds.light_volume): voxels of a field's slab around the camera, an atlas of slices.
 //
 // Horizontally the cloud shadow maps' azimuthal equidistant chart on the
 // slab base's sphere (its centre's up, east, north), warped radially: a
@@ -1514,7 +1513,7 @@ uniform vec4  cloudLightChart[4];
 uniform int   cloudLightOn;
 // Whether the sample takes the sun march's local steps before the volume
 // (the raymarch clears it for samples too far for a pixel to show the
-// nearby clouds' shape, RENDERING_PLAN.md C.3's alternate path: the volume
+// nearby clouds' shape: the volume
 // alone, from the sample itself).
 bool cloudLightLocal = true;
 

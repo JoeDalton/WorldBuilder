@@ -18,8 +18,7 @@ sky and the clouds, so the clouds are most of the frame.
     --timeout          seconds to wait for a pose's clouds to load (default 60)
     --quality          the clouds' preset (CloudSettings), default high
     --march-block      the raymarch's block, BXxBY (1x1, 2x2, 4x2, 3x3, 4x4:
-                       CloudSettings.march_block; --march-resolution 1, 0.5
-                       or 0.25 is 1x1, 2x2 or 4x4), over the preset's
+                       CloudSettings.march_block), over the preset's
     --uniform-coverage the same coverage everywhere (no weather systems,
                        climate or terrain): comparisons that do not depend
                        on where the pose is
@@ -722,12 +721,10 @@ def main() -> None:
     )
     parser.add_argument(
         "--march-block",
-        "--march-resolution",
         dest="march_block",
         type=block_of,
         default=None,
-        help="the raymarch's block, BXxBY (or an old resolution: 1, 0.5, 0.25), "
-        "over the preset's",
+        help="the raymarch's block, BXxBY, over the preset's",
     )
     parser.add_argument(
         "--stability",

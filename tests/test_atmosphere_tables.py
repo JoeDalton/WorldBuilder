@@ -1,8 +1,7 @@
 """
-The atmospheres' precomputed tables (world_builder.atmosphere.tables,
-RENDERING_PLAN.md part B): their mappings, their values against the CPU twin,
-and the GLSL's reads of them (offscreen readback; skipped without a GL
-context).
+The atmospheres' precomputed tables (world_builder.atmosphere.tables):
+their mappings, their values against the CPU twin, and the GLSL's reads of
+them (offscreen readback; skipped without a GL context).
 """
 
 from __future__ import annotations
@@ -38,7 +37,7 @@ from world_builder.atmosphere.tables import (
     transmittance_uv,
 )
 
-R = 600e3  # the demo's planet: its sunset_radius curvature is ~10.6
+R = 600e3  # the demo's planet: its sunlight_slant_radius_m curvature is ~10.6
 EARTH = 6371e3
 
 
@@ -81,7 +80,7 @@ def test_the_transmittance_mapping_round_trips():
 @pytest.mark.parametrize("radius", [R, EARTH])
 def test_the_transmittance_table_holds_the_twin_between_its_texels(radius):
     """The table filtered as GL does at random rays: the CPU twin's
-    transmittance_to_sun (atmoDepthToward with the sunset_radius curvature)
+    transmittance_to_sun (atmoDepthToward with the sunlight_slant_radius_m curvature)
     within 3 % of the light or 5e-3, the horizon's steep tail included (the
     worst: grazing rays a few metres over a small planet's ground, its
     curvature x10.6 steepest there, and rays grazing the ozone layer, where

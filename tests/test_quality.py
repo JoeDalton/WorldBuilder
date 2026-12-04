@@ -447,12 +447,3 @@ def test_old_billboard_settings_keys_are_ignored():
     for f in dataclasses.fields(preset):
         if f.name not in old:
             assert getattr(loaded, f.name) == getattr(preset, f.name), f.name
-
-
-def test_old_shells_key_loads_as_octave_bands():
-    """The march's distance bands were the billboards' "shells": a saved
-    ``shells`` loads as ``octave_bands``."""
-    from world_builder.settings import WorldSettings
-
-    data = {"version": 1, "preset": "high", "overrides": {"clouds": {"shells": 2}}}
-    assert WorldSettings.from_dict(data).clouds.octave_bands == 2

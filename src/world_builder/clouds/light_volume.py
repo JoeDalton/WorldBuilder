@@ -1,5 +1,5 @@
 """
-The clouds' light volume (RENDERING_PLAN.md part C; EVE-Redux's
+The clouds' light volume (shadows.md; EVE-Redux's
 ``LightVolume``): for every voxel of the clouds' sky bands around the camera,
 the optical depth of all their genera together toward the sun and straight
 up, baked on the GPU, for the raymarch to light its clouds by (in place of

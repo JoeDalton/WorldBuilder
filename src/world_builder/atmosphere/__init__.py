@@ -16,9 +16,9 @@ analytically along the ray, so its edge moves smoothly). That gives the sky
 colour, sunsets, the limb seen from space, aerial perspective and the
 reddened sunlight on the ground. The sunlight's transmittance and the light
 scattered more than once (Hillaire 2020's approximation) come from tables
-precomputed per atmosphere (:mod:`.tables`). :attr:`AtmosphereParams.sunset_radius`
-lengthens grazing sunlight's path, so a small planet's sunsets are as red as
-Earth's.
+precomputed per atmosphere (:mod:`.tables`).
+:attr:`AtmosphereParams.sunlight_slant_radius_m` lengthens grazing sunlight's
+path, so a small planet's sunsets are as red as Earth's.
 
 The CPU side (:func:`depth_toward`, :meth:`Atmospheres.transmittance_to_sun`,
 :meth:`Atmospheres.light_at`) evaluates the same formulas, to light what is
@@ -412,7 +412,7 @@ class Atmospheres:
     ) -> np.ndarray:
         """Sunlight reaching points through atmosphere *index*: the GLSL's
         atmoSunlight on the CPU (the same formula, :func:`depth_toward`, with
-        the same ``sunset_radius`` scale; the ozone's depth from its table,
+        the same ``sunlight_slant_radius_m`` scale; the ozone's depth from its table,
         :func:`.tables.ozone_toward`).
 
         :param point_world: (..., 3) points in the world frame, metres
@@ -601,7 +601,7 @@ def depth_toward(
     for arrays (broadcast).
 
     *curve* (>= 1) takes the slant through the air as over a planet that many
-    times larger (:attr:`AtmosphereParams.sunset_radius`): the same overhead,
+    times larger (:attr:`AtmosphereParams.sunlight_slant_radius_m`): the same overhead,
     longer near the horizon.
     """
     if np.ndim(r) == 0 and np.ndim(cos_chi) == 0 and np.ndim(height) == 0:

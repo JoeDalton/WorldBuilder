@@ -1497,25 +1497,18 @@ def stats_window(f: tuple[float, float]) -> dict[tuple[int, int], float]:
 #: Past this view footprint (a pixel's share of the clouds' feature, as the
 #: march's shading measures it) a sample takes its sunlight from the light
 #: volume alone, without the sun march's two local steps (cloud_march.frag's
-#: uLightLocalFootprint; RENDERING_PLAN.md C.3's alternate path).
+#: uLightLocalFootprint).
 LIGHT_LOCAL_FOOTPRINT = 0.04
-
-
-#: The old ``CloudSettings.march_resolution`` (per axis) as a block.
-_RESOLUTIONS = {1.0: (1, 1), 0.5: (2, 2), 0.25: (4, 4)}
 
 
 def block_of(value: Any) -> tuple[int, int]:
     """:returns: the march's block (across, up) for ``CloudSettings.march_block``
-    (a block), or an old ``march_resolution`` (0.25, 0.5 or 1.0) or "BXxBY"
-    (the bench's command line)
+    (a block) or "BXxBY" (the bench's command line)
 
     :raises ValueError: not a block of :data:`BLOCKS`
     """
     if isinstance(value, str):
         value = tuple(int(v) for v in value.lower().split("x"))
-    elif isinstance(value, (int, float)):
-        value = _RESOLUTIONS.get(float(value), value)
     block = tuple(int(v) for v in value) if isinstance(value, (tuple, list)) else None
     if block not in _ORDERS:
         raise ValueError(f"not a march block: {value!r} (one of {list(BLOCKS)})")

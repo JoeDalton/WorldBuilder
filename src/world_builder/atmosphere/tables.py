@@ -1,13 +1,12 @@
 """
 The atmospheres' precomputed tables (Hillaire 2020, "A Scalable and
-Production Ready Sky and Atmosphere Rendering Technique"; RENDERING_PLAN.md
-part B).
+Production Ready Sky and Atmosphere Rendering Technique"; docs/source/atmosphere.md).
 
 * **Transmittance** (:data:`TRANSMITTANCE_SIZE`): the sunlight reaching radius
   r from a direction at cosine mu from the vertical, through the whole air:
   exactly :meth:`~world_builder.atmosphere.Atmospheres.transmittance_to_sun`
   (:func:`~world_builder.atmosphere.depth_toward`, with the
-  ``sunset_radius`` curvature), sampled in Bruneton's (r, mu) mapping, which
+  ``sunlight_slant_radius_m`` curvature), sampled in Bruneton's (r, mu) mapping, which
   crowds texels toward the horizon, where it changes fastest. Rays into the
   ground are not in it (0).
   The ozone layer's absorption (a tent at 25 km, Hillaire's) is not in the
@@ -127,7 +126,7 @@ def ozone_density(altitude: ArrayLike, params) -> np.ndarray:
 def ozone_depth_table(radius: float, params) -> np.ndarray:
     """One atmosphere's ozone optical depth toward the sun (metres at peak
     density), (rows r, columns mu) at the transmittance table's texels: a
-    march along the ray, over the planet the ``sunset_radius`` curvature
+    march along the ray, over the planet the ``sunlight_slant_radius_m`` curvature
     takes (the Chapman function's slant, ``depth_toward``), through the
     ground's tangent as it does. Kept per planet and air (read only)."""
     from world_builder.atmosphere import _curve
