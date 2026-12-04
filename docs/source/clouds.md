@@ -28,15 +28,14 @@ A planet's clouds are one part,
 [`PlanetClouds`](../../src/world_builder/clouds/planet.py), drawn as two layers
 by two techniques:
 
-- a **volume**: the low clouds, cumulus by default (any `CloudType`), or the
-  [genera](#genera), raymarched as one union
+- a **volume**: the low clouds, the [genera](#genera) (the convective
+  clouds alone at LOW and MID), raymarched as one union
   ([`march.py`](../../src/world_builder/clouds/march.py), `CloudMarch`) from
   the ground to orbit. It needs the depth camera
   (`PlanetClouds.use_depth_camera`, which a `World` calls). Around it:
   - [`field_setup.py`](../../src/world_builder/clouds/field_setup.py): what
     the field is built from, shared by the march and its tables: the noise
-    volume (`_noise`), the resolved field and its weather (`planet_field`,
-    `planet_weather`), the coverage calibration (the column peaks, `_peaks`,
+    volume (`_noise`), a genus's resolved field (`planet_field`), the coverage calibration (the column peaks, `_peaks`,
     and the shift tables by depth), the deck's light table, the march's
     distance bands of octaves (`OctaveBand`, `octave_bands`) and
     `sun_visibility`, the clouds' shade on the CPU for what the CPU lights;
@@ -44,9 +43,9 @@ by two techniques:
     lays the march's result over the view (`composite_card`);
   - [`deck.py`](../../src/world_builder/clouds/deck.py): the **deck**, a
     sphere at mid-slab carrying the far field (`deck_mesh`, `deck_shader`,
-    its bin `CLOUD_BIN`), drawn only in the sea's reflection;
+    its bin `DECK_BIN`), drawn only in the sea's reflection;
     `shaders/cloud.frag` is its fragment stage;
-- optionally (`PlanetClouds(cirrus=True)`), the weather's **cirrus** in the
+- with `GeneraSpec.cirrus_weather` (a world's clouds always), the weather's **cirrus** in the
   march's [high layer](#the-high-layer), streaks along the upper wind.
 
 The part checks the rules the layers must keep (`check_layers`): the high
@@ -86,7 +85,7 @@ like:
 
   Coverage is not orthogonal to cloud type. Thresholding a 1/f field is a
   percolation transition: low coverage gives isolated puffs, high a connected
-  sheet with holes (`CUMULUS` at 0.9 is genuinely stratus-like). It costs
+  sheet with holes (a convective genus at 0.9 is genuinely stratus-like). It costs
   too: a covered column is also cloudy over a taller stretch of its slab, so
   more of the march's steps land in cloud and fewer rays turn opaque early
   over open sky.
@@ -133,9 +132,9 @@ like:
 [`cloud.py`](../../src/world_builder/clouds/cloud.py) holds the types and
 what they cost:
 
-- **`PRESETS`** maps `CloudType` (`CUMULUS`/`STRATUS`/`CIRRUS`/`CUMULONIMBUS`,
-  and `CONVECTIVE`, [the genera](#genera)'s) to a `CloudSpec`: a field and its
-  optics. Every shape parameter lives in the field.
+- **`PRESETS`** maps `CloudType` (`CONVECTIVE` and `STRATUS`, the
+  [genera](#genera)'s fields, and `CIRRUS`, the high layer's ice optics) to a
+  `CloudSpec`: a field and its optics. Every shape parameter lives in the field.
 - **Extinction** is the field's own: the view ray takes the field's density
   per metre of path, times `VIEW_EXTINCTION_SCALE` (below), and the sun march
   the field's density unscaled. (The billboards, removed 2026-11-15, had to
@@ -256,9 +255,10 @@ middle genera (stratus, stratocumulus, nimbostratus, altostratus and
 altocumulus) and the convective continuum from fair-weather cumulus through
 congestus to cumulonimbus (`PlanetClouds(genera=GeneraSpec(...))`; a world's clouds always, from its
 `climate` (`climate.genera_spec`), the genera drawn capped by
-`CloudSettings.genera`: `cumulus` (no genera: one cumulus field, the
-cheapest), `stratiform`, `all`; opt-in in
-`cloud_bench.py --genera`). Its maps are
+`CloudSettings.genera`: `convective` (the convective clouds alone, the
+cheapest), `stratiform`, `all`; `cloud_bench.py` draws the convective
+clouds alone unless `--genera`). It is the only path: the one-type march
+(a lone cumulus field, `cloud_type` and `cirrus`) was removed 2026-12-04. Its maps are
 the weather's (`weather.synoptic_cube`, see [the weather](atmosphere.md)): the
 convective coverage, depth and anvil shelf from its fronts, lows, highs and
 tropical cyclones, and two genera's coverage (`genera.WEATHER_GENERA`,
@@ -840,8 +840,7 @@ anvil's top and the high layer never share a sample. Real cirrus spans about
 6-12 km at mid-latitudes; here it must clear the anvils. Inside the slab one
 band could give each genus a height of its own later.
 `planet.check_layers` refuses a high slab whose base is not above the union's
-top, or whose top is not inside the air (with the weather's cirrus, without
-genera too: `check_layers(..., cirrus=True)`). `PlanetClouds.top_radius`
+top, or whose top is not inside the air. `PlanetClouds.top_radius`
 counts the high slab while it is drawn.
 
 Rejected:
@@ -1069,13 +1068,9 @@ top-down), `genus_cirrus_grazing` (10° up).
 
 **The weather's cirrus**: the
 planet's cirrus, from `weather.cirrus_cover_map` and the upper wind, is
-the march's (`PlanetClouds(cirrus=True)`; a world's clouds always). With
-the genera it sets `GeneraSpec.cirrus_weather`: the cover map fills cube
-B's channel 1, under the features, and compiles the high layer. Without
-genera (one cloud type: `PlanetClouds` without `genera`, `cloud_bench.py`) the march takes a high layer of the weather's cirrus
-alone (`genera.weather_cirrus`: a `GeneraSpec` with no genus and no
-feature, only its high layer read), over its one type, on the clouds' own
-weather. It is left off in the showcase, which has a cirrus feature of its
+the march's when `GeneraSpec.cirrus_weather` is set (a world's clouds
+always): the cover map fills cube B's channel 1, under the features, and
+compiles the high layer. It is left off in the showcase, which has a cirrus feature of its
 own, which the weather's would bury.
 
 `PlanetClouds.set_genus_visible("cirrus", ...)` shows or hides the march's cirrus, the weather's and the
@@ -1283,11 +1278,11 @@ cloud). Here each pixel steps along its own ray:
   from orbit, the far steps hitting or missing a thin layer.)
   Why it matters: the march's cost follows its steps through the bands'
   volume, not the cloud's. The genera's convective band is 8.3 km tall
-  (2,200-10,500 m, for the towers) against the cumulus cap's 1 km, and the
+  (2,200-10,500 m, for the towers) against the old one-type cumulus's 1 km, and the
   stratus adds a second band; at the same weather 95 % of the genera's
   steps were in clear air, 77-88 % of them above the local top seen from
   above, 92 % under no cover seen from the ground. With the skip the genera's
-  march costs about what the cumulus cap's does (see "What it costs").
+  march costs about what that one-type march did (see "What it costs").
   `uCloudDebug` bit 32768 turns it off, for comparisons.
 - **The field** with the octaves of its distance band
   (`CloudSettings.shell_octaves` over the `octave_bands` bands of
@@ -1420,9 +1415,8 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    flies (a lumpy anvil's base at a grazing angle from inside the slab), and
    the clamp cut that lag into grain wherever its box of noisy samples
    happened to be narrow. Unreal's clouds refresh each pixel once a cycle for
-   flying through them. `CloudSettings.march_refresh_moving` (off) traces
-   twice the pixels while moving (`MOVING_BLOCKS`, back after `MOVING_HOLD`
-   still frames): no less grain measured, each sample as noisy. The samples'
+   flying through them. (Tracing twice the pixels while moving was tried and
+   removed: no less grain measured, each sample as noisy.) The samples'
    mean and spread are taken over the 4 × 4 about the pixel, each weighted by
    a radial bump of its distance, (1 − (d / 2)²)², nothing from two samples
    away (`STATS_REACH`; `march.stats_window` on the CPU): a sample enters and
@@ -1458,8 +1452,7 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    returned lies in front. The resolved distance alone lagged the fresh
    samples, and flying forward it put the clouds behind the ground under them:
    the depth test cut 90 % of a stratus and slid its edge against the
-   mountains, and a fast descent lost half its clouds (performance.md §28;
-   `CloudMarch` layers' `scene_cut` switches it off, to compare).
+   mountains, and a fast descent lost half its clouds (performance.md §28).
 
 **Their shadow on the ground** comes from one more pass of the march's
 (`_GroundShadow`, `ground_shadow.frag`): from the same depth (the view's,
@@ -1480,13 +1473,12 @@ in pixels.
 
 **What it costs** (performance §20, §23, §32, §35): measured against the
 billboards while they lived, 1.3-2 times their cost over open sky on a weak
-GPU, the same inside the slab, two-fifths in a dense cloud. The weather's
-genera (HIGH) against the cumulus cap (LOW, MID), same weather, 2560 x 1440,
-three_planets, median of 120 frames, 2026-12-03: the march 1.73 / 1.49 ms
-from the ground, 0.99 / 0.80 in the clouds, 2.04 / 2.70 at `clouds_low`,
-1.95 / 1.48 from 20 km up (3.4 and 3.5 ms at the last two before the
-empty-space skipping), and the frames 10.00 / 9.59, 8.77 / 8.40,
-10.28 / 10.84, 8.15 / 7.58.
+GPU, the same inside the slab, two-fifths in a dense cloud. The `convective`
+cap (LOW, MID) against `stratiform` (HIGH) and the one-type cumulus march it
+replaced, three_planets at HIGH settings, 2560 x 1440, median frame of 120,
+2026-12-04 (`frame_profile.py --genera`): ground 11.1 / 12.2 / 11.6 ms,
+in_clouds 10.3 / 11.2 / 9.9, clouds_low 11.6 / 12.2 / 12.8, high 8.9 / 9.4 /
+9.0: the convective clouds alone cost what the cumulus field did.
 
 ## Motion
 

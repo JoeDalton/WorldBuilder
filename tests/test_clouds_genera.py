@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cloud_fixtures import TEST_FIELD
 from panda3d.core import ShaderAttrib
 
 from world_builder.clouds.cloud import PRESETS, CloudType
@@ -98,7 +99,7 @@ def _columns(field, cube, columns=4000, levels=96, seed=0):
 
 
 def test_a_field_without_depth_ignores_the_depth_map():
-    raw = replace(PRESETS[CloudType.CUMULUS].field, slab=(2200.0, 1000.0))
+    raw = replace(TEST_FIELD, slab=(2200.0, 1000.0))
     volume = _noise(7)
     field = with_threshold(
         raw, sphere_column_peaks(volume, raw, R), fbm_sigma(volume, raw)
@@ -247,7 +248,7 @@ def test_the_shelf_shift_is_resolved_and_packed(convective):
     field, _ = convective
     assert field.shelf_shift != 0.0
     assert pack_layer_params(field, 0.03)[10, 1] == pytest.approx(field.shelf_shift)
-    cumulus = PRESETS[CloudType.CUMULUS].field
+    cumulus = TEST_FIELD
     volume = _noise(7)
     resolved = with_threshold(
         cumulus, sphere_column_peaks(volume, cumulus, R), fbm_sigma(volume, cumulus)
@@ -635,15 +636,9 @@ def test_the_march_takes_the_genera_that_hold_cloud(genera):
 def test_the_genera_may_overlap(genera):
     from world_builder.clouds.planet import check_layers
 
-    check_layers(CloudType.CUMULUS, 2200.0, False, None, genera)
+    check_layers(genera, 2200.0)
     # The stratus inside the convective clouds' slab: one band of sky
-    check_layers(
-        CloudType.CUMULUS,
-        2200.0,
-        False,
-        None,
-        replace(genera, stratus_altitude_m=2000.0),
-    )
+    check_layers(replace(genera, stratus_altitude_m=2000.0), 2200.0)
 
 
 def test_the_genera_must_fit_the_march(genera, monkeypatch):
@@ -654,7 +649,7 @@ def test_the_genera_must_fit_the_march(genera, monkeypatch):
 
     many = replace(genera, genera=("convective",) + ("stratus",) * MAX_GENERA)
     with pytest.raises(ValueError, match="genera: the march takes"):
-        check_layers(CloudType.CUMULUS, 2200.0, False, None, many)
+        check_layers(many, 2200.0)
     # Disjoint thin slabs under the convective clouds, a band of sky each
     names = []
     for k in range(MAX_SKY_BANDS):
@@ -665,20 +660,20 @@ def test_the_genera_must_fit_the_march(genera, monkeypatch):
         )
         names.append(name)
     fits = replace(genera, genera=("convective", *names[:-1]))
-    check_layers(CloudType.CUMULUS, 2200.0, False, None, fits)  # 4 bands
+    check_layers(fits, 2200.0)  # 4 bands
     over = replace(genera, genera=("convective", *names))
     with pytest.raises(ValueError, match="bands of sky"):
-        check_layers(CloudType.CUMULUS, 2200.0, False, None, over)
+        check_layers(over, 2200.0)
 
 
 def test_the_cirrus_must_clear_the_union_of_the_genera(genera, monkeypatch):
-    """The weather's cirrus (``cirrus=True``) is the high layer's: its slab
-    must clear the genera's union and stay in the air, even with no high
-    genus listed."""
+    """The high layer (the weather's cirrus among its genera): its slab
+    must clear the genera's union and stay in the air; with no high genus,
+    no high layer to check."""
     from world_builder.clouds.genera import GENUS_PRESETS, GenusPreset
     from world_builder.clouds.planet import check_layers
 
-    check_layers(CloudType.CUMULUS, 2200.0, True, None, genera)
+    check_layers(replace(genera, cirrus_weather=True), 2200.0)
     # A genus topping the convective clouds (10.5 km) sets the union's top
     monkeypatch.setitem(
         GENUS_PRESETS,
@@ -686,11 +681,11 @@ def test_the_cirrus_must_clear_the_union_of_the_genera(genera, monkeypatch):
         GenusPreset(CloudType.STRATUS, ("A", 0), slab=(500.0, 10800.0)),
     )
     tall = replace(genera, genera=("convective", "tall"), high=())
-    check_layers(CloudType.CUMULUS, 2200.0, False, None, tall)  # no high layer
+    check_layers(tall, 2200.0)  # no high layer
     with pytest.raises(
         ValueError, match=r"high layer's base .* clouds' top \(11300 m\)"
     ):
-        check_layers(CloudType.CUMULUS, 2200.0, True, None, tall)
+        check_layers(replace(tall, high=("cirrus",), cirrus_weather=True), 2200.0)
     # The air's top bounds the cirrus
     with pytest.raises(ValueError, match="high layer's top .* inside the air"):
-        check_layers(CloudType.CUMULUS, 2200.0, True, 11500.0, replace(genera, high=()))
+        check_layers(genera, 2200.0, 11500.0)

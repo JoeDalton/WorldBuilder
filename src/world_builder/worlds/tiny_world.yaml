@@ -73,8 +73,6 @@ bodies:                           # the planets, moons and the star
       falloff_exponent: 4.0       # its light falls as r^-falloff_exponent
       reach_radii: 6.0            # where it has faded out (radii)
       colour: [1.0, 1.0, 1.0]      # its tint, linear
-      magnetic_field_shape: dipole  # dipole (helmets, sheet, holes, plumes) or rays
-      ray_contrast: 0.5           # rays: their contrast
       helmet_brightening: 1.5     # dipole: the loops' and the sheet's brightening
       polar_hole_light: 0.35      # dipole: the open field's light over the poles
       cusp_radii: 2.5             # dipole: where the loops open (radii)

@@ -446,7 +446,6 @@ def bind_sea_defaults(node: NodePath) -> None:
         "uSwellAmplitude": 0.0,
         "uFmDepth": 0.0,
         "uSeaDebug": 0,
-        "uWaveOff": 0,
         "uDepthColourOn": 0,
         "uFoamOn": 0,
         "uFoamNoiseOn": 0,

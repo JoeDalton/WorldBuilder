@@ -11,11 +11,13 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cloud_fixtures import convective_only
 from panda3d.core import NodePath, Texture
 
 from world_builder.atmosphere import AtmosphereParams, Atmospheres
 from world_builder.clouds.cloud import CloudSettings
 from world_builder.clouds.march import CloudMarch
+from world_builder.clouds.weather import WeatherSpec
 from world_builder.depth import (
     REFLECTION_CAMERA_MASK,
     ReversedDepthCamera,
@@ -537,7 +539,7 @@ def clouds(showbase):
         executor,
         altitude=2200.0,
         settings=CloudSettings(octave_bands=2),
-        planet=load_planet("forest"),
+        genera=convective_only(WeatherSpec(load_planet("forest"), seed=11)),
     )
     yield made, executor
     made.remove()

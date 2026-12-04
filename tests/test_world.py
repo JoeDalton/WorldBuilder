@@ -1072,10 +1072,10 @@ def test_a_whole_world(window, monkeypatch):
         ball.remove_node()
 
         assert planet.ocean.near == 1.0
-        # The low preset's cap: one cumulus field, no genera, under the
+        # The low preset's cap: the convective genus alone, under the
         # weather's cirrus at the climate's slab
-        assert low.clouds.genera == "cumulus"
-        assert planet.clouds.genera is None
+        assert low.clouds.genera == "convective"
+        assert planet.clouds.genera.genera == ("convective",)
         assert planet.clouds.volume.high_slab == (12000.0, 1500.0)
         # The cirrus family is the march's high layer, as the weather has it
         assert planet.clouds.volume.high_genera[0] == "cirrus"

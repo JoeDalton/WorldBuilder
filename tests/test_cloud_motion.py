@@ -47,8 +47,8 @@ def _motion(t, wind=WINDS):
 def test_time_zero_is_the_static_field():
     motion = _motion(0.0)
     assert np.array_equal(motion.spin, np.eye(3))
-    assert not np.any(motion.offsets(FIELD, "cumulus", 24.0))
-    moved = motion.moved(FIELD, "cumulus")
+    assert not np.any(motion.offsets(FIELD, "convective", 24.0))
+    moved = motion.moved(FIELD, "convective")
     p = np.array([[1.0, 2.0, 3.0]]) * 1e5
     assert np.allclose(field_coords(p, moved), field_coords(p, FIELD))
 
@@ -57,7 +57,7 @@ def test_a_pure_function_of_time():
     a, b = _motion(1234.5), _motion(1234.5)
     assert np.array_equal(a.spin, b.spin)
     assert np.array_equal(
-        a.offsets(FIELD, "cumulus", 24.0), b.offsets(FIELD, "cumulus", 24.0)
+        a.offsets(FIELD, "convective", 24.0), b.offsets(FIELD, "convective", 24.0)
     )
 
 
@@ -97,17 +97,17 @@ def test_stratus_is_calm_and_cumulus_boils():
     motion = _motion(300.0, replace(WINDS, morph=0.0))
     assert BOIL_MPS["stratus"] == 0.0
     assert not np.any(motion.offsets(FIELD, "stratus", 24.0))
-    assert np.any(motion.offsets(FIELD, "cumulus", 24.0)[1:])
+    assert np.any(motion.offsets(FIELD, "convective", 24.0)[1:])
 
 
 def test_still_moves_nothing():
     motion = motion_at(STILL, 5000.0, FRAME, RADIUS)
     assert np.allclose(motion.spin, np.eye(3))
-    assert not np.any(motion.offsets(FIELD, "cumulus", 24.0))
+    assert not np.any(motion.offsets(FIELD, "convective", 24.0))
 
 
 def test_moved_field_offsets_the_fine_octaves():
-    moved = _motion(120.0).moved(FIELD, "cumulus")
+    moved = _motion(120.0).moved(FIELD, "convective")
     base, now = octave_offsets(FIELD), octave_offsets(moved)
     assert now[0] == base[0]
     assert all(now[k] != base[k] for k in (1, 2, 3))
@@ -138,7 +138,9 @@ def test_turned_since_is_the_spin_angle():
 def test_genus_rows_fill_each_slot_and_the_deck_with_the_first():
     motion = _motion(60.0)
     other = replace(FIELD, noise_scale=(0.001, 0.001, 0.001))
-    rows = genus_motion_rows(motion, [(FIELD, "cumulus"), (other, "stratus")], 11, 24.0)
+    rows = genus_motion_rows(
+        motion, [(FIELD, "convective"), (other, "stratus")], 11, 24.0
+    )
     assert rows.shape == (11 * MOTION_ROWS, 4)
     first = rows[:MOTION_ROWS]
     assert np.array_equal(rows[10 * MOTION_ROWS :], first)

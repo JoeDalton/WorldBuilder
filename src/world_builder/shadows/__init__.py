@@ -105,9 +105,6 @@ class ShadowSettings(QualitySettings):
         0 = none (the raymarch lights its clouds by the shadow maps)
     :ivar cloud_light_slices: its slices of each sky band baked a frame
         while it is redrawn
-    :ivar cloud_far_reach: how far along the sun's ray each cloud billboard
-        looks for the clouds that shade it, past its own march, metres
-        (cloud_field.glsl's ``cloudFarDepth``); 0 = no farther
     :ivar object_shadows: whether the game's casting models shadow the
         terrain, the sea and the models (:mod:`world_builder.shadows.casters`)
     :ivar caster_map_size: their shadow map's texels per side
@@ -195,16 +192,6 @@ class ShadowSettings(QualitySettings):
         "meanwhile.",
     )
 
-    cloud_far_reach: float = knob(
-        4000.0,
-        "Clouds' long shadows",
-        unit="m",
-        range=(0.0, 10000.0),
-        help="How far toward the sun each cloud looks for the clouds that "
-        "shade it, past its own few hundred metres: a low sun's long shadows "
-        "across the clouds. Per billboard, cheap; 0 leaves them out.",
-    )
-
     object_shadows: bool = knob(
         True,
         "Objects' shadows",
@@ -239,7 +226,6 @@ class ShadowSettings(QualitySettings):
             "local_map_size": 0,
             "cloud_map_size": 0,
             "cloud_light_size": 0,
-            "cloud_far_reach": 0.0,
             "object_shadows": False,
             "caster_map_size": 512,
             "caster_soft_samples": 0,
@@ -251,7 +237,6 @@ class ShadowSettings(QualitySettings):
             "cloud_map_size": 512,
             "cloud_light_size": 128,
             "cloud_light_slices": 2,
-            "cloud_far_reach": 2000.0,
             "caster_map_size": 1024,
             "caster_soft_samples": 3,
         },
@@ -260,7 +245,6 @@ class ShadowSettings(QualitySettings):
             "terrain_map_size": 2048,
             "local_map_size": 2048,
             "cloud_map_size": 2048,
-            "cloud_far_reach": 8000.0,
             "cloud_light_slices": 2,
             "caster_map_size": 4096,
             "caster_soft_samples": 6,
@@ -295,7 +279,6 @@ class Shadows:
         :param settings: what the shadows cost; None = the HIGH preset
         """
         self._cloud_steps = filled(PTA_int, 1)
-        self._cloud_far = filled(PTA_float, 1)
         self.set_settings(settings or ShadowSettings())
         self._bodies: list[list] = []  # [radius, position, reach]
         self._sun = np.array([0.0, 0.0, 1.0])
@@ -333,7 +316,6 @@ class Shadows:
         step count is an array written in place)."""
         self._settings = settings
         self._cloud_steps[0] = settings.cloud_shadow_steps
-        self._cloud_far[0] = settings.cloud_far_reach
 
     @property
     def sun_angular_radius(self) -> float:
@@ -484,7 +466,6 @@ class Shadows:
         node.set_shader_input("uSunGainRange", self._gain_range)
         node.set_shader_input("uAtmoBody", self._atmosphere_bodies)
         node.set_shader_input("uCloudShadowSteps", self._cloud_steps)
-        node.set_shader_input("uCloudFarReach", self._cloud_far)
         node.set_shader_input("uShadowSelf", -1 if body is None else int(body))
         node.set_shader_input("uRingCount", self._ring_count)
         node.set_shader_input("uRings", self._ring_params)
@@ -840,7 +821,6 @@ def bind_defaults(node: NodePath) -> None:
             "uSunGainRange": gain_range,
             "uAtmoBody": owners,
             "uCloudShadowSteps": 0,
-            "uCloudFarReach": 0.0,
             "uShadowSelf": -1,
             "uTerrainShadow": _no_terrain_shadow(),
             "uTerrainShadowOn": 0,

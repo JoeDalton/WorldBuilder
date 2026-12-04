@@ -1,12 +1,11 @@
 """
 A planet's low clouds, raymarched (:class:`CloudMarch`): the same density
-field, weather, lighting and far field as the billboards and the deck
-(:mod:`sphere`), drawn without their overdraw.
+field, weather, lighting and far field as the deck (:mod:`deck`).
 
-Billboards are a raymarch whose steps are quads: every one of them is drawn,
-shaded and blended, so their cost grows with the cloud's volume on screen
-(15 ms inside the slab on a laptop's GPU). Here each pixel steps along its
-own ray instead (``shaders/cloud_march.frag``):
+The billboards it replaced (removed 2026-11-15) were a raymarch whose steps
+were quads: every one of them drawn, shaded and blended, so their cost grew
+with the cloud's volume on screen (15 ms inside the slab on a laptop's GPU).
+Here each pixel steps along its own ray instead (``shaders/cloud_march.frag``):
 
 * through the **slab** between two spheres, less the planet: up to two
   segments, from the near plane to the scene's depth, so the ground
@@ -20,10 +19,10 @@ own ray instead (``shaders/cloud_march.frag``):
   thin cloud by chance, a chance the jitter changes every frame, which reads
   as flicker and ragged edges (and the field's fine octaves leave no bound
   that would prove clear air clear);
-* sampling the **field** with the octaves the billboard shells would have
-  there (``CloudSettings.shell_octaves`` over the shells' distance bands),
+* sampling the **field** with its distance band's octaves
+  (``CloudSettings.shell_octaves`` over :func:`field_setup.octave_bands`),
   and stopping once the cloud is opaque;
-* lit per sample as the billboards are (``shaders/cloud_shading.glsl``), the
+* lit per sample (``shaders/cloud_shading.glsl``), the
   air applied once per pixel at the cloud's mean distance;
 * **far** away, where a pixel spans more than the features, the deck's
   expected coverage as a homogeneous slab, lit by the deck's averages: the
@@ -115,12 +114,9 @@ from world_builder.clouds.field_setup import (
     _noise,
     _peaks,
     _recipe_deck_light,
-    _weather,
     genus_field,
     octave_bands,
     octave_offset,
-    planet_field,
-    planet_weather,
     recipe_peaks,
     sun_visibility,
 )
@@ -129,13 +125,11 @@ from world_builder.clouds.genera import (
     GENUS_PRESETS,
     HIGH_CHANNELS,
     HIGH_OPTICS,
-    HIGH_SLAB,
     GeneraSpec,
     genus_specs,
     high_genera,
     high_jet,
     high_wind_cube,
-    weather_cirrus,
 )
 from world_builder.clouds.noise import (
     DECK_LAYER,
@@ -178,7 +172,6 @@ from world_builder.clouds.shadow_defaults import (
     still_swirls,
 )
 from world_builder.clouds.weather import (
-    WeatherSpec,
     build_coverage_texture,
     build_high_wind_texture,
     build_shift_texture,
@@ -205,7 +198,6 @@ from world_builder.sky.starfield import (
 )
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.cubesphere import grid_for
-from world_builder.terrain.planet import PlanetSpec
 from world_builder.utils import filled
 
 if TYPE_CHECKING:
@@ -244,13 +236,13 @@ def opaque_residual(transmittance: float) -> float:
 
 
 #: The view ray's extinction over the field's (the sun march keeps the
-#: field's own). The billboards' look: each of their quads carries its
-#: sample's density over a whole chord, which keeps a cloud's edge crisp;
-#: the field's own soft edge, integrated, reads as a blur.
+#: field's own): the billboards' crisp edge (each of their quads carried its
+#: sample's density over a whole chord); the field's own soft edge,
+#: integrated, reads as a blur.
 VIEW_EXTINCTION_SCALE = 2.0
-#: The edges' billows, which the billboards' sprites carry (their alpha is a
-#: lumpy thickness): a billowy noise this many times finer than the field's
-#: first octave (~85 m for cumulus)...
+#: The edges' billows (what the billboards' sprites carried): a billowy
+#: noise this many times finer than the field's first octave (~85 m for a
+#: convective field)...
 DETAIL_SCALE = 24.0
 #: ...moving the threshold by up to this share of its window about its mean
 #: (the coverage holds). 1 breaks the edges into rags.
@@ -1509,18 +1501,6 @@ def stats_window(f: tuple[float, float]) -> dict[tuple[int, int], float]:
 LIGHT_LOCAL_FOOTPRINT = 0.04
 
 
-#: The block the march takes while the camera moves, by the still one's: a
-#: pixel traced twice as often (its history's grain in motion is the clamp
-#: on fewer, noisier samples), back to the still block once the view has
-#: been still :data:`MOVING_HOLD` frames. Costs the march's share per traced
-#: pixel while moving (performance.md §28).
-MOVING_BLOCKS = {(4, 4): (4, 2), (4, 2): (2, 2), (3, 3): (2, 2)}
-MOVING_HOLD = 8
-#: The camera's motion (cloud_resolve.frag's uStill below this) that counts as
-#: moving for :data:`MOVING_BLOCKS`.
-MOVING_STILL = 0.5
-
-
 #: The old ``CloudSettings.march_resolution`` (per axis) as a block.
 _RESOLUTIONS = {1.0: (1, 1), 0.5: (2, 2), 0.25: (4, 4)}
 
@@ -1764,7 +1744,6 @@ class _MarchLayer:
         block: tuple[int, int],
         sort: int,
         gather: bool = True,
-        moving_block: tuple[int, int] | None = None,
         ground: Texture | None = None,
         recipes: bool = False,
         high: bool = False,
@@ -1776,9 +1755,6 @@ class _MarchLayer:
         self.depth_mode = depth_mode
         self.block = block
         self.gather = gather
-        #: (still, moving): the block traced still and while moving
-        self.blocks = (block, moving_block if gather and moving_block else block)
-        self._still_frames = MOVING_HOLD
         # The block's inputs, written in place as it changes (no new render
         # state a frame): uBlock (march, resolves), uSmooth.
         self._block_input = filled(PTA_LVecBase2i, 1)
@@ -1793,10 +1769,6 @@ class _MarchLayer:
         # no pass of its own drawing the scene again (Task 7).
         self.scene_depth = scene_depth
         self.camera = camera  # the view's camera
-        #: 1: the composite's depth no farther than the scene's (A/B: 0, the
-        #: resolved distance's alone; cloud_composite.frag)
-        self.scene_cut = filled(PTA_int, 1)
-        self.scene_cut[0] = 1
         #: The clouds' shadow on the scene (None: its readers shade it per pixel)
         self.ground = (
             None
@@ -1925,7 +1897,6 @@ class _MarchLayer:
         card.set_shader_inputs(
             uDepthScale=1,
             uSceneDepth=self.scene_depth,
-            uSceneDepthCut=self.scene_cut,
         )
         # Lightning's flashes (cloud_flash.glsl): bound before the composite's
         # states are taken (_set_sizes), written in place by the march.
@@ -1994,12 +1965,8 @@ class _MarchLayer:
         self._set_sizes(view)
 
     def _march_size(self, view: tuple[int, int]) -> tuple[int, int]:
-        """The march's buffer: room for the block with the most pixels
-        (the moving one's), the still one's drawn in a corner of it."""
-        return tuple(
-            max(max(1, math.ceil(v / block[k])) for block in self.blocks)
-            for k, v in enumerate(view)
-        )
+        """The march's buffer: a texel a block."""
+        return tuple(max(1, math.ceil(v / b)) for v, b in zip(view, self.block))
 
     def _flash_size(self, view: tuple[int, int]) -> tuple[int, int]:
         return tuple(max(1, math.ceil(v / b)) for v, b in zip(view, FLASH_BLOCK))
@@ -2071,15 +2038,8 @@ class _MarchLayer:
         downscale = (1.0, 1.0) if self.gather else tuple(map(float, self.block))
         return resolve.colour, resolve.distance, downscale
 
-    @property
-    def depth_buffers(self) -> list[GraphicsOutput]:
-        """None any more: the view's own depth is read (Task 7)."""
-        return []
-
     def resize(self, view: tuple[int, int]) -> None:
         self._view = view
-        for buffer in self.depth_buffers:
-            buffer.set_size(*depth_size(view))
         if self.ground is not None:
             self.ground.buffer.set_size(*depth_size(view))
         self.buffer.set_size(*self._march_size(view))
@@ -2212,12 +2172,6 @@ class _MarchLayer:
             previous = LMatrix4f.translate_mat(LVecBase3f(*carried)) * last_rel_to_clip
         self._previous = (rel_to_clip, camera.copy(), LMatrix4f(turned))
 
-        # The block: the moving one as soon as the view moves, the still one
-        # once it has been still MOVING_HOLD frames.
-        self._still_frames = self._still_frames + 1 if still >= MOVING_STILL else 0
-        block = self.blocks[1] if self._still_frames < MOVING_HOLD else self.blocks[0]
-        if block != self.block:
-            self._set_block(block)
         offset = self._offset(frame)
         self.visit[0] = visit_of(self.block, frame, self.gather)
         self._march_offset[0] = LVecBase2i(*offset)
@@ -2243,11 +2197,9 @@ class _MarchLayer:
         cards = [self.card, self.flash_card] + [p.card for p in self.resolves + ground]
         for card in cards:
             card.get_top().remove_node()
-        for buffer in (
-            self.depth_buffers
-            + [self.buffer, self.flash_buffer]
-            + [p.buffer for p in self.resolves + ground]
-        ):
+        for buffer in [self.buffer, self.flash_buffer] + [
+            p.buffer for p in self.resolves + ground
+        ]:
             app.graphicsEngine.remove_window(buffer)
 
 
@@ -2404,21 +2356,19 @@ class _UnionCaster(_GenusCaster):
 
 
 class CloudMarch:
-    """A planet's low clouds, raymarched (see the module): the
-    ``CloudSettings.renderer == "march"`` volume layer of
-    :class:`planet.PlanetClouds`, with :class:`sphere.CloudVolume`'s
-    interface and arguments.
+    """A planet's low clouds, raymarched (see the module): the volume
+    layer of :class:`planet.PlanetClouds`.
 
     It draws nothing until :meth:`attach` gives it the app and its depth
     camera (``PlanetClouds.use_depth_camera``, which a ``World`` calls).
 
     :ivar root: on the scene: the sea's reflection's deck (hide it to hide
         the reflection; :meth:`set_visible` hides everything)
-    :ivar field: the density field, threshold resolved for the planet
+    :ivar field: the first genus's density field, threshold resolved for
+        the planet
     :ivar weather: (6, n, n, 2) cube map of coverage and fbm shift, once set
         up
-    :ivar stats: as :class:`sphere.CloudVolume`'s (no tiles nor billboards:
-        ``pending`` is 1 until the set-up is done)
+    :ivar stats: ``pending`` is 1 until the set-up is done
     """
 
     #: The settings it takes (``WorldSettings.apply``, ``settings_for``).
@@ -2429,31 +2379,25 @@ class CloudMarch:
         parent: NodePath,
         radius: float,
         executor: ChunkExecutor,
+        genera: GeneraSpec,
         position: ArrayLike = (0.0, 0.0, 0.0),
         atmospheres: Atmospheres | None = None,
         atmosphere: int | None = None,
-        cloud_type: CloudType = CloudType.CUMULUS,
         altitude: float | None = None,
-        planet: PlanetSpec | None = None,
-        weather: WeatherSpec | None = None,
         seed: int = 7,
-        weather_seed: int = 11,
         settings: CloudSettings | None = None,
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
         exposure: float = 0.9,
-        genera: GeneraSpec | None = None,
-        cirrus: bool = False,
-        high_slab_m: tuple[float, float] = HIGH_SLAB,
     ):
-        """As :class:`planet.PlanetClouds`' arguments of the same names.
-        With *genera* it marches every genus of
-        :attr:`genera.GeneraSpec.genera` (:data:`genera.GENUS_PRESETS`) as
-        one: the first, the primary genus (the convective clouds), on the
-        weather cube, the others on coverage cube A. With *cirrus* its high
-        layer draws the weather's cirrus (:attr:`genera.GeneraSpec.cirrus_weather`;
-        without genera, :func:`genera.weather_cirrus`'s high layer alone)."""
+        """As :class:`planet.PlanetClouds`' arguments of the same names. It
+        marches every genus of :attr:`genera.GeneraSpec.genera`
+        (:data:`genera.GENUS_PRESETS`) as one: the first, the primary genus
+        (the convective clouds), on the weather cube, the others on coverage
+        cube A; its high layer the high genera
+        (:attr:`genera.GeneraSpec.high`, the weather's cirrus with
+        :attr:`genera.GeneraSpec.cirrus_weather`)."""
         settings = settings or CloudSettings()
         _ensure_bin()
         self.radius = float(radius)
@@ -2466,18 +2410,10 @@ class CloudMarch:
         volume = _noise(seed)
         self._seed = seed
         self._octave_mean = float(volume.mean())
-        if genera is not None and cirrus and not genera.cirrus_weather:
-            genera = replace(genera, cirrus_weather=True)
-        if genera is not None and not settings.weather_nimbostratus:
+        if not settings.weather_nimbostratus:
             genera = replace(genera, weather_nimbostratus=False)
         self._genera_spec = genera
-        specs = (
-            genus_specs(genera, altitude, covered=True)
-            if genera is not None
-            else [(None, cloud_type, altitude, None, ("weather", 0))]
-        )
-        if genera is None:
-            weather = planet_weather(weather, planet, self.radius, weather_seed)
+        specs = genus_specs(genera, altitude, covered=True)
         if len(specs) > MAX_GENERA:
             raise ValueError(f"{len(specs)} genera; the march takes {MAX_GENERA}")
         self._genera: list[_Genus] = []
@@ -2487,20 +2423,12 @@ class CloudMarch:
                 raise ValueError(
                     f"genus {name!r}: the first genus, and it alone, reads the weather"
                 )
-            if genera is None:
-                preset, field, peaks = planet_field(
-                    kind, base, seed, self.radius, thickness
-                )
-                recipe = None
-            else:
-                east = tuple(float(v) for v in TangentFrame.at(*genera.focus_deg).east)
-                preset, field, peaks, recipe = genus_field(
-                    name, base, thickness, seed, self.radius, east
-                )
+            east = tuple(float(v) for v in TangentFrame.at(*genera.focus_deg).east)
+            preset, field, peaks, recipe = genus_field(
+                name, base, thickness, seed, self.radius, east
+            )
             table = tuple(float(v) for v in shift_table(peaks, field.threshold[0]))
-            if genera is None:
-                job = executor.submit_once(_weather, weather, table)
-            elif index == 0:
+            if index == 0:
                 # The primary genus's weather cube: its shift by depth too.
                 tables = table
                 if field.min_top < 1.0:
@@ -2519,19 +2447,12 @@ class CloudMarch:
                 _Genus(name, preset, field, peaks, table, job, coverage=coverage,
                        recipe=recipe)
             )  # fmt: skip
-        #: What the high layer follows: the genera, or without them the
-        #: weather's cirrus alone (with *cirrus*); None = no high layer
-        self._high_spec = (
-            genera
-            if genera is not None
-            else (weather_cirrus(weather, high_slab_m) if cirrus else None)
-        )
+        #: What the high layer follows: the genera's high genera
+        self._high_spec = genera
         #: The high genera drawn (genera.high_genera, those a feature covers
         #: and the weather's cirrus: none, no high layer compiled) and their
         #: coverage cube (B)
-        self._high = (
-            [] if self._high_spec is None else high_genera(self._high_spec, True)
-        )
+        self._high = high_genera(genera, True)
         self._high_job = None
         self._wind_job = None
         if self._high:
@@ -2631,7 +2552,6 @@ class CloudMarch:
         self._layer_count[0] = self._layers_used
         # The clouds' motion (set_motion; cloud_field.glsl's uCloudSpin,
         # uGenusMotion; cloud_march.glsl's uHighSpin): still until set.
-        self._cloud_type = cloud_type
         # (mat3 uniforms: Panda takes a 4 x 4's upper-left 3 x 3)
         self._spin = filled(PTA_LMatrix4f, 1)
         self._spin[0] = LMatrix4f.ident_mat()
@@ -2720,16 +2640,16 @@ class CloudMarch:
         self._apply_live(settings)
 
     @staticmethod
-    def _high_inputs(genera: GeneraSpec | None, seed: int = 7) -> dict[str, Any]:
+    def _high_inputs(genera: GeneraSpec, seed: int = 7) -> dict[str, Any]:
         """The high layer's slab, optics and light (``uHighSlab``,
         ``uHighPhase``, ``uHighLight``): ice (``CloudType.CIRRUS``'s
         optics)."""
-        base, thickness = genera.high_slab_m if genera is not None else HIGH_SLAB
+        base, thickness = genera.high_slab_m
         o = PRESETS[CloudType.CIRRUS].optics
         forward, backward, isotropic = phase_weights(o)
         order = sorted(HIGH_CHANNELS, key=HIGH_CHANNELS.get)
         optics = [HIGH_OPTICS[name] for name in order]
-        jet = high_jet(genera) if genera is not None else np.array([1.0, 0.0, 0.0])
+        jet = high_jet(genera)
         return {
             "uHighSlab": Vec4(base, thickness, 0.0, 0.0),
             "uHighExtinction": Vec3(*(h.depth / thickness for h in optics)),
@@ -2855,11 +2775,6 @@ class CloudMarch:
             block,
             _FIRST_SORT,
             gather=True,
-            moving_block=(
-                MOVING_BLOCKS.get(block)
-                if self._settings.march_refresh_moving
-                else None
-            ),
             ground=self._ground_texture,
             recipes=any(genus.recipe is not None for genus in self._genera),
             high=bool(self._high),
@@ -2911,10 +2826,7 @@ class CloudMarch:
             if self.weather is not None:
                 self._textures.update(lights)
         self._update_shadow_nodes()
-        if (
-            old.march_block != settings.march_block
-            or old.march_refresh_moving != settings.march_refresh_moving
-        ):
+        if old.march_block != settings.march_block:
             self.set_pixel_angle(self._pixel_angle)
             if self._layers:
                 self.attach(self._app, self._depth)
@@ -2973,9 +2885,7 @@ class CloudMarch:
                     if genus.recipe is not None
                     else _peaks(seed, field, self.radius, octaves)
                 )
-                layer = OctaveBand(
-                    0, (0.0, 0.0), 1.0, octaves, octave_offset(peaks, fewer)
-                )
+                layer = OctaveBand(octaves, octave_offset(peaks, fewer))
                 offsets[index * DETAIL_LEVELS + k] = layer.threshold_offset
             # The far level is the reflection's deck too: its cap, no fade.
             layer_optics = replace(optics, max_optical_depth=DECK_MAX_OPTICAL_DEPTH)
@@ -3151,18 +3061,8 @@ class CloudMarch:
         return float(base), float(thickness)
 
     def genus_key(self, index: int) -> str:
-        """Genus *index*'s name, or the cloud type's without genera: its
-        boiling's key (:data:`motion.BOIL_MPS`)."""
-        name = self._genera[index].name
-        return name if name is not None else self._cloud_type.value
-
-    def moved_field(self, index: int) -> DensityField:
-        """Genus *index*'s field as it is now (its motion's: for the CPU's
-        mirrors), or as it is without motion."""
-        field = self._genera[index].field
-        if self.motion is None:
-            return field
-        return self.motion.moved(field, self.genus_key(index), DETAIL_SCALE)
+        """Genus *index*'s name: its boiling's key (:data:`motion.BOIL_MPS`)."""
+        return self._genera[index].name
 
     def set_motion(self, motion: cloud_motion.CloudMotion) -> None:
         """The clouds as they are at *motion*'s time (:mod:`motion`): the
@@ -3224,7 +3124,12 @@ class CloudMarch:
         sun_colour: ArrayLike | None = None,
         sky_colour: ArrayLike | None = None,
     ) -> None:
-        """As :meth:`sphere.CloudVolume.set_sun`."""
+        """Move the sun and/or restate its colours (uniform writes only).
+
+        :param direction: toward the sun, planet frame (need not be unit)
+        :param sun_colour: RGB of direct sunlight, or None to keep
+        :param sky_colour: RGB of the ambient sky light, or None to keep
+        """
         d = np.asarray(direction, dtype=float)
         self._sun[0] = LVecBase3f(*(d / np.linalg.norm(d)))
         if sun_colour is not None:
@@ -3270,7 +3175,7 @@ class CloudMarch:
             layer.set_flashing(lit)
 
     def set_sky_light(self, strength: float) -> None:
-        """As :meth:`sphere.CloudVolume.set_sky_light`."""
+        """The sky light's strength on the clouds (``skyStrength``)."""
         if strength != self._sky_light:
             self._sky_light = strength
             self._set_inputs(skyStrength=float(strength))

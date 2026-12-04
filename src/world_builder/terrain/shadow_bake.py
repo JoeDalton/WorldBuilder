@@ -74,7 +74,7 @@ def tops_texture(tops: np.ndarray) -> Texture:
 
 
 def heights_texture(heights: np.ndarray) -> Texture:
-    """The ground's (6, n, n) cube map (:func:`shadow_map.height_cube`) as a
+    """The ground's (6, n, n) cube map (:func:`shadow_map._face_heights`' faces) as a
     float cube texture, linearly filtered, for the bake to march over."""
     size = heights.shape[1]
     tex = Texture("terrain_heights")

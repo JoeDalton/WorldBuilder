@@ -2,11 +2,10 @@
 The star's corona: its envelope, an emissive, optically thin shell of light
 round it out to ``reach`` radii, seen against space and from inside it.
 
-Its brightness falls as r^-k; its structure (:class:`CoronaField`) is either
-the random rays of a noise of direction (``rays``) or the shape of a dipole
-magnetic field (``dipole``): bright helmets over the closed loops under the
-cusp, the streamer sheet past it round the magnetic equator (warped), dim
-coronal holes over the poles with thin plumes along their open lines.
+Its brightness falls as r^-k; its structure is a dipole magnetic field's:
+bright helmets over the closed loops under the cusp, the streamer sheet past
+it round the magnetic equator (warped), dim coronal holes over the poles with
+thin plumes along their open lines.
 
 The light along a ray is summed by ``shaders/envelope.glsl``'s frame (the ray
 in the body's frame, from the camera to the envelope's edge, in the angle
@@ -19,7 +18,6 @@ what the shader is given (:func:`shader_inputs`) and the NumPy twins (:func:`cor
 
 from __future__ import annotations
 
-import enum
 import functools
 import math
 from dataclasses import dataclass
@@ -27,12 +25,10 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.hash_noise import fbm, value_noise
+from world_builder.hash_noise import value_noise
 
 __all__ = [
-    "CORONA_SEED",
     "PLUME_FREQUENCY",
-    "CoronaField",
     "CoronaLook",
     "corona",
     "corona_beta",
@@ -43,7 +39,6 @@ __all__ = [
 ]
 
 #: The noises' seed offsets (the GLSL's seed + ...)
-CORONA_SEED = 53
 WARP_SEED = 59
 PLUME_SEED = 61
 #: The plumes' noise frequency (over the unit sphere of directions): thin
@@ -56,39 +51,28 @@ HELMET_FROM = 0.6
 HELMET_TO = 1.4
 
 
-class CoronaField(enum.Enum):
-    """The corona's structure."""
-
-    #: random rays: a noise of direction, brighter toward the equator
-    RAYS = "rays"
-    #: a dipole field's: helmets, the streamer sheet, holes and plumes
-    DIPOLE = "dipole"
-
-
 @dataclass(frozen=True)
 class CoronaLook:
     """The star's corona (world file ``corona``, beside ``is_star: true``):
-    its light, fall-off, reach and structure. Sizes in its radii; the gain a
-    share of the disc's light.
+    its light, fall-off, reach and its dipole field's structure. Sizes in its
+    radii; the gain a share of the disc's light.
 
     :ivar gain_light: its light just past the limb, seen from afar (the Sun's
         ~1e-6, shown in eclipses)
     :ivar falloff_exponent: k, its light falling as r^-k (over 2: finite)
     :ivar reach_radii: where it has faded out, radii from the centre
     :ivar colour: its tint over the star's light, linear
-    :ivar magnetic_field_shape: its structure (:class:`CoronaField`)
-    :ivar ray_contrast: the rays' contrast (``rays``)
-    :ivar helmet_brightening: the closed loops' and the sheet's brightening (``dipole``:
-        their light 1 + helmet_brightening)
-    :ivar polar_hole_light: the open field's light over the poles (``dipole``)
-    :ivar cusp_radii: where the loops open, radii from the centre (``dipole``;
-        the Sun's ~2.5): the helmets' tips, the sheet's base
-    :ivar streamer_sheet_half_width: the streamer sheet's half thickness, as the sine of
-        the magnetic latitude (``dipole``)
+    :ivar helmet_brightening: the closed loops' and the sheet's brightening
+        (their light 1 + helmet_brightening)
+    :ivar polar_hole_light: the open field's light over the poles
+    :ivar cusp_radii: where the loops open, radii from the centre (the Sun's
+        ~2.5): the helmets' tips, the sheet's base
+    :ivar streamer_sheet_half_width: the streamer sheet's half thickness, as
+        the sine of the magnetic latitude
     :ivar streamer_sheet_fold: how far the sheet folds off the magnetic
-        equator, the same (``dipole``)
-    :ivar polar_plume_contrast: the plumes' contrast over the holes (``dipole``)
-    :ivar tilt_deg: the dipole's tilt off the star's pole, degrees (``dipole``)
+        equator, the same
+    :ivar polar_plume_contrast: the plumes' contrast over the holes
+    :ivar tilt_deg: the dipole's tilt off the star's pole, degrees
     :ivar seed: its noises' seed
     """
 
@@ -96,8 +80,6 @@ class CoronaLook:
     falloff_exponent: float = 4.0
     reach_radii: float = 6.0
     colour: tuple[float, float, float] = (1.0, 1.0, 1.0)
-    magnetic_field_shape: CoronaField = CoronaField.DIPOLE
-    ray_contrast: float = 0.5
     helmet_brightening: float = 1.5
     polar_hole_light: float = 0.35
     cusp_radii: float = 2.5
@@ -110,7 +92,6 @@ class CoronaLook:
     def __post_init__(self) -> None:
         for name in (
             "gain_light",
-            "ray_contrast",
             "helmet_brightening",
             "polar_hole_light",
             "streamer_sheet_fold",
@@ -128,11 +109,6 @@ class CoronaLook:
             raise ValueError("cusp_radii: must be past the surface (> 1)")
         if not self.streamer_sheet_half_width > 0.0:
             raise ValueError("streamer_sheet_half_width: must be positive")
-        if not isinstance(self.magnetic_field_shape, CoronaField):
-            raise ValueError(
-                f"magnetic_field_shape: {self.magnetic_field_shape!r} is not a "
-                "CoronaField"
-            )
 
 
 @functools.cache
@@ -145,15 +121,10 @@ def corona_beta(k: float) -> float:
 def shader_inputs(look: CoronaLook) -> dict[str, tuple]:
     """:returns: ``corona.glsl``'s inputs for *look* (as plain tuples:
     ``uCorona``, ``uCoronaDipole``, ``uCoronaShape``, ``uCoronaColour``,
-    ``uCoronaField``, ``uCoronaGain``)"""
+    ``uCoronaGain``)"""
     k = float(look.falloff_exponent)
     return {
-        "uCorona": (
-            k,
-            corona_beta(k),
-            float(look.ray_contrast),
-            float(look.reach_radii),
-        ),
+        "uCorona": (k, corona_beta(k), 0.0, float(look.reach_radii)),
         "uCoronaDipole": (
             float(look.helmet_brightening),
             float(look.polar_hole_light),
@@ -167,7 +138,6 @@ def shader_inputs(look: CoronaLook) -> dict[str, tuple]:
             0.0,
         ),
         "uCoronaColour": tuple(float(c) for c in look.colour),
-        "uCoronaField": 1 if look.magnetic_field_shape is CoronaField.DIPOLE else 0,
         "uCoronaGain": float(look.gain_light),
     }
 
@@ -254,24 +224,9 @@ def corona(
     o = np.asarray(o, dtype=np.float64)
     d = np.asarray(d, dtype=np.float64)
     nearest = o + d * max(tc, 0.0)  # where the ray passes nearest
-    length = float(np.linalg.norm(nearest))
-    dirq = nearest / length
-    if look.magnetic_field_shape is CoronaField.DIPOLE:
-        q = o + d * (tc + h * np.tan(theta))[:, None]
-        noises = dipole_noises(dirq, look.seed)
-        total = float(np.sum(weight * dipole_field(q, look, noises)))
-    else:
-        n = float(
-            fbm(
-                (dirq * 4.0 + [0.0, 0.0, 0.3 * length])[None],
-                int(look.seed) + CORONA_SEED,
-                2,
-            )[0]
-        )
-        equator = 1.0 - abs(dirq[2])
-        streamer = max(
-            1.0 + look.ray_contrast * (2.0 * n - 1.0 + 0.5 * (equator - 0.5)), 0.0
-        )
-        total = float(np.sum(weight)) * streamer
+    dirq = nearest / float(np.linalg.norm(nearest))
+    q = o + d * (tc + h * np.tan(theta))[:, None]
+    noises = dipole_noises(dirq, look.seed)
+    total = float(np.sum(weight * dipole_field(q, look, noises)))
     light = h ** (1.0 - k) * total * span / corona_beta(k)
     return light * (1.0 - float(_smoothstep(0.7 * reach, reach, h)))

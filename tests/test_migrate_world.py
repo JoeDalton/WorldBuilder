@@ -374,3 +374,19 @@ def test_a_key_is_renamed_by_its_block():
     assert "    ground_ambient_light: [0, 0, 0]" in migrate_world.rename_keys(world)[0]
     already = "spec:\n  shapes:\n    direction_twist: 0.25\n"
     assert migrate_world.rename_keys(already) == (already, [])
+
+
+def test_the_corona_s_rays_keys_are_dropped():
+    """The rays option is gone: its keys, old names and new, leave the
+    corona (the dipole field alone)."""
+    old = """star:
+  corona:
+    field: rays                   # rays or dipole
+    streamers: 0.5
+    magnetic_field_shape: dipole
+    ray_contrast: 0.5
+    helmet: 1.5
+"""
+    text, report = migrate_world.rename_keys(old)
+    assert text == "star:\n  corona:\n    helmet_brightening: 1.5\n"
+    assert any("dipole field alone" in line for line in report)

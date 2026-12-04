@@ -77,23 +77,6 @@ NO_CEILING = -1.0e5
 FULL_SHADOW = 1.0e5
 
 
-def height_cube(planet, size: int, ocean: bool = True) -> np.ndarray:
-    """The planet's ground at every texel centre of a cube map, band-limited
-    to two texels (stamps included): what occludes the sun.
-
-    :param planet: a :class:`~world_builder.terrain.planet.Planet`
-    :param size: texels per face edge
-    :param ocean: the sea's surface at 0 hides the seabed
-    :returns: (6, size, size) float32, metres above sea level
-    """
-    dirs = cube_directions(size).reshape(-1, 3)
-    texel = 0.5 * math.pi * planet.spec.radius_m / size
-    heights = planet.sample_dirs(dirs, min_wavelength=2.0 * texel, apply_stamps=True)[0]
-    if ocean:
-        heights = np.maximum(heights, 0.0)
-    return heights.reshape(6, size, size).astype(np.float32)
-
-
 def ray_gain(zenith: ArrayLike, step: float, radius: ArrayLike) -> np.ndarray:
     """How far the sun's ray from radius *radius* rises above the ground's
     sphere over *step* radians of arc toward the sun, whose zenith angle
@@ -113,7 +96,7 @@ def ceiling_cube(
 ) -> np.ndarray:
     """Bake the shadow ceiling for one sun (see the module).
 
-    :param heights: (6, n, n) the ground (:func:`height_cube`), metres
+    :param heights: (6, n, n) the ground (:func:`_face_heights`' faces), metres
     :param radius: sea-level radius, metres
     :param sun: toward the sun, the planet's frame (any length)
     :param step_texels: the nearest occluder counted, in texels
@@ -278,7 +261,7 @@ def march_ceiling(
     (or at the sub-solar point). Past the angle no ground sees the sun at,
     :data:`FULL_SHADOW`.
 
-    :param heights: (6, n, n) the ground (:func:`height_cube`), metres
+    :param heights: (6, n, n) the ground (:func:`_face_heights`' faces), metres
     :param radius: sea-level radius, metres
     :param sun: toward the sun, the planet's frame (any length)
     :param dirs: (..., 3) directions, the planet's frame (any length)
@@ -553,8 +536,13 @@ def terrain_visibility(
 
 
 def _face_heights(spec, size: int, face: int, ocean: bool) -> np.ndarray:
-    """One face of :func:`height_cube`, in a worker (the planet cached
-    there): the slow part, ~2.5 us a texel."""
+    """One face of the planet's ground at every texel centre of a cube map,
+    band-limited to two texels (stamps included): what occludes the sun. In
+    a worker (the planet cached there): the slow part, ~2.5 us a texel.
+
+    :param ocean: the sea's surface at 0 hides the seabed
+    :returns: (size, size) float32, metres above sea level
+    """
     from world_builder.terrain.chunkgen import planet_for
 
     planet = planet_for(spec)

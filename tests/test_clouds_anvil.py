@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from cloud_fixtures import TEST_FIELD
 
 from world_builder.clouds.cloud import PRESETS, CloudType
 from world_builder.clouds.field_setup import _noise
@@ -45,7 +46,7 @@ def test_anvil_weight_is_zero_without_an_anvil_and_at_shallow_depth(convective):
     from world_builder.clouds.noise import anvil_weight
 
     h = np.linspace(0.0, 1.0, 21)
-    assert np.all(anvil_weight(PRESETS[CloudType.CUMULUS].field, h, 1.0) == 0.0)
+    assert np.all(anvil_weight(TEST_FIELD, h, 1.0) == 0.0)
     field, _ = convective
     assert np.all(anvil_weight(field, h, ANVIL_DEPTH[0]) == 0.0)
     top = top_fraction(field, 1.0)

@@ -71,7 +71,7 @@ class AtmosphereSettings(QualitySettings):
     terrain, sky, sea and cloud deck. Both live.
 
     :ivar steps: samples per atmosphere along a pixel's view ray
-    :ivar vertex_steps: along a vertex's (stars, cloud billboards)
+    :ivar vertex_steps: along a vertex's (the stars)
     """
 
     steps: int = knob(
@@ -89,7 +89,7 @@ class AtmosphereSettings(QualitySettings):
         unit="samples",
         range=(1, 8),
         advanced=True,
-        help="The same, per vertex, for the stars and the cloud billboards.",
+        help="The same, per vertex, for the stars.",
     )
     aerial: bool = knob(
         True,

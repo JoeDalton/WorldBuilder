@@ -24,10 +24,11 @@ sky and the clouds, so the clouds are most of the frame.
                        climate or terrain): comparisons that do not depend
                        on where the pose is
     --no-cirrus        no cirrus (the march's high layer: the weather's)
-    --cloud-debug      PlanetClouds.set_debug bits (cloud.frag's uCloudDebug)
-    --genera           the low clouds by genus (clouds.genera's placeholder
-                       maps around the home point: cumulonimbus,
-                       congestus, stratus) and their poses (below)
+    --cloud-debug      PlanetClouds.set_debug bits (cloud_field.glsl's uCloudDebug)
+    --genera           every genus and the default features round the home
+                       point (cumulonimbus, congestus, stratus) and their
+                       poses (below); without it the convective clouds
+                       alone on the weather's cover
     --move             fly the camera (and the probe) along the view at M
                        metres a frame while timing: reprojection under motion
     --turn             yaw the view T degrees a frame while timing: the
@@ -338,27 +339,25 @@ class CloudBench(ShowBase):
         self.atmospheres.attach_aerial(
             self.win, self.cam, self.camLens, self.sky.sun_input
         )
-        weather = None
-        if coverage is not None:
-            weather = uniform_weather(self.spec, coverage)
-        spec = None
-        if genera:
-            spec = GeneraSpec(
-                weather or WeatherSpec(self.spec),
-                focus_deg=self.point,
-            )
+        weather = (
+            WeatherSpec(self.spec)
+            if coverage is None
+            else uniform_weather(self.spec, coverage)
+        )
+        # The genera's showcase of features (--genera), or the convective
+        # clouds alone on the weather's cover; the weather's cirrus above
+        spec = GeneraSpec(weather, focus_deg=self.point, cirrus_weather=cirrus)
+        if not genera:
+            spec = replace(spec, features=(), genera=("convective",))
         self.clouds = PlanetClouds(
             self.render,
             self.radius,
             self.executor,
+            spec,
             atmospheres=self.atmospheres,
             atmosphere=0,
             altitude_m=CLOUD_BASE,
-            cirrus=cirrus,
-            planet=self.spec,
-            weather=weather,
             settings=settings,
-            genera=spec,
             clock=None if clock is None else clock.get_current_time,
         )
         self.clouds.set_debug(cloud_debug)

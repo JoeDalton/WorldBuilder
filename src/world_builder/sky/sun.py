@@ -417,7 +417,6 @@ class StarImpostor:
             uCoronaDipole=LVecBase4f(*inputs["uCoronaDipole"]),
             uCoronaShape=LVecBase4f(*inputs["uCoronaShape"]),
             uCoronaColour=LVecBase3f(*inputs["uCoronaColour"]),
-            uCoronaField=int(inputs["uCoronaField"]),
             uCoronaSeed=int(corona.seed),
             uCoronaGain=float(inputs["uCoronaGain"]),
             uCoronaSteps=int(settings.corona_steps),

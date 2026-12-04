@@ -219,7 +219,6 @@ class Sky:
             uCoronaDipole=LVecBase4f(0.0, 1.0, 2.5, 0.1),
             uCoronaShape=LVecBase4f(0.0, 0.0, 0.0, 0.0),
             uCoronaColour=LVecBase3f(1.0, 1.0, 1.0),
-            uCoronaField=0,
             uCoronaSeed=0,
             uCoronaGain=0.0,
             uCoronaSteps=0,

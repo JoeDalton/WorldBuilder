@@ -3,7 +3,7 @@ What a planet's cloud field is built from, shared by the raymarch
 (:mod:`march`) and its tables: the noise volume, the resolved field and its
 weather, the coverage calibration (column peaks, shift tables), the deck's
 light table, and the octave bands the march samples the field in
-(:class:`OctaveBand`). Moved out of :mod:`sphere` (the billboards).
+(:class:`OctaveBand`).
 """
 
 from __future__ import annotations
@@ -49,12 +49,9 @@ from world_builder.clouds.noise import (
     worley_volume,
 )
 from world_builder.clouds.weather import (
-    WeatherSpec,
     sample_cube,
-    weather_cube,
 )
 from world_builder.terrain.cubesphere import CubeGrid
-from world_builder.terrain.planet import PlanetSpec
 
 if TYPE_CHECKING:
     pass
@@ -65,30 +62,24 @@ if TYPE_CHECKING:
 BASE_TILE_SIZE = 8000.0
 
 
-#: The deck's optical depth cap (the billboards' is ~1.5 per quad).
+#: The deck's optical depth cap.
 DECK_MAX_OPTICAL_DEPTH = 6.0
 
 
 @dataclass(frozen=True)
 class OctaveBand:
-    """One billboard LOD shell.
+    """One distance band of the march's detail (:func:`octave_bands`).
 
-    :ivar level: cube-sphere level of its tiles
-    :ivar radius: (min, max) billboard radius, metres (at the settings' count)
-    :ivar volume_fraction: billboard sphere volume per unit cloud volume
-    :ivar octaves: noise octaves evaluated (placement and drawing agree)
+    :ivar octaves: noise octaves evaluated
     :ivar threshold_offset: added to the field's threshold, so the coverage
         holds with fewer octaves (:func:`octave_offset`)
     """
 
-    level: int
-    radius: tuple[float, float]
-    volume_fraction: float
     octaves: int = 4
     threshold_offset: float = 0.0
 
     def field_of(self, field: DensityField) -> DensityField:
-        """:returns: *field* as this shell evaluates it"""
+        """:returns: *field* as this band evaluates it"""
         lo, hi = field.threshold
         offset = self.threshold_offset
         return replace(field, threshold=(lo + offset, hi + offset))
@@ -97,11 +88,6 @@ class OctaveBand:
 @functools.cache
 def _noise(seed: int) -> np.ndarray:
     return quantise(value_noise_volume(seed=seed))
-
-
-@functools.cache
-def _weather(weather: WeatherSpec, table: tuple) -> np.ndarray:
-    return weather_cube(weather, np.asarray(table))
 
 
 @functools.cache
@@ -301,20 +287,6 @@ def planet_field(
     peaks = _peaks(seed, field, radius, 4)
     resolved = with_shelf(with_threshold(field, peaks, sigma), _noise(seed), radius)
     return preset, resolved, peaks
-
-
-def planet_weather(
-    weather: WeatherSpec | None,
-    planet: PlanetSpec | None,
-    radius: float,
-    weather_seed: int,
-) -> WeatherSpec:
-    """:returns: *weather*, or the defaults for *planet* (an earthlike one
-    of *radius* if None) with *weather_seed*"""
-    if weather is not None:
-        return weather
-    planet = planet or PlanetSpec(name="clouds", radius_m=radius)
-    return WeatherSpec(planet, seed=weather_seed)
 
 
 def octave_bands(grid: CubeGrid, shells: int) -> tuple[int, list[tuple[float, float]]]:

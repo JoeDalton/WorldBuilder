@@ -255,7 +255,6 @@ class Sea:
         root.set_shader_input("uSwellShallow", float(swell_depth_m[0]))
         root.set_shader_input("uSwellDeep", float(swell_depth_m[1]))
         root.set_shader_input("uSeaDebug", 0)
-        root.set_shader_input("uWaveOff", 0)
         self.set_swell_amplitude(swell_amplitude_m)
         self._apply_live(self._settings)
 

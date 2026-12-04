@@ -1,8 +1,8 @@
 // The star's corona (world_builder.sky.corona: its look, its inputs and the
 // NumPy twins): its envelope's light along a view ray, falling as r^-k, its
-// structure random rays (a noise of direction) or a dipole field's (helmets
-// over the closed loops, the streamer sheet past the cusp, the holes and
-// their plumes over the poles). Include with #pragma include.
+// structure a dipole field's (helmets over the closed loops, the streamer
+// sheet past the cusp, the holes and their plumes over the poles). Include
+// with #pragma include.
 
 #ifndef CORONA_GLSL
 #define CORONA_GLSL
@@ -10,7 +10,6 @@
 #pragma include "../../shaders/hash_noise.glsl"
 #pragma include "../../shaders/envelope.glsl"
 
-const uint CORONA_SEED = 53u;
 const uint CORONA_WARP_SEED = 59u;
 const uint CORONA_PLUME_SEED = 61u;
 const float CORONA_PLUME_FREQUENCY = 24.0;
@@ -51,13 +50,12 @@ float coronaDipole(vec3 q, vec4 dipole, vec4 shape, vec2 noises) {
 // (from the camera), h^(1-k) times the integral of cos^(k-2) over theta from
 // the camera's to where it leaves the corona's reach, over beta (that
 // integral whole), in steps; each step's light times the dipole's structure
-// (field 1: its noises, the folds and plumes, read where the ray passes
-// nearest the star in front of the camera), or the whole ray's times the
-// rays' (field 0: a noise of that direction).
+// (its noises, the folds and plumes, read where the ray passes nearest the
+// star in front of the camera).
 // o: the camera from the star's centre, d: the ray, its frame. corona: k,
-// beta(k), the rays' contrast, the reach (radii).
+// beta(k), unused, the reach (radii).
 float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, vec4 dipole, vec4 shape,
-                int field, int steps, uint seed) {
+                int steps, uint seed) {
     float k = corona.x;
     float reach = corona.w;
     // Into the disc (h <= 1 ahead of the camera): the disc's light. A ray
@@ -73,22 +71,12 @@ float sunCorona(vec3 o, vec3 d, float h, float tc, vec4 corona, vec4 dipole, vec
     }
     float span = (arc.y - arc.x) / float(steps);
     vec3 nearest = o + d * max(tc, 0.0);  // where the ray passes nearest
-    vec2 noises = field == 1 ? coronaNoises(normalize(nearest), seed) : vec2(0.0);
+    vec2 noises = coronaNoises(normalize(nearest), seed);
     float sum = 0.0;
     for (int i = 0; i < steps; ++i) {
         float theta = arc.x + (float(i) + 0.5) * span;
-        float weight = pow(cos(theta), k - 2.0);
-        if (field == 1) {
-            weight *= coronaDipole(envelopePoint(o, d, h, tc, theta), dipole, shape, noises);
-        }
-        sum += weight;
-    }
-    if (field != 1) {
-        vec3 dirq = normalize(nearest);
-        float n = valueFbm(dirq * 4.0 + vec3(0.0, 0.0, 0.3 * length(nearest)),
-                           seed + CORONA_SEED, 2);
-        float equator = 1.0 - abs(dirq.z);
-        sum *= max(1.0 + corona.z * (2.0 * n - 1.0 + 0.5 * (equator - 0.5)), 0.0);
+        sum += pow(cos(theta), k - 2.0)
+             * coronaDipole(envelopePoint(o, d, h, tc, theta), dipole, shape, noises);
     }
     float light = pow(h, 1.0 - k) * sum * span / corona.y;
     return light * (1.0 - smoothstep(0.7 * reach, reach, h));

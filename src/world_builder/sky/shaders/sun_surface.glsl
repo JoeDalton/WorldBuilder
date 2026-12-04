@@ -197,11 +197,10 @@ float sunChromosphere(float h, float tc, float height, float footprint) {
 uniform mat3  uSunFrame;         // world -> the sun's own frame (turned with it)
 uniform int   uSunSeed;
 // The corona (world_builder.sky.corona.shader_inputs; StarLook.corona)
-uniform vec4  uCorona;           // falloff k, beta(k), the rays' contrast, reach (radii)
+uniform vec4  uCorona;           // falloff k, beta(k), unused, reach (radii)
 uniform vec4  uCoronaDipole;     // helmet, holes, cusp (radii), sheet width
 uniform vec4  uCoronaShape;      // warp, plumes, tilt (radians)
 uniform vec3  uCoronaColour;
-uniform int   uCoronaField;      // 0 rays, 1 dipole
 uniform int   uCoronaSeed;
 uniform float uCoronaGain;       // at the limb, a share of the disc's light
 uniform int   uCoronaSteps;
@@ -227,7 +226,7 @@ vec3 sunAboveAlong(vec3 dir, vec3 disc) {
     float tc = D * dot(dir, L);
     float footprint = max(tc, 1e-3) * uSunPixelAngle;
     vec3 above = uCoronaGain * uCoronaColour
-                 * sunCorona(o, ds, h, tc, uCorona, uCoronaDipole, uCoronaShape, uCoronaField,
+                 * sunCorona(o, ds, h, tc, uCorona, uCoronaDipole, uCoronaShape,
                              uCoronaSteps, uint(uCoronaSeed));
     if (uChromosphere.x > 0.0) {
         above += uChromosphere.x * uChromosphereColour

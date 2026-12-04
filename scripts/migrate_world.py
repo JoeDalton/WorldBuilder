@@ -44,8 +44,7 @@ from typing import Any
 import numpy as np
 import yaml
 
-from world_builder.clouds.cloud import CloudType
-from world_builder.clouds.planet import layer_slabs
+from world_builder.clouds.cloud import PRESETS, CloudType
 from world_builder.terrain.chart import TangentFrame, latlon
 
 #: The old defaults the shipped files wrote: dropped for the derived seeds
@@ -395,7 +394,7 @@ def _weather_of(
     if altitude is None:
         altitude = CONVECTIVE_BASE_M
         report.append(f"altitude_m null -> convective_base_altitude_m {altitude}")
-    ((_, thickness),) = layer_slabs(CloudType.CONVECTIVE, altitude, None)
+    thickness = PRESETS[CloudType.CONVECTIVE].field.slab[1]
     top = altitude + thickness
     if top > slab[0]:
         raised = float(math.ceil((top + CIRRUS_CLEARANCE_M) / 500.0) * 500.0)
@@ -642,8 +641,6 @@ RENAMES: dict[str, dict[str, str]] = {
     "density_paints": {"strength": "paint_opacity"},
     "corona": {
         "falloff": "falloff_exponent",
-        "field": "magnetic_field_shape",
-        "streamers": "ray_contrast",
         "helmet": "helmet_brightening",
         "holes": "polar_hole_light",
         "plumes": "polar_plume_contrast",
@@ -679,6 +676,13 @@ RENAMES: dict[str, dict[str, str]] = {
     "tumble": {"fraction": "tumbling_share", "ratio": "precession_ratio"},
     "clumping": {"softness": "cluster_edge_softness"},
 }
+#: Keys gone from their block (by its key, as RENAMES): dropped, and why
+GONE: dict[str, tuple[frozenset[str], str]] = {
+    "corona": (
+        frozenset({"field", "streamers", "magnetic_field_shape", "ray_contrast"}),
+        "dropped the corona's field and rays (the dipole field alone now)",
+    ),
+}
 #: The renamed keys' comments that were wrong: the new text
 RENAMED_COMMENTS = {
     "red_star_share": "the share of stars tinted slightly red",
@@ -695,14 +699,16 @@ RENAMED_COMMENTS = {
 
 def rename_keys(text: str) -> tuple[str, list[str]]:
     """:returns: *text* with the keys of :data:`RENAMES` renamed (their
-    values and comments kept, the comments at their column), and a report
-    line if any was"""
+    values and comments kept, the comments at their column) and those of
+    :data:`GONE` dropped, and a report line for each kind of change"""
     lines = text.splitlines()
     top = {m.group(3) for line in lines if (m := _KEY.match(line)) and not m.group(1)}
     #: A file's top level: a field's (it has a spec) or a body's
     top_kind = "field" if "spec" in top else "body"
     stack: list[tuple[int, str]] = []  # the open blocks: (key column, key)
     renamed = 0
+    gone: list[int] = []
+    why: list[str] = []
     for i, line in enumerate(lines):
         m = _KEY.match(line)
         if m is None:
@@ -714,6 +720,11 @@ def rename_keys(text: str) -> tuple[str, list[str]]:
         block = {"": top_kind, "bodies": "body", "fields": "field"}.get(parent, parent)
         key = m.group(3)
         stack.append((column, key))
+        if block in GONE and key in GONE[block][0]:
+            gone.append(i)
+            if GONE[block][1] not in why:
+                why.append(GONE[block][1])
+            continue
         new = RENAMES.get(block, {}).get(key) or RENAMES["*"].get(key)
         if new is None:
             continue
@@ -730,6 +741,8 @@ def rename_keys(text: str) -> tuple[str, list[str]]:
         lines[i] = text_
         renamed += 1
     report = [f"renamed {renamed} keys to explicit names"] if renamed else []
+    report += why
+    lines = [line for i, line in enumerate(lines) if i not in set(gone)]
     return "\n".join(lines) + ("\n" if text.endswith("\n") else ""), report
 
 

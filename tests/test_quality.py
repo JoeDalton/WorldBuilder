@@ -68,7 +68,6 @@ COST_FIELDS = {
         "terrain_map_size",
         "local_map_size",
         "cloud_map_size",
-        "cloud_far_reach",
         "object_shadows",
         "caster_map_size",
         "caster_soft_samples",
@@ -152,7 +151,7 @@ def test_presets_order_their_cost(section):
 
 
 def test_high_clouds_are_the_authored_types():
-    spec = PRESETS[CloudType.CUMULUS]
+    spec = PRESETS[CloudType.CONVECTIVE]
     assert with_settings(spec, CloudSettings.preset(QualityLevel.HIGH)) is spec
 
 

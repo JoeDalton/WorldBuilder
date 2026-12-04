@@ -111,14 +111,13 @@ from world_builder.climate import (
     genera_spec,
     weather_spec,
 )
-from world_builder.clouds.cloud import CloudSettings, CloudType
+from world_builder.clouds.cloud import CloudSettings
 from world_builder.clouds.cover import TAG as COVER_TAG
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.light_volume import CloudLightVolumes
 from world_builder.clouds.planet import PlanetClouds, check_layers
 from world_builder.clouds.shadow_map import CloudShadowMaps
-from world_builder.clouds.weather import WeatherSpec
 from world_builder.depth import ReversedDepthCamera, system_far, view_size
 from world_builder.display import FrameCap
 from world_builder.gravity import Gravity
@@ -530,13 +529,10 @@ def _clouds_of(look: BodyLook) -> CloudsLook | None:
     return look.climate.weather.clouds
 
 
-def _cloud_specs(
-    look: BodyLook, settings: CloudSettings
-) -> tuple[WeatherSpec, GeneraSpec | None]:
-    """:returns: the engine's weather and genera of a body with clouds (no
-    genera under the cumulus cap: one cumulus field)"""
-    weather = weather_spec(look.climate, look.spec)
-    return weather, genera_spec(look.climate, weather, settings)
+def _genera_of(look: BodyLook, settings: CloudSettings) -> GeneraSpec:
+    """:returns: the engine's clouds by genus of a body with clouds (its
+    weather's)"""
+    return genera_spec(look.climate, weather_spec(look.climate, look.spec), settings)
 
 
 class World:
@@ -642,14 +638,11 @@ class World:
                 # Before anything is built (PlanetClouds checks it too), as
                 # the genera at every cap: a file runs at every quality
                 every = CloudSettings(genera="all")
-                _, genera = _cloud_specs(look, every)
                 try:
                     check_layers(
-                        CloudType.CONVECTIVE,
+                        _genera_of(look, every),
                         _clouds_of(look).convective_base_altitude_m,
-                        True,
                         look.atmosphere.height_m,
-                        genera,
                     )
                 except ValueError as error:
                     raise ValueError(f"{look.name}: {error}") from None
@@ -1045,29 +1038,22 @@ class World:
 
     def _make_clouds(self, look: BodyLook, atmosphere: int, body: Body) -> PlanetClouds:
         cl = _clouds_of(look)
-        weather, genera = _cloud_specs(look, self.settings.clouds)
         light = cl.lighting
         clouds = PlanetClouds(
             self.app.render,
             look.spec.radius_m,
             self.executor,
+            _genera_of(look, self.settings.clouds),
             position=look.position_m,
             atmospheres=self.atmospheres,
             atmosphere=atmosphere,
-            # Under the cumulus cap, one cumulus field (no genera, no towers)
-            cloud_type=CloudType.CUMULUS if genera is None else CloudType.CONVECTIVE,
             altitude_m=cl.convective_base_altitude_m,
-            cirrus=True,
-            high_slab_m=cl.cirrus_family.slab_m,
-            planet=look.spec,
-            weather=weather,
             seed=clouds_seed(cl, look.spec),
             settings=self.settings.clouds,
             sun_brightness=light.cloud_sunlight_gain,
             sky_strength=light.cloud_skylight_gain,
             sky_occlusion=light.cloud_base_skylight,
             exposure=look.exposure,
-            genera=genera,
             wind=cl.motion,
             clock=self._clock,
         )

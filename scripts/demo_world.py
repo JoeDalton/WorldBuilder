@@ -49,8 +49,7 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     , / .      FSR 1 sharper / softer (RCAS, 0.1 stop steps)
     N          native (scale 1, no AA, no FSR) and back
     V          auto-exposure on / off (off: the home planet's look, as tuned)
-    C          the star's corona: its file's field, the other, none (to
-               compare the dipole field with the random rays)
+    C          the star's corona off / on (as its file has it)
     H          the star's chromosphere off / on (as its file has it)
     P          the star's prominences off / on (as its file has them)
     ] / [      the game clock twice / half as fast (the clouds' wind, morph
@@ -100,7 +99,6 @@ from world_builder.post import (  # noqa: E402
 )
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
-from world_builder.sky.corona import CoronaField  # noqa: E402
 from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.world_file import shipped_start  # noqa: E402
 
@@ -769,27 +767,17 @@ class WorldDemo(ShowBase):
     def _corona_name(self) -> str:
         disc = self.world.world.star_disc
         if disc is None or disc.corona is None:
-            return "none"
-        return disc.corona.magnetic_field_shape.value
+            return "off"
+        return "on"
 
     def _cycle_corona(self) -> None:
-        """The star's corona: its file's field, the other one, none, and
-        back (live, the look's other knobs kept)."""
+        """The star's corona off, or back as its file has it (live)."""
         world = self.world.world
         disc = world.star_disc
         star = None if world.star is None else world.star.look.star
         if disc is None or star is None or star.corona is None:
             return
-        own = star.corona
-        other = replace(
-            own,
-            magnetic_field_shape=CoronaField.RAYS
-            if own.magnetic_field_shape is CoronaField.DIPOLE
-            else CoronaField.DIPOLE,
-        )
-        cycle = [own, other, None]
-        at = next((i for i, c in enumerate(cycle) if c == disc.corona), 2)
-        disc.set_corona(cycle[(at + 1) % len(cycle)])
+        disc.set_corona(None if disc.corona is not None else star.corona)
         print(f"corona: {self._corona_name()}")
 
     def _chromosphere_name(self) -> str:

@@ -1,8 +1,7 @@
 // A planet's low clouds, raymarched (clouds.march): the view (the reversed
 // camera's whole range) in one march, at a fraction of its resolution. The
-// density field, its lighting and the far field are the billboards' and the
-// deck's (cloud_field.glsl, cloud_shading.glsl); the march replaces their
-// overdraw: each pixel steps along its own ray through the slab, from the near
+// density field, its lighting and the far field are shared with the deck
+// (cloud_field.glsl, cloud_shading.glsl): each pixel steps along its own ray through the slab, from the near
 // plane to the scene (the view's depth, last frame's), and stops once the
 // cloud is opaque: a
 // cloud near the camera spares the march the clouds behind it.
@@ -826,7 +825,7 @@ float interleavedGradient(vec2 pixel) {
 // where a pixel spans more than the clouds' features, their expected
 // coverage (the deck's) as a homogeneous slab whose vertical crossing takes
 // the deck's alpha. Out: how much of its own self-shadowing the sample keeps
-// (shading: 0 its averages, cloudRadiance) and its far coverage.
+// (shading: 0 its averages, cloudRadianceAt) and its far coverage.
 float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
                    out float shading, out float farCoverage) {
     if (((uGenusMask >> g) & 1) == 0) {
@@ -1316,8 +1315,7 @@ void main() {
     if ((uCloudDebug & 8) != 0) {
         colour = vec3(0.8);
     } else {
-        // No air of its own planet in front of the cloud, unlike the
-        // billboards': a marched cloud keeps its own colour at any distance
+        // No air of its own planet in front of the cloud: a marched cloud keeps its own colour at any distance
         // (atmosphere.md, "Clouds at the horizon"). The sun's reddening is in
         // its light already. Another planet's air (the camera's, this planet
         // seen from its ground) dims it and adds its light, as over that

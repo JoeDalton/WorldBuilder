@@ -51,10 +51,9 @@ from world_builder.clouds.noise import (
 )
 from world_builder.terrain.chart import TangentFrame
 
-#: The boil's rate by genus name or cloud type, metres a second (how fast the
+#: The boil's rate by genus name, metres a second (how fast the
 #: fine detail rises through the cloud); a key not listed: DEFAULT_BOIL_MPS.
 BOIL_MPS = {
-    "cumulus": 1.5,
     "convective": 2.0,
     "cumulonimbus": 3.0,
     "stratocumulus": 0.3,
@@ -386,7 +385,7 @@ class CloudMotion:
         octave 2's drift, octave 3's, octave 4's and the billows' (the
         march's, at *detail_scale* times octave 1's frequency).
 
-        :param key: its genus's name or cloud type (:data:`BOIL_MPS`)
+        :param key: its genus's name (:data:`BOIL_MPS`)
         """
         if self.time_s == 0.0:
             return np.zeros((MOTION_ROWS, 3))

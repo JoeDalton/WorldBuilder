@@ -1,8 +1,8 @@
 """
 noise.py — The cloud density field, as data.
 
-A cloud type's shape is ONE continuous world-space density function that every
-billboard fragment of that type samples (shaders/cloud_field.glsl, included by
+A cloud type's shape is ONE continuous world-space density function that the
+march samples (shaders/cloud_field.glsl, included by cloud_march.glsl and
 cloud.frag). This module owns that function: the tileable noise octave it is built
 from, the per-type parameters that shape it (:class:`DensityField`), and a NumPy
 evaluator that reproduces the shader's result exactly over a planet
@@ -11,8 +11,8 @@ drawn. It also owns the coverage calibration (:func:`sphere_column_peaks`), the
 phase function and the packing of a type into the shaders' ``layerParams``
 (:func:`pack_layer_params`).
 
-Density must be a function of world position ALONE — never per cloud — or
-overlapping billboards disagree about where the boundary is. Design notes:
+Density must be a function of world position ALONE — never per cloud — so the
+march, its bakes and the CPU agree about where the boundary is. Design notes:
 docs/source/clouds.md.
 """
 
@@ -39,8 +39,8 @@ NOISE_LATTICE = 16
 NOISE_FEATURE = NOISE_SIZE / NOISE_LATTICE
 
 # Per-octave offsets, so the octaves never re-align into a grid. MUST match
-# OCTAVE_n_OFFSET in cloud_field.glsl (a test reads the shader), or billboards get
-# placed where the shader draws no cloud.
+# OCTAVE_n_OFFSET in cloud_field.glsl (a test reads the shader), or the CPU's
+# twins see cloud where the shader draws none.
 OCTAVE_OFFSETS = (
     (0.0, 0.0, 0.0),
     (0.31, 0.73, 0.19),
@@ -291,8 +291,8 @@ class CloudOptics:
     multiple_scattering sky-coloured, NOT phase-weighted fill for shadowed cloud
     powder_strength     empirical darkening of optically thin cloud (0 = off)
     powder_length       metres turning LOCAL density into the powder's optical depth
-    max_optical_depth   cap on what one billboard contributes, so a quad never
-                        becomes a hard-edged opaque blob
+    max_optical_depth   cap on the deck's optical depth (its alpha), so the far
+                        field never becomes a hard-edged opaque sheet
     forward_gain        brightness looking into the sun, relative to side-on (1)
     backward_gain       brightness with the sun behind you, relative to side-on
     forward_anisotropy  forward lobe's Henyey-Greenstein g: the falloff SHAPE only;
@@ -1014,7 +1014,7 @@ def pack_layer_params(
     """Flatten one type into its LAYER_VEC4S rows of the layerParams array.
 
     The row layout IS the contract with cloud_field.glsl's getField; change
-    them together. Row 10's first component is free (the billboards' aspect).
+    them together. Row 10's first component is free.
 
     :param spec: a resolved field
     :param extinction: optical depth per metre of path at density 1 (the
@@ -1044,8 +1044,8 @@ def pack_layer_params(
             spec.octave_weights,
             (*spec.offset, spec.threshold[1]),
             (spec.slab[0], spec.slab[1], spec.base_ramp, spec.top_erosion),
-            # Two extinctions: the billboard sum's, and the FIELD's for the sun
-            # march, a continuous integral that must not be scaled by 1/phi.
+            # Two extinctions: the view ray's, and the FIELD's for the sun
+            # march, a continuous integral.
             (extinction, spec.density, o.octave_gain, o.octave_attenuation),
             (spec.top_exponent, gain, bias, o.max_optical_depth),
             (o.sun_steps, o.sun_step_length, o.shadow_strength, o.multiple_scattering),
@@ -2272,90 +2272,6 @@ def sun_depth_from_map(
         octave_mean=octave_mean,
     )
     return np.where(valid, local + tail, 0.0)
-
-
-#: cloud_field.glsl's CLOUD_FAR_STEP and CLOUD_FAR_STEPS: the far segment's
-#: steps (:func:`far_cloud_depth`), metres, and their most.
-CLOUD_FAR_STEP = 600.0
-CLOUD_FAR_STEPS = 12
-
-
-def far_cloud_depth(
-    volume: np.ndarray,
-    spec: DensityField,
-    optics: CloudOptics,
-    points: np.ndarray,
-    sun_dirs: np.ndarray,
-    radius: float,
-    reach: float,
-    shift_at: Callable[[np.ndarray], np.ndarray] | None = None,
-    octave_mean: float | None = None,
-    depth_at: Callable[[np.ndarray], np.ndarray] | None = None,
-    spread_at: Callable[[np.ndarray], np.ndarray] | None = None,
-) -> np.ndarray:
-    """The shader's ``cloudFarDepth``: the clouds along the sun's ray from
-    points (in or under the slab) past their own march (``sun_steps`` of
-    ``sun_step_length``) out to *reach* metres, or to where the ray leaves
-    the slab's top, in steps of about :data:`CLOUD_FAR_STEP`, the weather
-    (and the cell octave) taken where the segment starts.
-
-    :param volume: the noise octave (quantised, to match the GPU)
-    :param spec: a resolved field (the billboards' layer's)
-    :param optics: its optics (its march, step and shadow strength)
-    :param points: (..., 3) planet-frame positions
-    :param sun_dirs: (..., 3) unit directions toward the sun (broadcast)
-    :param radius: sea-level radius, metres
-    :param reach: how far along the ray, metres (0: nothing)
-    :param shift_at: the weather's fbm shift at planet-frame positions
-        ((m, 3) -> (m,)), taken where the segment starts; None = none
-    :param octave_mean: the noise's mean; None = *volume*'s
-    :param depth_at: the convective depth there, the same way; None = 0
-    :param spread_at: the anvil shelf's spread there, the same way; None =
-        no shelf
-    :returns: (...) optical depth
-    """
-    _require_resolved(spec)
-    points = np.asarray(points, dtype=np.float64)
-    dirs = np.broadcast_to(np.asarray(sun_dirs, dtype=np.float64), points.shape)
-    if octave_mean is None:
-        octave_mean = float(volume.mean())
-    near = max(optics.sun_steps, 0) * optics.sun_step_length
-    base, thickness = spec.slab
-    outer = radius + base + thickness
-    r = np.linalg.norm(points, axis=-1)
-    b = np.sum(points * dirs, axis=-1)
-    leave = -b + np.sqrt(np.maximum((outer - r) * (outer + r) + b * b, 0.0))
-    end = np.minimum(reach, leave)
-    alive = (r < outer) & (end > near) & (reach > near)
-    steps = np.clip(np.ceil((end - near) / CLOUD_FAR_STEP), 1, CLOUD_FAR_STEPS)
-    step_length = np.where(alive, end - near, 0.0) / steps
-    start = points + dirs * near
-    k = np.arange(CLOUD_FAR_STEPS)
-    positions = (
-        start[..., None, :]
-        + dirs[..., None, :] * ((k + 0.5) * step_length[..., None])[..., None]
-    )
-    h = (np.linalg.norm(positions, axis=-1) - radius - base) / max(thickness, 1e-3)
-    coords = field_coords(positions, spec)
-    pair = march_pairs(volume, coords, spec)
-
-    def at(sample):
-        if sample is None:
-            return np.zeros(points.shape[:-1])
-        return np.reshape(sample(start.reshape(-1, 3)), points.shape[:-1])
-
-    convective = at(depth_at)
-    origin = field_coords(start, spec)
-    cell = cell_shift(volume, spec, origin, convective, octave_mean)
-    shelf = None
-    if spec.anvil and spread_at is not None:
-        shelf = (at(spread_at), cell)
-    density = _march_density(
-        spec, h, pair, at(shift_at) + cell, octave_mean, convective, shelf
-    )
-    density = np.where(k < steps[..., None], density, 0.0).sum(axis=-1)
-    depth = density * step_length * spec.density * optics.shadow_strength
-    return np.where(alive, depth, 0.0)
 
 
 def ground_shadow_table(

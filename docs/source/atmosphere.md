@@ -328,10 +328,10 @@ Its shader shows:
 
 A planet's clouds are one part, `clouds.planet.PlanetClouds` (a
 `ClimateLook`'s clouds in a `World`): the **volume** (`clouds.march.CloudMarch`), the low clouds,
-cumulus by default (any cloud type, or the [genera](clouds.md#genera)),
+the [genera](clouds.md#genera) (the convective clouds alone at LOW and MID),
 raymarched from the ground to orbit ([the raymarch](clouds.md#the-raymarch)),
-with a deck sphere (`clouds.deck`) for the sea's reflection, and optionally
-(`cirrus=True`) high cirrus above them in the march's high layer
+with a deck sphere (`clouds.deck`) for the sea's reflection, and the
+weather's high cirrus above them (`GeneraSpec.cirrus_weather`) in the march's high layer
 ([Cirrus](#cirrus)). Everything below up to "Clouds at the horizon" is about
 the low clouds. (Until 2026-11-15 they could also be drawn as billboard
 shells near the camera and the deck beyond; until Task 24 of the cloud
@@ -555,7 +555,7 @@ misses the other air costs a sphere test; the home clouds are unchanged.
 
 ### Cirrus
 
-High cirrus over the cumulus (`PlanetClouds(cirrus=True)`, always in a
+High cirrus over the low clouds (`GeneraSpec.cirrus_weather`, always in a
 `World` with clouds) is drawn by the march's **high
 layer** ([clouds.md, "The high layer"](clouds.md#the-high-layer)): thin ice
 cloud in a slab of its own, 11-12.5 km up (`genera.HIGH_SLAB`), crossed in

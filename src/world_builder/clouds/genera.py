@@ -529,8 +529,8 @@ class GeneraSpec:
     :ivar high_slab_m: their slab, (base, thickness) above sea level, metres
     :ivar cirrus_weather: the cirrus covers the weather's cirrus cover too
         (:func:`weather.cirrus_cover_map`), not only its features: the march
-        draws the planet's cirrus (``PlanetClouds(cirrus=True)`` sets it, as
-        a world's clouds always); False = its features alone (the showcase)
+        draws the planet's cirrus (a world's clouds always do:
+        ``climate.genera_spec``); False = its features alone (the showcase)
     :ivar weather_nimbostratus: the stratus thickens into the weather's
         nimbostratus (:data:`WEATHER_GENERA`); False = the weather's stratus
         and stratocumulus alone (``CloudSettings.weather_nimbostratus``, off
@@ -555,29 +555,6 @@ class GeneraSpec:
     high_slab_m: tuple[float, float] = HIGH_SLAB
     cirrus_weather: bool = False
     weather_nimbostratus: bool = True
-
-
-def weather_cirrus(
-    weather: WeatherSpec, high_slab_m: tuple[float, float] = HIGH_SLAB
-) -> GeneraSpec:
-    """The high layer of a march without genera (one cloud type): the
-    weather's cirrus alone (:attr:`GeneraSpec.cirrus_weather`), no genus,
-    no feature. Only its high layer is read (:func:`high_genera`,
-    :func:`coverage_cube`'s cube B, :func:`high_wind_cube`).
-
-    :param weather: the weather whose cirrus cover and upper wind it follows
-    :param high_slab_m: the high layer's slab, (base, thickness) above sea
-        level, metres
-    """
-    return GeneraSpec(
-        weather,
-        features=(),
-        genera=(),
-        background=False,
-        high=("cirrus",),
-        high_slab_m=high_slab_m,
-        cirrus_weather=True,
-    )
 
 
 def high_genera(spec: GeneraSpec, covered: bool = False) -> list[tuple[str, int]]:

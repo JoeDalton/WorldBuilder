@@ -22,7 +22,7 @@
 
 uniform int  uAtmoCount;
 // Samples per atmosphere along a view ray: per pixel, and in the per-vertex
-// marches (stars, cloud billboards). Quality knobs
+// marches (the stars). Quality knobs
 // (world_builder.atmosphere.AtmosphereSettings).
 uniform int  uAtmoSteps;
 uniform int  uAtmoVertexSteps;
@@ -341,13 +341,7 @@ void atmoSegment(int i, vec3 dir, float tmax, vec3 sunDir, int steps,
         vec3 view = exp(-(betaR * depthR + betaMExt * depthM + betaO * depthO));
         vec3 direct = vec3(0.0);
         if (lit > 0.0) {
-#ifdef ATMO_ANALYTIC_SUN
-            float curve = max(uAtmoExtra[i].y, 1.0);
-            vec2 sun = atmoDepthToward(rs, cosSun, R, vec2(Hr, Hm), curve);
-            vec3 toSun = exp(-(betaR * sun.x + betaMExt * sun.y));
-#else
             vec3 toSun = atmoTransmittance(i, rs, cosSun);
-#endif
             direct = view * toSun * (lit * eclipse * ring);
 #ifdef ATMO_GOD_RAYS
             direct *= atmoGodRays(i, ps, sunDir);

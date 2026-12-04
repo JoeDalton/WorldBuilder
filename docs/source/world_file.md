@@ -294,8 +294,8 @@ climate:                          # ClimateLook; null: none (a body without terr
 
 The weather decides the genera (stratus to cumulonimbus, the cirrus family
 above) and where each is; `CloudSettings.genera` caps which are drawn at all:
-`cumulus` (the low and mid presets: one cumulus field on the weather's
-cover, no genera and no tower pins, the cheapest), `stratiform` (high: the
+`convective` (the low and mid presets: the convective clouds alone, tower
+pins included, the cheapest), `stratiform` (high: the
 convective clouds and the stratus family), `all` (ultra). The weather's
 cirrus is drawn under every cap, at `cirrus_family`'s slab. The clouds take
 the body's `exposure`, and move with the game's clock ([Motion](clouds.md#motion)),

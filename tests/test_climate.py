@@ -166,8 +166,8 @@ def test_genera_spec_takes_the_clouds_knobs():
 @pytest.mark.parametrize(
     ("level", "cap"),
     [
-        (QualityLevel.LOW, "cumulus"),
-        (QualityLevel.MID, "cumulus"),
+        (QualityLevel.LOW, "convective"),
+        (QualityLevel.MID, "convective"),
         (QualityLevel.HIGH, "stratiform"),
         (QualityLevel.ULTRA, "all"),
     ],
@@ -176,11 +176,9 @@ def test_genera_cap_sets_the_drawn_genera(level, cap):
     settings = CloudSettings.preset(level)
     assert settings.genera == cap
     spec = genera_spec(CLIMATE, weather_spec(CLIMATE, PLANET), settings)
-    if GENERA_CAPS[cap] is None:  # one cumulus field: no genera
-        assert spec is None
-    else:
-        assert spec.genera == GENERA_CAPS[cap]
-        assert spec.genera[0] == "convective"
+    assert spec.genera == GENERA_CAPS[cap]
+    assert spec.genera[0] == "convective"
+    assert spec.cirrus_weather
 
 
 def test_a_climate_without_clouds_has_no_genera():

@@ -1,9 +1,7 @@
 // The cloud density field and the sun march through it, shared by the
-// fragment stage (cloud.frag) and the planet billboards' vertex stage
-// (cloud_sphere.vert: the layer parameters, sunDir, uCloudDebug). Include with
-// #pragma include. noise.py mirrors the density on the CPU (fbm,
-// density_on_sphere), which is what billboard placement runs on, and the sun
-// march (sun_optical_depth_on_sphere), which the far deck's lighting table is
+// march (cloud_march.glsl), its bakes and the deck (cloud.frag). Include
+// with #pragma include. noise.py mirrors the density on the CPU (fbm,
+// density_on_sphere), and the sun march (sun_optical_depth_on_sphere), which the far deck's lighting table is
 // averaged from (deck_light_table).
 uniform sampler3D cloudNoise;    // one tileable octave of value noise, R8
 // The clouds' motion (clouds.motion; docs/superpowers/specs/
@@ -42,14 +40,18 @@ uniform float planetRadius;      // sea-level radius
 // convective depth, a = the anvil shelf's spread (clouds.genera; 0 in a
 // two-channel map).
 uniform samplerCube weatherMap;
-// A/B switches for profiling (bits, 0 = normal): 1 no sun march, 2 no
-// atmosphere, 4 two octaves only, 8 flat colour after the density; the
-// raymarch's: 16 its steps per pixel, red over the budget, 32 no billows, 64 the
-// clouds' light from the sun march, not the shadow maps, 128 where the steps go
-// (red empty air, green cloud, blue the budget), 256 no lighting, 512 the
-// clouds' light from the shadow maps and the sky's by the height ramp, not
-// the light volume, 1024 the light volume's whole chord toward the sun, not
-// the sun march's window, 2048 no diffuse fade, 4096 no edge widening.
+// A/B switches for profiling and comparisons (bits, 0 = normal;
+// PlanetClouds.set_debug, cloud_bench.py --cloud-debug): 1 no sun march,
+// 4 two octaves only, 8 flat colour after the density; the raymarch's: 16 its
+// steps per pixel, red over the budget, 32 no billows, 64 the clouds' light
+// from the sun march, not the shadow maps, 128 where the steps go (red empty
+// air, green cloud, blue the budget), 256 no lighting, 512 the clouds' light
+// from the shadow maps and the sky's by the height ramp, not the light
+// volume, 1024 the light volume's whole chord toward the sun, not the sun
+// march's window, 2048 no diffuse fade, 4096 no edge widening, 8192 a
+// recipe genus's own sun depth, not its table's, 16384 a far pixel's cover
+// the weather's coverage alone (no macro edges or thinning), 32768 no
+// empty-space skipping. (Bit 2 is free.)
 uniform int   uCloudDebug;
 // The far clouds' averages, by the sun's cosine (x, from deckLightCosMin to
 // 1) and the weather's coverage (y): the deck's lighting
@@ -131,7 +133,7 @@ struct Field {
     float topExponent;
     float shadowGain;       // noise.shadow_calibration
     float shadowBias;
-    float extinction;       // per BILLBOARD
+    float extinction;       // the view ray's
     float fieldExtinction;  // the field's own, for the sun march and powder
     vec4  shellFade;        // (fadeInLo, fadeInHi, fadeOutLo, fadeOutHi), metres
     int   sunSteps;
@@ -331,7 +333,7 @@ float hgPhase(float x, float g) {
 const float BACKWARD_G = -0.4;
 
 // weights: (forward, backward, isotropic, forward anisotropy), as
-// noise.phase_weights solves them. Shared by the billboards and the cirrus.
+// noise.phase_weights solves them. Shared by the low clouds and the cirrus.
 float lobePhase(vec4 weights, float x) {
     // Clamped as a last guard: a negative radiance renders as a dark hole.
     return max(0.0,
@@ -1257,36 +1259,6 @@ vec2 skyChordAt(vec3 start, vec3 dir, vec2 distance, out float summed) {
         summed += chord;
     }
     return before;
-}
-
-// The clouds far along the sun's ray from a cloud at p (planet frame): the
-// optical depth from where the cloud's own march stops (sunSteps steps of
-// sunStepLength) out to reach metres, or to where the ray leaves the
-// slab's top if sooner, in steps of about CLOUD_FAR_STEP (at most
-// CLOUD_FAR_STEPS): a low sun's ray runs along the slab for kilometres,
-// through the clouds sunward. The weather is taken where the segment
-// starts. Slowly varying across a billboard, so taken at its centre
-// (cloud_sphere.vert). noise.far_cloud_depth on the CPU.
-const float CLOUD_FAR_STEP = 600.0;
-const int CLOUD_FAR_STEPS = 12;
-float cloudFarDepth(Field f, vec3 p, vec3 dir, float reach) {
-    float near = float(max(f.sunSteps, 0)) * f.sunStepLength;
-    vec3 start;
-    float chord;
-    if (reach <= near || !cloudShadowChord(f, p, dir, start, chord)) {
-        return 0.0;
-    }
-    // From p, inside or under the slab: the ray leaves the top at its
-    // chord's end (enter + chord from p).
-    float leave = length(start - p) + chord;
-    float end = min(reach, leave);
-    if (end <= near) {
-        return 0.0;
-    }
-    int steps = clamp(int(ceil((end - near) / CLOUD_FAR_STEP)), 1, CLOUD_FAR_STEPS);
-    vec3 from = p + dir * near;
-    return slabOpticalDepthAt(f, from, dir, (end - near) / float(steps), steps,
-                              weatherAt(from));
 }
 
 // One cloud shadow map at a point of the base's sphere (unit dir): its

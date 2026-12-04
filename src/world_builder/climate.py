@@ -21,7 +21,7 @@ The engine takes the weather apart (:func:`weather_spec`,
 :func:`genera_spec`): the weather is a :class:`clouds.weather.WeatherSpec`,
 the clouds by genus a :class:`clouds.genera.GeneraSpec` whose genera the
 weather decides and the quality settings cap (:data:`GENERA_CAPS`; the
-lowest draws one cumulus field instead). Positions are latitude and
+lowest the convective clouds alone). Positions are latitude and
 longitude: a planet's origin is lat 0, lon 0; angles are compass bearings
 (degrees clockwise from north).
 """
@@ -67,11 +67,10 @@ __all__ = [
 Pairs = tuple[tuple[float, float], ...]
 
 #: The genera drawn under each value of ``CloudSettings.genera`` (the
-#: weather decides where each is), the cirrus family above each: None, no
-#: genera (one cumulus field on the weather's cover, the cheapest; the tower
-#: pins are not drawn); the convective clouds and the stratus family; all.
-GENERA_CAPS: dict[str, tuple[str, ...] | None] = {
-    "cumulus": None,
+#: weather decides where each is), the cirrus family above each: the
+#: convective clouds alone (the cheapest); with the stratus family; all.
+GENERA_CAPS: dict[str, tuple[str, ...]] = {
+    "convective": ("convective",),
     "stratiform": ("convective", "stratus", "stratocumulus", "nimbostratus"),
     "all": GeneraSpec.__dataclass_fields__["genera"].default,
 }
@@ -381,10 +380,9 @@ def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
 
 def genera_spec(
     climate: ClimateLook, weather: WeatherSpec, settings: CloudSettings
-) -> GeneraSpec | None:
+) -> GeneraSpec:
     """:returns: the engine's clouds by genus for *climate*: the genera
-    *settings* allow (:data:`GENERA_CAPS`), its towers, its slabs; None
-    under the cumulus cap (one cumulus field, no genera)
+    *settings* allow (:data:`GENERA_CAPS`), its towers, its slabs
 
     :raises ValueError: a climate without clouds
     """
@@ -392,8 +390,6 @@ def genera_spec(
     if clouds is None:
         raise ValueError("a climate without clouds has no genera")
     genera = GENERA_CAPS[settings.genera]
-    if genera is None:
-        return None
     radius = weather.planet.radius_m
     return GeneraSpec(
         weather,

@@ -66,7 +66,6 @@ uniform int       uSeaDebug;   // 0 normal, 1 N, 2 reflUV, 3 fresnel, 4 worldgri
                                // clipping, 8 FM phase field, 9 octaves resolved,
                                // 10 unresolved slope spread, 11 octaves evaluated,
                                // 12 depth
-uniform int       uWaveOff;    // debug: 1 = skip small-wave normal, swell only
 // Colour by depth: on/off (the tint and its depth are the terrain's
 // uShallowWater and uShallowDepth).
 uniform int       uDepthColourOn;
@@ -369,9 +368,6 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
         // whole slope variance for the fresnel.
         N       = vec3(0.0, 0.0, 1.0);
         waveVar = uTailVar[0];
-    } else if (uWaveOff == 1) {
-        N       = vec3(0.0, 0.0, 1.0);
-        waveVar = 0.0;
     } else {
         int  warpIter = int(mix(1.0, 4.0, lodFactor));
         vec2 warp     = domainWarp(wp, warpIter, WARP_STRENGTH * lodFactor);

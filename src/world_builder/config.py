@@ -95,6 +95,10 @@ _MOVED: dict[tuple[str, str], str] = {
     ),
     ("PlanetSpec", "reference_lat_deg"): "gone: the origin is lat 0, lon 0",
     ("PlanetSpec", "reference_lon_deg"): "gone: the origin is lat 0, lon 0",
+    **{
+        ("CoronaLook", key): "gone: the corona is always the dipole field's"
+        for key in ("field", "streamers", "magnetic_field_shape", "ray_contrast")
+    },
     ("BodyLook", "clouds"): (
         "now climate.weather.clouds, the weather climate.weather, the genera's "
         "keys in the clouds (cloud_type and cirrus gone: the weather decides)"
@@ -143,8 +147,6 @@ RENAMED: dict[tuple[str, str], str] = {
     ("StarSurfaceLook", "spot_cover"): "sunspot_coverage",
     ("MagmaLook", "flow_scale"): "steering_noise_scale",
     ("CoronaLook", "falloff"): "falloff_exponent",
-    ("CoronaLook", "field"): "magnetic_field_shape",
-    ("CoronaLook", "streamers"): "ray_contrast",
     ("CoronaLook", "helmet"): "helmet_brightening",
     ("CoronaLook", "holes"): "polar_hole_light",
     ("CoronaLook", "plumes"): "polar_plume_contrast",

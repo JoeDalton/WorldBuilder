@@ -1,7 +1,7 @@
 """The star's corona (world_builder.sky.corona, sky/shaders/corona.glsl,
 shaders/envelope.glsl): its look, its line-of-sight integral against a
 numerical one, the dipole field's structure, and the shader read back
-against its NumPy twins in both fields."""
+against its NumPy twins."""
 
 import math
 from dataclasses import replace
@@ -13,12 +13,16 @@ from test_atmosphere_tables import _evaluate
 from world_builder.atmosphere import Atmospheres
 from world_builder.config import from_config, to_config
 from world_builder.sky import corona as twin
-from world_builder.sky.corona import CoronaField, CoronaLook
+from world_builder.sky.corona import CoronaLook
 from world_builder.sky.sun import SHADER_PATH
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/corona.glsl"\n'
+#: No structure: the open field's light 1 everywhere, no helmets, no plumes
 PLAIN = CoronaLook(
-    magnetic_field_shape=CoronaField.RAYS, ray_contrast=0.0, reach_radii=1e9
+    helmet_brightening=0.0,
+    polar_hole_light=1.0,
+    polar_plume_contrast=0.0,
+    reach_radii=1e9,
 )
 
 
@@ -55,7 +59,6 @@ def _sphere(n, seed=0):
         ({"gain_light": -1.0}, "gain_light"),
         ({"helmet_brightening": -1.0}, "helmet_brightening"),
         ({"colour": (1.0, -0.1, 1.0)}, "colour"),
-        ({"magnetic_field_shape": "dipole"}, "magnetic_field_shape"),
     ],
 )
 def test_a_bad_corona_is_refused(kwargs, message):
@@ -63,13 +66,18 @@ def test_a_bad_corona_is_refused(kwargs, message):
         CoronaLook(**kwargs)
 
 
-def test_a_corona_is_read_from_a_file_with_its_field():
-    look = CoronaLook(
-        magnetic_field_shape=CoronaField.RAYS, colour=(1.0, 0.9, 0.8), tilt_deg=20.0
-    )
-    data = to_config(look)
-    assert data["magnetic_field_shape"] == "rays"
-    assert from_config(CoronaLook, data) == look
+def test_a_corona_is_read_from_a_file():
+    look = CoronaLook(colour=(1.0, 0.9, 0.8), tilt_deg=20.0)
+    assert from_config(CoronaLook, to_config(look)) == look
+
+
+@pytest.mark.parametrize(
+    "key", ["field", "streamers", "magnetic_field_shape", "ray_contrast"]
+)
+def test_the_rays_keys_are_refused_as_gone(key):
+    data = {**to_config(CoronaLook()), key: "rays" if "field" in key else 0.5}
+    with pytest.raises(ValueError, match="dipole"):
+        from_config(CoronaLook, data)
 
 
 # ── the integral ─────────────────────────────────────────────────────────────
@@ -190,23 +198,6 @@ def test_the_dipole_tilts_warps_and_has_plumes():
     assert plumed.std() > 0.05 and plumed.min() >= 0.0
 
 
-def test_the_fields_differ_and_rays_is_the_old_corona():
-    """The switch changes the look; rays is the streamer noise of the ray's
-    nearest point, as the corona was."""
-    o = np.array([0.0, -10.0, 0.0])
-    d = np.array([0.15, math.sqrt(1 - 0.0225), 0.0])
-    tc = float(-(o @ d))
-    h = float(np.linalg.norm(o + d * tc))
-    rays = CoronaLook(magnetic_field_shape=CoronaField.RAYS)
-    dipole = CoronaLook()
-    plain = replace(rays, ray_contrast=0.0)
-    a = twin.corona(o, d, h, tc, rays, 12)
-    b = twin.corona(o, d, h, tc, dipole, 12)
-    c = twin.corona(o, d, h, tc, plain, 12)
-    assert a != pytest.approx(b, rel=0.05)
-    assert a != pytest.approx(c, rel=1e-3) and c > 0.0
-
-
 # ── the shader ───────────────────────────────────────────────────────────────
 
 
@@ -230,9 +221,8 @@ def _vec(values):
     return "vec4(" + ", ".join(repr(float(v)) for v in values) + ")"
 
 
-@pytest.mark.parametrize("field", list(CoronaField))
-def test_the_shader_s_corona_is_the_twin(window, tmp_path, field):
-    look = CoronaLook(magnetic_field_shape=field)
+def test_the_shader_s_corona_is_the_twin(window, tmp_path):
+    look = CoronaLook()
     inputs = twin.shader_inputs(look)
     got = []
     rays = _rays(32, 6)
@@ -247,7 +237,7 @@ const vec3 D = vec3({float(d[0])!r}, {float(d[1])!r}, {float(d[2])!r});
         expression = (
             f"vec3(sunCorona(O, D, {h!r}, {tc!r}, {_vec(inputs['uCorona'])}, "
             f"{_vec(inputs['uCoronaDipole'])}, {_vec(inputs['uCoronaShape'])}, "
-            f"{inputs['uCoronaField']}, 12, {look.seed}u), 0.0, 0.0)"
+            f"12, {look.seed}u), 0.0, 0.0)"
         )
         result = _evaluate(
             window, tmp_path, Atmospheres(), expression, np.zeros((1, 4)), prelude

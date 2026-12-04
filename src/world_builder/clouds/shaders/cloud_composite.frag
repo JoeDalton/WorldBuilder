@@ -15,9 +15,8 @@ uniform sampler2D uDistance;   // the cloud's distance from the camera, km, 0 no
 uniform vec2 uDownscale;       // the view's pixels per pixel of theirs, across and up
 uniform int uDepthScale;       // view pixels per texel of the scene's depth (1)
 // The scene's depth (the view's own, last frame's: the same depth space as
-// gl_FragDepth here), and 1 to cut the cloud's depth at it.
+// gl_FragDepth here), the cloud's depth cut at it.
 uniform sampler2D uSceneDepth;
-uniform int uSceneDepthCut;
 uniform mat4 p3d_ProjectionMatrix;
 uniform mat4 p3d_ProjectionMatrixInverse;
 
@@ -48,10 +47,8 @@ void main() {
     // lagged distance put them behind the ground they hang over, and the
     // depth test cut them (90 % of a stratus lost; the edge against the
     // mountains sliding). The scene's depth does not lag.
-    if (uSceneDepthCut != 0) {
-        float scene = texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy) / uDepthScale, 0).r;
-        depth = depthNoFartherThan(depth, scene);
-    }
+    float scene = texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy) / uDepthScale, 0).r;
+    depth = depthNoFartherThan(depth, scene);
     gl_FragDepth = depth;
     fragColour = cloudFlashed(cloud, distance / 1000.0);
 }

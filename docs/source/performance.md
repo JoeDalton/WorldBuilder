@@ -456,7 +456,7 @@ GPU after every timed frame (a one-pixel read back), so a frame is CPU plus
 GPU in series, and the difference between two runs is the difference in
 work. Its options: `--size`, `--offscreen`, `--quality
 low|mid|high|ultra` (the whole world's preset), a `--<part>-quality` per
-part over it (`--clouds-quality`, `--ocean-quality`, ...), `--no-clouds`, `--cloud-debug BITS` (cloud.frag's `uCloudDebug`: 1 no
+part over it (`--clouds-quality`, `--ocean-quality`, ...), `--no-clouds`, `--cloud-debug BITS` (cloud_field.glsl's `uCloudDebug`: 1 no
 sun march, 4 two octaves only, 8 flat colour), `--frames
 N`. `flight_bench.py` takes the same.
 

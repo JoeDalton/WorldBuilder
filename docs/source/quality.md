@@ -194,7 +194,6 @@ the old key, so an old save keeps its value.
 |---|---|---|---|---|---|---|---|
 | `march_steps` | Raymarch steps | live | 8 to 256 steps | 24 | 40 | 64 | 96 |
 | `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Half |
-| `march_refresh_moving` (advanced) | Raymarch: faster refresh in motion | live | on / off | off | off | off | off |
 | `march_scale` | Lighting | live | 0.25 to 2 x | 0.44 | 0.67 | 1 | 1.5 |
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
 | `octave_bands` (advanced) | Detail distance | rebuild | 1 to 6 bands | 4 | 4 | 4 | 4 |
@@ -249,7 +248,6 @@ the old key, so an old save keeps its value.
 | `local_map_size` | Nearby ridges' shadows | rebuild | off, 512, 1024, 2048 nodes | off | 512 | 1024 | 2048 |
 | `local_map_spacing` (advanced) | Nearby ridges' detail | rebuild | 20 to 200 m | 50 | 50 | 50 | 50 |
 | `cloud_map_size` | Cloud shadow maps | rebuild | off, 512, 1024, 2048 px | off | 512 | 1024 | 2048 |
-| `cloud_far_reach` | Clouds' long shadows | live | 0 to 10000 m | 0 | 2000 | 4000 | 8000 |
 | `object_shadows` | Objects' shadows | live | on / off | off | on | on | on |
 | `caster_map_size` | Objects' shadow detail | rebuild | 512, 1024, 2048, 4096 px | 512 | 1024 | 2048 | 4096 |
 | `caster_soft_samples` (advanced) | Objects' soft shadows | live | 0 to 8 samples | 0 | 3 | 4 | 6 |

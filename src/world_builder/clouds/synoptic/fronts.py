@@ -11,7 +11,7 @@ instead: the cold front starts away from the warm one, meeting it in a
 T-bone, and the warm front bends back poleward and west round the centre.
 
 Every front is stored with its cold side on its left, so a signed distance
-(:func:`front_distance`) is positive on the cold side: the warm front runs
+(:func:`front_query`'s) is positive on the cold side: the warm front runs
 from the triple point east, the cold front from its tip back to the triple
 point.
 
@@ -212,12 +212,6 @@ def overshoot(points: np.ndarray, polyline: np.ndarray) -> np.ndarray:
     before = (points - polyline[0]) @ head
     after = (points - polyline[-1]) @ tail
     return np.maximum(np.maximum(before, after), 0.0)
-
-
-def front_distance(points_local: np.ndarray, polyline: np.ndarray) -> np.ndarray:
-    """:returns: the signed distance of *points_local* to the front, positive
-    on its cold side (its left), in the polyline's units"""
-    return front_query(points_local, polyline)[0]
 
 
 def length(polyline: np.ndarray) -> float:

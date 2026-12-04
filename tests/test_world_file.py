@@ -19,7 +19,7 @@ import world_builder
 from world_builder.asteroids.spec import KeepOut
 from world_builder.config import ConfigError, load_yaml, parse_yaml, to_config
 from world_builder.shadows import SUN_ANGULAR_RADIUS
-from world_builder.sky.corona import CoronaField, CoronaLook
+from world_builder.sky.corona import CoronaLook
 from world_builder.sky.prominences import ProminenceLook
 from world_builder.sky.sun import ChromosphereLook
 from world_builder.sun import SOLAR_RADIUS_M, StarGeometry
@@ -184,7 +184,7 @@ def test_a_star_and_the_home_are_written_and_read_back():
             reference_distance_m=1.5e11,
             brightness_curve_points=((2.0, 0.5), (10.0, 1.0)),
             surface=SOLAR_SURFACE,
-            corona=CoronaLook(magnetic_field_shape=CoronaField.RAYS, reach_radii=5.0),
+            corona=CoronaLook(reach_radii=5.0),
             prominences=ProminenceLook(alive_count=3),
             chromosphere=ChromosphereLook(height_radii=0.004),
         ),
@@ -746,10 +746,10 @@ def test_every_shipped_world_s_cloud_layers_fit(path, monkeypatch):
     """The weather's genera (at every cap) and the cirrus family fit
     between the ground and the air's top, in every shipped world: the world
     refuses them otherwise (World's own check, before anything is built)."""
-    from world_builder.clouds.cloud import CloudSettings, CloudType
+    from world_builder.clouds.cloud import CloudSettings
     from world_builder.clouds.planet import check_layers
     from world_builder.quality import QualityLevel
-    from world_builder.world import _cloud_specs, _clouds_of
+    from world_builder.world import _clouds_of, _genera_of
 
     data = load_yaml(path)
     if isinstance(data, dict) and "terrain" in data:  # a body file
@@ -765,12 +765,8 @@ def test_every_shipped_world_s_cloud_layers_fit(path, monkeypatch):
         if clouds is None:
             continue
         for level in QualityLevel:
-            _, genera = _cloud_specs(look, CloudSettings.preset(level))
             check_layers(  # as World._make_clouds draws them
-                CloudType.CUMULUS if genera is None else CloudType.CONVECTIVE,
+                _genera_of(look, CloudSettings.preset(level)),
                 clouds.convective_base_altitude_m,
-                True,
                 look.atmosphere.height_m,
-                genera,
-                clouds.cirrus_family.slab_m,
             )

@@ -97,8 +97,8 @@ parts. (A world *file* has no defaults: see `world_file.md`.)
   - `ground_ambient_light` and `exposure`: the terrain's sky light and tonemap.
 - **The clouds** (`ClimateLook.weather.clouds`, a `CloudsLook`): the world
   builds `PlanetClouds` with the weather's genera (capped by
-  `CloudSettings.genera`; the `cumulus` cap of the low and mid presets
-  draws one cumulus field instead, without genera), the cirrus family above
+  `CloudSettings.genera`; the `convective` cap of the low and mid presets
+  draws the convective clouds alone), the cirrus family above
   them, the clouds' light gains, and the body's `exposure` (the sky's
   tonemap: one exposure, so hazed clouds match the sky behind them). The
   cirrus's slab (`cirrus_family.base_altitude_m` and `thickness_m`,

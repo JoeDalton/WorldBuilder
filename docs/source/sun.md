@@ -211,29 +211,23 @@ leaves it (`envelopeArc`), walked in the angle theta of s = h tan(theta)
 dtheta: smooth however near the camera or the body, so `corona_steps` (8 to
 16) are enough. A gas giant's haze would reuse that frame with a model of
 its own (scattering, where the corona only emits). The corona's model,
-`sky/shaders/corona.glsl` (`sunCorona`), gives each step its structure, by
-`magnetic_field_shape`:
-
-- **`rays`**: the old corona: a noise of the direction where the ray passes
-  nearest the star, brighter toward the equator (`ray_contrast`: its
-  contrast).
-- **`dipole`** (shipped): the shape of a dipole magnetic field, its axis
-  `tilt_deg` off the star's pole. A point's field line tops out at
-  r / sin^2(colatitude): where that is under the `cusp_radii` (2.5, the
-  Sun's), the loops are closed and bright (1 + `helmet_brightening`): the helmets, their
-  edges soft (fading over tops from 0.6 to 1.4 cusps). Past the cusp the
-  field is open: only the streamer sheet round the magnetic equator stays
-  bright (`streamer_sheet_half_width`, folded by `streamer_sheet_fold`); elsewhere the coronal holes
-  (`polar_hole_light`), with thin `polar_plume_contrast` along their radial lines. The folds' and
-  plumes' noises are read once a ray (where it passes nearest the star): two
-  noises a step cost +1.3 to +1.9 ms at 2560 x 1440 near the sun; read once,
-  the dipole costs what the rays do at 3 radii (1.73 against 1.69 ms for the
-  sky pass) and +0.3 ms at 10 (1.11 against 0.79).
+`sky/shaders/corona.glsl` (`sunCorona`), gives each step its structure: the
+shape of a dipole magnetic field, its axis `tilt_deg` off the star's pole. A
+point's field line tops out at r / sin^2(colatitude): where that is under
+the `cusp_radii` (2.5, the Sun's), the loops are closed and bright (1 +
+`helmet_brightening`): the helmets, their edges soft (fading over tops from
+0.6 to 1.4 cusps). Past the cusp the field is open: only the streamer sheet
+round the magnetic equator stays bright (`streamer_sheet_half_width`, folded
+by `streamer_sheet_fold`); elsewhere the coronal holes (`polar_hole_light`),
+with thin `polar_plume_contrast` along their radial lines. The folds' and
+plumes' noises are read once a ray (where it passes nearest the star): two
+noises a step cost +1.3 to +1.9 ms at 2560 x 1440 near the sun; read once,
+the corona costs 1.73 ms for the sky pass at 3 radii and 1.11 ms at 10.
 
 `gain_light` is its light just past the limb, a share of the disc's;
 `colour` tints it (white: the star's light, as the real corona scatters
-it). `demo_world.py`'s C cycles the file's field, the other one and none,
-live (`StarImpostor.set_corona`), to compare them.
+it). `demo_world.py`'s C turns it off and back on, live
+(`StarImpostor.set_corona`).
 
 ## The magma
 
