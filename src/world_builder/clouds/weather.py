@@ -227,6 +227,49 @@ def sample_cube(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
     return value.reshape(shape + cube.shape[3:])
 
 
+def _bspline_weights(t: np.ndarray) -> np.ndarray:
+    """The cubic B-spline's four weights at fractions *t*: (..., 4)."""
+    t2, t3 = t * t, t * t * t
+    return np.stack(
+        [
+            (1.0 - 3.0 * t + 3.0 * t2 - t3) / 6.0,
+            (4.0 - 6.0 * t2 + 3.0 * t3) / 6.0,
+            (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) / 6.0,
+            t3 / 6.0,
+        ],
+        axis=-1,
+    )
+
+
+def sample_cube_smooth(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
+    """A cube map through a cubic B-spline over its texels, as
+    cloud_field.glsl's ``cubeBSpline`` reads the convective weather: 4 x 4
+    texels about each point, clamped to its face (the GPU's taps past its
+    edge read the next face: they differ within two texels of a seam).
+
+    :param cube: (6, n, n, ...) as :func:`sample_cube`'s
+    :param dirs: (..., 3) directions (any length)
+    :returns: (...) or (..., channels)
+    """
+    dirs = np.asarray(dirs, dtype=np.float64)
+    shape = dirs.shape[:-1]
+    size = cube.shape[1]
+    face, row, column = directions_to_texels(dirs.reshape(-1, 3), size)
+    y, x = row - 0.5, column - 0.5
+    y0, x0 = np.floor(y).astype(np.int64), np.floor(x).astype(np.int64)
+    wy, wx = _bspline_weights(y - y0), _bspline_weights(x - x0)
+    value = 0.0
+    for j in range(4):
+        rows = np.clip(y0 - 1 + j, 0, size - 1)
+        for i in range(4):
+            columns = np.clip(x0 - 1 + i, 0, size - 1)
+            w = wy[:, j] * wx[:, i]
+            if cube.ndim == 4:
+                w = w[:, None]
+            value = value + w * cube[face, rows, columns]
+    return np.asarray(value).reshape(shape + cube.shape[3:])
+
+
 def _padded_bilinear(cube: np.ndarray, face, row, column) -> np.ndarray:
     size = cube.shape[1] - 2
     y = np.clip(row + 0.5, 0.0, size + 1.0)

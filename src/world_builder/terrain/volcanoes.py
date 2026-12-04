@@ -57,6 +57,14 @@ GULLY_OCTAVES = 5
 #: The ground's small relief on the cone, times its own (a tenth of 2.5, the
 #: first try's; 1 at the base, where the cone meets the plain)
 DETAIL_GAIN = 0.25
+#: The cone's outline: its radius varies round it by these harmonics of the
+#: angle about its centre (count, amplitude against the base radius), at
+#: phases of the volcano's own; round within OUTLINE_CRATER crater radii
+#: (its rim and lake stay circles), wholly irregular by twice that
+OUTLINE_HARMONICS = ((2, 0.06), (3, 0.045), (5, 0.025))
+OUTLINE_CRATER = 1.5
+#: The most the outline reaches past the base radius (a share of it)
+OUTLINE_MAX = sum(a for _, a in OUTLINE_HARMONICS)
 #: The gullies' noise seed, against the planet's
 _SEED_GULLY = 7919
 
@@ -135,6 +143,17 @@ class Volcano:
         """The highest it rises above the ground at its centre, metres."""
         return max(self.rim_height_m, self.height_m) + GULLY_DEPTH * self.height_m
 
+    def outline(self, theta: np.ndarray) -> np.ndarray:
+        """Its outline's radius against the base radius at angles *theta*
+        about its centre (radians from east, toward north): 1 plus a few
+        harmonics (:data:`OUTLINE_HARMONICS`), at phases of its own."""
+        out = np.ones_like(np.asarray(theta, dtype=np.float64))
+        for k, (count, amplitude) in enumerate(OUTLINE_HARMONICS):
+            h = math.sin(self.lat_deg * 12.9898 + self.lon_deg * 78.233 + k * 37.719)
+            phase = 2.0 * math.pi * ((h * 43758.5453) % 1.0)
+            out = out + amplitude * np.cos(count * theta + phase)
+        return out
+
     def cone_height(self, x: np.ndarray | float) -> np.ndarray | float:
         """The cone's height (no crater, no gullies) at *x* base radii."""
         x = np.clip(x, 0.0, 1.0)
@@ -169,31 +188,35 @@ def volcano_relief(
     centre = volcano.centre
     reach = volcano.base_radius_m / radius_m  # radians
     cosine = dirs @ centre
-    near = cosine > math.cos(min(reach, math.pi))
+    near = cosine > math.cos(min(reach * (1.0 + OUTLINE_MAX), math.pi))
     if not np.any(near):
         return elevation
     out = np.array(elevation, dtype=np.float64, copy=True)
     d = dirs[near]
     angle = np.arccos(np.clip(cosine[near], -1.0, 1.0))
-    x = angle / reach  # base radii from the centre
-    level = smoothstep(1.0, LEVEL_INNER, x)
-    small = np.zeros(len(d)) if detail is None else np.asarray(detail)[near]
-    ground = (out[near] - small) * (1.0 - level) + base_m * level
-    # The small relief on top, rougher up the cone, none in the crater (its
-    # floor stays under its lake)
-    r_crater = x * volcano.base_radius_m / volcano.crater_radius_m
-    rough = 1.0 + (DETAIL_GAIN - 1.0) * smoothstep(1.0, 0.5, x)
-    ground = ground + small * rough * smoothstep(0.8, 1.4, r_crater)
-    cone = volcano.cone_height(x)
-
-    # Gullies down the flanks: noise round the cone (its angle about the
-    # centre), stretched along the radius, deepest mid-flank.
+    r_crater = angle * radius_m / volcano.crater_radius_m  # crater radii
+    # The angle about the centre: the outline's, the gullies'
     east = np.cross((0.0, 0.0, 1.0), centre)
     if np.linalg.norm(east) < 1e-9:  # a pole
         east = np.array([1.0, 0.0, 0.0])
     east /= np.linalg.norm(east)
     north = np.cross(centre, east)
     theta = np.arctan2(d @ north, d @ east)
+    # Base radii from the centre, against its outline there: round about
+    # the crater, irregular down the flanks
+    irregular = smoothstep(OUTLINE_CRATER, 2.0 * OUTLINE_CRATER, r_crater)
+    x = angle / reach / (1.0 + (volcano.outline(theta) - 1.0) * irregular)
+    level = smoothstep(1.0, LEVEL_INNER, x)
+    small = np.zeros(len(d)) if detail is None else np.asarray(detail)[near]
+    ground = (out[near] - small) * (1.0 - level) + base_m * level
+    # The small relief on top, rougher up the cone, none in the crater (its
+    # floor stays under its lake)
+    rough = 1.0 + (DETAIL_GAIN - 1.0) * smoothstep(1.0, 0.5, x)
+    ground = ground + small * rough * smoothstep(0.8, 1.4, r_crater)
+    cone = volcano.cone_height(x)
+
+    # Gullies down the flanks: noise round the cone (its angle about the
+    # centre), stretched along the radius, deepest mid-flank.
     ring = volcano.base_radius_m
     wavelength = 2.0 * math.pi * ring / GULLY_COUNT
     points = np.stack(

@@ -357,10 +357,60 @@ float heightOf(vec3 p) {
     return length(p) - planetRadius;
 }
 
+// A cube map at direction p (any length) through a cubic B-spline over its
+// texels (weather.sample_cube_smooth), not bilinear: a small feature's
+// contours (a cumulonimbus's 6 km disc on 1.85 km texels) round, not
+// diamonds along the texels. Four bilinear fetches (the B-spline's 4 x 4
+// texels in pairs: Sigg and Hadwiger, GPU Gems 2, ch. 20), in the plane of
+// p's face, where its texels are a regular grid (a tap past the face's edge
+// reads the next face's, the cube's seamless filter).
+vec4 cubeBSpline(samplerCube tex, vec3 p) {
+    vec3 a = abs(p);
+    // The face's axis (n) and its plane's two (u, v), as coordinates
+    vec3 n;
+    vec2 uv;
+    if (a.x >= a.y && a.x >= a.z) {
+        uv = p.yz / a.x; n = vec3(sign(p.x), 0.0, 0.0);
+    } else if (a.y >= a.z) {
+        uv = p.xz / a.y; n = vec3(0.0, sign(p.y), 0.0);
+    } else {
+        uv = p.xy / a.z; n = vec3(0.0, 0.0, sign(p.z));
+    }
+    float size = float(textureSize(tex, 0).x);
+    // In texels from the first texel's centre
+    vec2 c = (uv * 0.5 + 0.5) * size - 0.5;
+    vec2 i = floor(c);
+    vec2 f = c - i;
+    vec2 f2 = f * f;
+    vec2 f3 = f2 * f;
+    vec2 w0 = (1.0 - 3.0 * f + 3.0 * f2 - f3) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
+    vec2 w2 = (1.0 + 3.0 * f + 3.0 * f2 - 3.0 * f3) / 6.0;
+    vec2 w3 = f3 / 6.0;
+    vec2 g0 = w0 + w1;
+    vec2 g1 = w2 + w3;
+    // The pairs' bilinear taps, back in the face's plane
+    vec2 h0 = ((i - 1.0 + w1 / g0) + 0.5) / size * 2.0 - 1.0;
+    vec2 h1 = ((i + 1.0 + w3 / g1) + 0.5) / size * 2.0 - 1.0;
+    vec3 x0, x1, y0, y1;
+    if (n.x != 0.0) {
+        x0 = vec3(n.x, h0.x, 0.0); x1 = vec3(n.x, h1.x, 0.0);
+        y0 = vec3(0.0, 0.0, h0.y); y1 = vec3(0.0, 0.0, h1.y);
+    } else if (n.y != 0.0) {
+        x0 = vec3(h0.x, n.y, 0.0); x1 = vec3(h1.x, n.y, 0.0);
+        y0 = vec3(0.0, 0.0, h0.y); y1 = vec3(0.0, 0.0, h1.y);
+    } else {
+        x0 = vec3(h0.x, 0.0, n.z); x1 = vec3(h1.x, 0.0, n.z);
+        y0 = vec3(0.0, h0.y, 0.0); y1 = vec3(0.0, h1.y, 0.0);
+    }
+    return g0.y * (g0.x * texture(tex, x0 + y0) + g1.x * texture(tex, x1 + y0))
+         + g1.y * (g0.x * texture(tex, x0 + y1) + g1.x * texture(tex, x1 + y1));
+}
+
 // The weather at a planet-frame position: (its fbm shift, the convective
-// depth, the anvil shelf's spread), one fetch.
+// depth, the anvil shelf's spread), smooth (cubeBSpline).
 vec3 weatherAt(vec3 p) {
-    return texture(weatherMap, p).gba;
+    return cubeBSpline(weatherMap, p).gba;
 }
 
 // The clouds' local top, as a share of the slab (noise.top_fraction).
@@ -1032,7 +1082,7 @@ bool cloudShadowMarch(Field f, samplerCube weatherCube, vec3 p, vec3 dir, int ma
     if (maxSteps <= 0 || !cloudShadowChord(f, p, dir, start, chord)) {
         return false;
     }
-    weather = texture(weatherCube, start).gba;
+    weather = cubeBSpline(weatherCube, start).gba;
     chord = cloudChordToTop(f, start, dir, weather, chord);
     if (chord <= 0.0) {
         return false;
@@ -1081,7 +1131,7 @@ int genusShadowLayer(int genus) {
 // others' their channel of coverage cube A or B (row 13's x: 1 or 2).
 float genusCoverageAt(int genus, vec3 p) {
     if (genus == 0) {
-        return texture(weatherMap, p).r;
+        return cubeBSpline(weatherMap, p).r;
     }
     vec4 row = layerParams[genus * GENUS_VEC4S + LAYER_VEC4S];
     vec4 cover = row.x > 1.5 ? texture(genusCoverB, p) : texture(genusCoverA, p);
@@ -1096,7 +1146,7 @@ float genusCoverageAt(int genus, vec3 p) {
 // thick end's share (RECIPE_FAMILY: FAMILY_SHARE_CHANNEL of its cube).
 vec4 genusWeatherAt(int genus, vec3 p) {
     if (genus == 0) {
-        return texture(weatherMap, p);
+        return cubeBSpline(weatherMap, p);
     }
     vec4 row = layerParams[genus * GENUS_VEC4S + LAYER_VEC4S];
     vec4 cover = row.x > 1.5 ? texture(genusCoverB, p) : texture(genusCoverA, p);

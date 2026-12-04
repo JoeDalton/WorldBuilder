@@ -61,7 +61,7 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
   volcanoes:                      # volcanoes pinned at lat/lon (Volcano); leave out for none
     # base_radius_m: the cone's radius at its base; height_m: its summit above the ground at its centre;
     # crater_radius_m, crater_depth_m: the crater at the summit; kind: dormant, lava_river or erupting
-    - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 14000.0, height_m: 3500.0, crater_radius_m: 1200.0, crater_depth_m: 450.0, kind: erupting}
+    - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 14000.0, height_m: 2500.0, crater_radius_m: 1200.0, crater_depth_m: 450.0, kind: erupting}
     - {lat_deg: -5.2, lon_deg: 30.4, base_radius_m: 9000.0, height_m: 2800.0, crater_radius_m: 700.0, crater_depth_m: 220.0, kind: lava_river}
     - {lat_deg: -8.2, lon_deg: 33.2, base_radius_m: 7000.0, height_m: 2000.0, crater_radius_m: 500.0, crater_depth_m: 160.0, kind: lava_river}
     - {lat_deg: -4.4, lon_deg: 28.6, base_radius_m: 6000.0, height_m: 1800.0, crater_radius_m: 600.0, crater_depth_m: 300.0, kind: dormant}
@@ -176,14 +176,14 @@ lava:                             # its sea of lava (LavaLook); leave out for no
     pulse_m: 60.0                 # the pulses' spacing down a rivulet, metres
   spatter:                        # incandescent bombs thrown from the craters' lakes (LavaSpatter); leave out for none
     bombs: 1200                   # an erupting volcano's bombs a cycle (a lava_river one's 30 %)
-    launch_speed_mps: [40.0, 110.0]  # (slowest, fastest) launch, metres a second
+    launch_speed_mps: [80.0, 220.0]  # (slowest, fastest) launch, metres a second
     spread_deg: 20.0              # the widest a bomb leaves the vertical, degrees
-    gravity_mps2: 9.81            # what pulls them down, metres a second squared
+    gravity_mps2: 39.24           # what pulls them down, m/s2 (4 g: twice as fast on the same arcs)
     size_m: [1.5, 6.0]            # (smallest, largest) a bomb's size, metres
     bursts: 6                     # the bursts a cycle throws them in
-    cycle_s: 24.0                 # the cycle, seconds (>= 2 x the fastest launch / gravity)
+    cycle_s: 12.0                 # the cycle, seconds (>= 2 x the fastest launch / gravity)
     vent_share: 0.25              # how far from the crater's centre they leave, a share of the lake's radius
-    cooling_s: 15.0               # from bright orange to dull red, seconds
+    cooling_s: 7.5                # from bright orange to dull red, seconds
     gain: 6.0                     # their light, times the lava's emission_gain
     max_distance_m: 60000.0       # drawn within this distance of their vent, metres
 ground_ambient_light: [0.5, 0.15, 0.07]  # the sky light on its ground, linear: the sky's with air, next to nothing without

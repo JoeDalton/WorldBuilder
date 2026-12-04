@@ -31,7 +31,7 @@ from world_builder.clouds.light_volume import (
     smooth_volume,
     voxel_positions,
 )
-from world_builder.clouds.weather import WeatherSpec, sample_cube
+from world_builder.clouds.weather import WeatherSpec, sample_cube, sample_cube_smooth
 from world_builder.terrain.chart import TangentFrame
 from world_builder.world_file import load_planet
 
@@ -124,7 +124,7 @@ def _shade(genus, field=None):
             return lambda p: genus_weather_at(cube, index, table, p)[1]
         if weather.shape[-1] <= k:
             return None
-        return lambda p: sample_cube(weather[..., k], p)
+        return lambda p: sample_cube_smooth(weather[..., k], p)
 
     optics = genus._deck_optics
     optics = replace(optics, sun_step_length=optics.sun_step_length * STEP_SCALE)

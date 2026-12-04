@@ -13,6 +13,7 @@ from world_builder.config import ConfigError, from_config, to_config
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS, Planet
 from world_builder.terrain.volcanoes import (
     DETAIL_GAIN,
+    OUTLINE_MAX,
     Volcano,
     VolcanoKind,
     volcano_relief,
@@ -54,7 +55,7 @@ def test_a_cone_on_flat_ground_has_its_crater_and_rim():
     # Down the flanks to the ground, which is untouched past the base
     flank = (xs > 1.5 * crater_x) & (xs < 1.0)
     assert np.all(np.diff(h[flank]) < 1.0)
-    assert np.allclose(h[xs > 1.0], 100.0)
+    assert np.allclose(h[xs > 1.0 + OUTLINE_MAX], 100.0)  # its widest outline
 
 
 def test_the_ground_under_it_is_levelled_to_its_centre_s():
@@ -156,3 +157,31 @@ def test_volcanoes_are_optional_in_a_file_and_read_back():
     config["volcanoes"][0].pop("crater_depth_m")
     with pytest.raises(ConfigError, match="crater_depth_m: is required"):
         from_config(type(spec), config)
+
+
+def _ring(volcano: Volcano, x: float, count: int = 72) -> np.ndarray:
+    """Directions round the volcano's centre, *x* base radii out."""
+    centre = volcano.centre
+    east = np.cross((0.0, 0.0, 1.0), centre)
+    east /= np.linalg.norm(east)
+    north = np.cross(centre, east)
+    theta = np.linspace(0.0, 2.0 * np.pi, count, endpoint=False)
+    angle = x * volcano.base_radius_m / RADIUS
+    side = np.cos(theta)[:, None] * east + np.sin(theta)[:, None] * north
+    return np.cos(angle) * centre + np.sin(angle) * side
+
+
+def test_a_cone_is_not_quite_round_but_its_crater_is():
+    """Its outline wanders round it (a few low harmonics), by up to
+    OUTLINE_MAX of its radius; its crater's rim stays a circle."""
+    flat = np.full(72, 100.0)
+    flank = volcano_relief(VOLCANO, _ring(VOLCANO, 0.6), flat, 100.0, RADIUS, 1, None)
+    spread = flank.max() - flank.min()
+    assert spread > 0.05 * VOLCANO.height_m  # not a circle down the flanks
+    crater_x = VOLCANO.crater_radius_m / VOLCANO.base_radius_m
+    rim = volcano_relief(
+        VOLCANO, _ring(VOLCANO, crater_x), flat, 100.0, RADIUS, 1, None
+    )
+    assert rim.max() - rim.min() < 0.1 * spread  # the gullies' alone
+    outline = VOLCANO.outline(np.linspace(0.0, 2.0 * np.pi, 360))
+    assert 1.0 - OUTLINE_MAX <= outline.min() < outline.max() <= 1.0 + OUTLINE_MAX

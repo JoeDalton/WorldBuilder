@@ -50,6 +50,7 @@ from world_builder.clouds.noise import (
 )
 from world_builder.clouds.weather import (
     sample_cube,
+    sample_cube_smooth,
 )
 from world_builder.terrain.cubesphere import CubeGrid
 
@@ -375,7 +376,7 @@ def genus_sun_depth(
             return lambda p: genus_weather_at(cube, index, table, p)[1]
         if weather.shape[-1] <= k:
             return None
-        return lambda p: sample_cube(weather[..., k], p)
+        return lambda p: sample_cube_smooth(weather[..., k], p)  # cubeBSpline
 
     return cloud_shadow_on_sphere(
         _noise(genus._seed),

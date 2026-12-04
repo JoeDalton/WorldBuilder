@@ -354,14 +354,14 @@ bodies:
         pulse_m: 60.0             # their spacing
       spatter:                    # LavaSpatter; leave out for none
         bombs: 1200               # an erupting volcano's a cycle
-        launch_speed_mps: [40.0, 110.0]
+        launch_speed_mps: [80.0, 220.0]
         spread_deg: 20.0          # the widest from the vertical
-        gravity_mps2: 9.81
+        gravity_mps2: 39.24       # 4 g: quicker arcs, as high
         size_m: [1.5, 6.0]
         bursts: 6                 # the bursts a cycle
-        cycle_s: 24.0             # at least 2 x the fastest launch / gravity
+        cycle_s: 12.0             # at least 2 x the fastest launch / gravity
         vent_share: 0.25          # vents within this share of the lake's radius
-        cooling_s: 15.0           # bright orange to dull red
+        cooling_s: 7.5            # bright orange to dull red
         gain: 6.0                 # times emission_gain
         max_distance_m: 60000.0   # drawn within this of the vent
 ```
@@ -372,7 +372,7 @@ bodies:
 - **A volcano** is a concave cone with gullies, laid on the ground at its
   centre, with a crater and a rim at its summit. The ground's ranges and
   hills are levelled under it; its small relief is kept, softened on the cone,
-  none in the crater. Its
+  none in the crater. Its outline is not quite round (a few lobes), its crater is. Its
   `kind` says what else it does: `dormant` nothing, `lava_river` holds a
   lake low in its crater (under half its depth from the rim) and sends a
   river down from a vent on its flank, `erupting` holds the same lake and,
