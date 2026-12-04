@@ -27,7 +27,7 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     mountain_octaves: 8           # their fractal detail (fbm octaves)
     mountain_height_m: 6000.0     # height of the tallest crests
     mountain_mask_wavelength_m: 140000.0  # at least ~3x the mountain wavelength, or a range is a single ridge
-    mountain_coverage_bias: 0.35  # raises (positive) or lowers the share of land that is mountain range
+    mountain_coverage_bias: 0.7   # raises (positive) or lowers the share of land that is mountain range
     tectonic_plate_count: 20      # tectonic plates; 0 = none, the ranges then come from the noise mask alone
     plate_warp_wavelength_m: 500000.0  # the warp bending plate edges (scaled); keep the ratio near 0.06
     plate_warp_amplitude_m: 30000.0  # how far it bends them (scaled; amplitude / wavelength near 0.06)
@@ -50,10 +50,10 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     table_top_relief_m: 25.0      # gentle hills on the tables' tops, metres
     hills_wavelength_m: 14000.0   # the hills' size, metres (not scaled)
     hills_octaves: 5              # their fractal detail (fbm octaves)
-    hills_height_m: 450.0         # their height, metres
+    hills_height_m: 1000.0        # their height, metres
     detail_wavelength_m: 900.0    # the small relief's size, metres (not scaled)
     detail_octaves: 8             # its fractal detail (fbm octaves)
-    detail_height_m: 55.0         # its height, metres
+    detail_height_m: 90.0         # its height, metres
     planetary_feature_scale: null  # multiplier of the planetary-scale lengths; null = radius / REFERENCE_RADIUS_M
   stamps: []                      # hand-made heightmaps (Stamp), in order
   paints: []                      # biome paint masks (Paint), in order
@@ -68,23 +68,23 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
     - {lat_deg: 26.0, lon_deg: 119.0, base_radius_m: 18000.0, height_m: 5500.0, crater_radius_m: 1500.0, crater_depth_m: 600.0, kind: erupting}
   biome_tints:                    # per-biome albedo multipliers, linear (BiomeTints); leave out for the materials' own colours
     snow: [1.0, 1.0, 1.0]         # snow (none here: too hot)
-    rock: [0.11, 0.105, 0.1]      # rock and cliffs: black basalt
+    rock: [0.066, 0.074, 0.085]   # rock and cliffs: black basalt (its warm grey brought to about 0.01 neutral)
     grass: [1.0, 1.0, 1.0]        # grass (none: barren)
     forest: [1.0, 1.0, 1.0]       # forest floor (none: barren)
-    desert: [0.12, 0.115, 0.11]   # the barren lowlands: grey-black ash
-    beach: [0.09, 0.085, 0.08]    # the shore: black sand
+    desert: [0.023, 0.04, 0.14]   # the barren lowlands: dark grey ash (the orange sand brought to about 0.016, a little cool against the orange sun)
+    beach: [0.019, 0.024, 0.052]  # the shore: black sand (about 0.016, a little cool)
 density_kg_m3: 5514.0             # kg/m3 (or mass)
 atmosphere:                       # its air; null = airless (needs terrain)
   height_m: 60000.0               # top of the atmosphere above the ground radius
-  rayleigh_per_m: [7.0e-06, 5.0e-06, 3.5e-06]  # rayleigh scattering (r, g, b): blue sky, red sunsets
+  rayleigh_per_m: [3.5e-06, 2.9e-06, 2.4e-06]  # rayleigh scattering (r, g, b): blue sky, red sunsets
   rayleigh_height_m: 8000.0       # its scale height
-  mie_per_m: 1.8e-05              # mie (aerosol) scattering: haze, the glow around the sun
-  mie_extinction_per_m: 2.6e-05   # mie extinction (scattering plus absorption)
+  mie_per_m: 6.0e-06              # mie (aerosol) scattering: haze, the glow around the sun
+  mie_extinction_per_m: 9.0e-06   # mie extinction (scattering plus absorption)
   mie_height_m: 3000.0            # its scale height
   mie_anisotropy: 0.8             # mie anisotropy (forward scattering, 0-1)
-  scattered_sunlight_gain: 18.0   # radiance scale of the scattered sunlight
+  scattered_sunlight_gain: 14.0   # radiance scale of the scattered sunlight
   multiple_scattering_gain: 1.0   # scale of the light scattered more than once
-  ground_albedo: 0.1              # the ground's reflectance, bouncing sunlight back into the air (in the multiple scattering)
+  ground_albedo: 0.04             # the ground's reflectance, bouncing sunlight back into the air (in the multiple scattering)
   ozone_per_m: [2.0e-07, 1.2e-06, 3.0e-06]  # the ozone layer's absorption (r, g, b) per metre at its peak
   ozone_altitude_m: 25000.0       # its peak's altitude
   ozone_width_m: 15000.0          # its half-width: a tent, 0 beyond the peak +- this
@@ -117,11 +117,11 @@ climate:                          # its temperatures, humidity and weather (Clim
       stratus_base_altitude_m: 900.0  # the stratiform clouds' base above sea level, metres
       cover:                      # how much of the sky the low and middle clouds cover, and where (CloudCoverLook)
         background_by_latitude: null  # (|latitude| degrees, coverage) control points of the fair-weather background; null: the planet's own
-        background_bias: 0.25     # added to the background: + cloudier, - clearer (0.1: about 10 points)
+        background_bias: -0.3     # added to the background: + cloudier, - clearer (0.1: about 10 points)
         edge_softness: 0.1        # the half-width of the cover's threshold: small, sharp-edged decks; large, a softer cover
         dry_air_factor: 0.8       # what the background is multiplied by where the air is dry
         hot_desert_loss: 0.0      # the share of the cover hot, dry land loses
-        over_sea_gain: 0.15       # the cover added over the sea
+        over_sea_gain: 0.05       # the cover added over the sea
         windward_slope_gain: 0.3  # the cover added on a steep windward slope of humid land (taken in the lee)
         windward_slope_scale: 0.03  # the slope along the wind (rise / run) giving 76 % of it
         terrain_smoothing_wavelength_m: 60000.0  # the smallest relief and climate features the cover follows, metres
@@ -141,7 +141,7 @@ climate:                          # its temperatures, humidity and weather (Clim
         cloud_sunlight_gain: 2.8  # the clouds' direct sunlight gain
         cloud_skylight_gain: 0.35  # the clouds' ambient sky light weight
         cloud_base_skylight: 0.55  # the share of sky light reaching the clouds' base
-        cloud_albedo: [0.36, 0.34, 0.33]  # the clouds' colour, linear: what they send back times it (1: white; ash: grey)
+        cloud_albedo: [0.1, 0.095, 0.09]  # the clouds' colour, linear: what they send back times it (1: white; ash: grey)
 ocean: null                       # its sea of water's near look; null: none (its lowlands hold lava: below)
 lava:                             # its sea of lava (LavaLook); leave out for none
   magma:                          # the lava's flowing, glowing surface (MagmaLook)
@@ -149,9 +149,9 @@ lava:                             # its sea of lava (LavaLook); leave out for no
     contrast: 1.0                 # brightness: 1 physical (the cool crust black), less brighter
     scales:                       # in priority order; size in metres here
       # size: a feature's width (metres); weight: its share of the heat; period_s: one cycle of its flow
-      - {size_radii: 300.0, weight: 1.0, period_s: 180.0}   # rafts of crust and the channels between
-      - {size_radii: 45.0, weight: 0.6, period_s: 40.0}     # cracks in the crust
-      - {size_radii: 8.0, weight: 0.35, period_s: 12.0}     # the fine crackle, near
+      - {size_radii: 300.0, weight: 1.0, period_s: 11.25}  # rafts of crust and the channels between
+      - {size_radii: 45.0, weight: 0.6, period_s: 2.5}    # cracks in the crust
+      - {size_radii: 8.0, weight: 0.35, period_s: 0.75}   # the fine crackle, near
     flow_texels: 2.0              # how far a cycle slides it along its slope (texels; a feature 4)
     steering_noise_scale: 10.0    # its steering noise this many times larger
     seed: 5                       # the scales' rotations' and repeat breakers' seed, in [0, 2^31)
@@ -165,5 +165,5 @@ lava:                             # its sea of lava (LavaLook); leave out for no
     max_distance_m: 3000.0        # how far the heat is seen, metres (it fades out toward it)
     rise_px: 60.0                 # how far above the hot ground the air shimmers, pixels of a 1440-line view
     speed: 1.5                    # the eddies' drift upward, their size a second
-ground_ambient_light: [0.28, 0.13, 0.08]  # the sky light on its ground, linear: the sky's with air, next to nothing without
+ground_ambient_light: [0.5, 0.15, 0.07]  # the sky light on its ground, linear: the sky's with air, next to nothing without
 exposure: 0.9                     # its terrain's, sea's and clouds' exposure (shared tonemap)

@@ -320,11 +320,11 @@ bodies:
       ...
       biome_tints:                # BiomeTints: each biome's albedo times an RGB
         snow: [1, 1, 1]           # (all six required; 1s: as drawn without)
-        rock: [0.11, 0.105, 0.1]  # basalt
+        rock: [0.066, 0.074, 0.085] # basalt
         grass: [1, 1, 1]
         forest: [1, 1, 1]
-        desert: [0.12, 0.115, 0.11] # ash
-        beach: [0.09, 0.085, 0.08] # black sand
+        desert: [0.023, 0.04, 0.14] # ash: the orange sand made dark grey
+        beach: [0.019, 0.024, 0.052] # black sand
       volcanoes:                  # Volcano, pinned
         - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 9000.0, height_m: 2800.0,
            crater_radius_m: 700.0, crater_depth_m: 220.0, kind: erupting}
@@ -392,7 +392,7 @@ Links nest; a circle is an error.
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
   and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
   to 10,000 km, tilted, around the ice planet), `volcanic.yaml` (a 600 km
-  volcanic planet: black basalt and ash, a lava sea, red dusty air, grey ash
+  volcanic planet: rugged black basalt and dark grey ash, a lava sea, smoky air, dark ash
   clouds) and the Sun, 1 AU away.
 - `deep_space.yaml`: `asteroid_cube.yaml`, a 15 km cube of rocks in open space,
   with a clear corridor to fly through, and the Sun 1 AU away.

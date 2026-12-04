@@ -131,16 +131,16 @@ The air's colour is in its coefficients, so a planet with red, ash-laden air
 
 | key | Earth | volcanic | why |
 |---|---|---|---|
-| `rayleigh_per_m` | [5.8, 13.6, 33.1]e-6 | [7.0, 5.0, 3.5]e-6 | red scattered most: the sky turns rust, not blue |
-| `mie_per_m` | 4.0e-6 | 1.8e-5 | thick dust: a bright, milky haze round the sun |
-| `mie_extinction_per_m` | 4.4e-6 | 2.6e-5 | the dust absorbs (a third of what it stops): dimmer, browner distance |
+| `rayleigh_per_m` | [5.8, 13.6, 33.1]e-6 | [3.5, 2.9, 2.4]e-6 | thin, nearly grey air, red scattered a little most: a smoky sky, not blue (more, and redder, and the dark ground reads brown under its veil) |
+| `mie_per_m` | 4.0e-6 | 6.0e-6 | dust: a haze round the sun |
+| `mie_extinction_per_m` | 4.4e-6 | 9.0e-6 | the dust absorbs (a third of what it stops): a dimmer distance |
 | `mie_height_m` | 1200 | 3000 | the ash rises high |
 | `ozone_per_m` | [0.65, 1.9, 0.09]e-6 | [0.2, 1.2, 3.0]e-6 | the absorber takes blue: the sunlight on the ground goes orange |
-| `scattered_sunlight_gain` | 22 | 18 | a darker sky |
-| `ground_ambient_light` | [0.34, 0.44, 0.64] | [0.5, 0.2, 0.11] | the sky's light on the ground, matched by hand to its new colour |
+| `scattered_sunlight_gain` | 22 | 14 | a darker sky |
+| `ground_ambient_light` | [0.34, 0.44, 0.64] | [0.5, 0.15, 0.07] | the sky's light on the ground, matched by hand to its new colour |
 
 With them go the climate's grey cloud colour (`lighting.cloud_albedo`
-[0.36, 0.34, 0.33], [the clouds](clouds.md)) and the black ground
+[0.1, 0.095, 0.09], [the clouds](clouds.md)) and the dark grey ground
 (`terrain.biome_tints`, [world files](world_file.md#lava-volcanoes-and-rivers)).
 
 ### Lighting anything else

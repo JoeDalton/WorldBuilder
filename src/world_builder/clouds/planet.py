@@ -58,6 +58,10 @@ if TYPE_CHECKING:
     from world_builder.depth import ReversedDepthCamera
     from world_builder.terrain.workers import ChunkExecutor
 
+# The clouds' clock runs this many times the game's: their drift with the
+# wind, their boiling and their morphing (not the lightning, in real time)
+CLOUD_TIME_SCALE = 4.0
+
 
 def layer_slabs(
     genera: GeneraSpec, altitude: float | None
@@ -500,7 +504,8 @@ class PlanetClouds:
     def update(
         self, camera_world: ArrayLike, camera_render: ArrayLike = (0.0, 0.0, 0.0)
     ) -> None:
-        """Per frame: the clouds moved to the clock's time, then drawn.
+        """Per frame: the clouds moved to the clock's time (times
+        :data:`CLOUD_TIME_SCALE`), then drawn.
 
         :param camera_world: camera in the world frame, metres (float64)
         :param camera_render: camera in the render frame (the origin when
@@ -508,7 +513,7 @@ class PlanetClouds:
         """
         time_s = float(self._clock()) if self._clock is not None else 0.0
         if self._wind is not None:
-            self.set_time(time_s)
+            self.set_time(CLOUD_TIME_SCALE * time_s)
         self._update_lightning(time_s, camera_world, camera_render)
         self.volume.update(camera_world, camera_render)
 

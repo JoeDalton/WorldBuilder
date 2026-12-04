@@ -1483,7 +1483,9 @@ in_clouds 10.3 / 11.2 / 9.9, clouds_low 11.6 / 12.2 / 12.8, high 8.9 / 9.4 /
 with the game time: the world's clock (`load_world(clock=...)`, a callable
 returning seconds, frozen while the game is paused: SpaceFlight's
 `GameTimeManager.get_current_time`; `world_builder.clock.RealTimeClock` for
-an app without one). The clouds at a time are a pure function of it: no state
+an app without one), times `planet.CLOUD_TIME_SCALE` (4: the clouds drift,
+boil and morph four times faster than the game's clock runs, so their life is
+seen; the lightning keeps the clock's own time). The clouds at a time are a pure function of it: no state
 builds up on the GPU, a game can jump to any time, and the CPU's mirrors
 (`density_on_sphere` and the rest) stay exact. The design and the literature:
 [the design](../superpowers/specs/2026-12-02-cloud-motion-design.md).
