@@ -201,7 +201,6 @@ the old key, so an old save keeps its value.
 | `reflected` | In reflections | live | on / off | off | on | on | on |
 | `lightning` | Lightning | live | on / off | on | on | on | on |
 | `lightning_light` | Lightning lights the scene | live | on / off | off | on | on | on |
-| `lightning_flashes` | Lightning in the clouds | live | Optical depth, Raymarched | Optical depth | Optical depth | Optical depth | Raymarched |
 
 ### `ocean`: Sea (`OceanSettings`)
 

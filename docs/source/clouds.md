@@ -1664,16 +1664,11 @@ core, half a size away), dimmed by the cloud on the way: Beer's law for the
 direct light, and for the light scattered on through the cloud the
 two-stream diffusion's `1 / (1 + 3/4 tau (1 - g))` (g ~0.85), a power of the
 optical depth rather than an exponential, so a thick tower glows through
-where Beer's law alone left it black. `CloudSettings.lightning_flashes`
-picks how (live):
-
-- `"depth"` (LOW to HIGH): the point the pixel shows lit by each flash
-  through five density samples toward it. A flash behind a dense lobe comes
-  out dimmer, one near the surface bright, the thin parts let it through.
-- `"marched"` (ULTRA): twelve samples along the view ray through 1.5 km
-  either side of that point, each lit by the two nearest flashes through
-  five samples toward them, the cloud in front dimming what lies behind:
-  self-shadowed flashes, the edges lit from behind.
+where Beer's law alone left it black. The point the pixel shows is lit by
+each flash through five density samples toward it: a flash behind a dense
+lobe comes out dimmer, one near the surface bright, the thin parts let it
+through. (A march along the view ray through the cloud, each sample lit
+through it, was tried: twice the cost, and no prettier.)
 
 The composite (`cloud_flash.glsl`) upsamples the pass by a Gaussian over its
 4 x 4 texels about the pixel, each weighed by how near its cloud's distance
@@ -1687,18 +1682,10 @@ is soft, so the wider kernel loses nothing.
 
 Measured at 2560 x 1440 (RTX 3070, `cloud_bench.py --genera --cloud-time 7`,
 three flashes lit, against `--no-lightning`; bolts, the scene's light and the
-scheduler included):
-
-| pose | depth | marched |
-| --- | --- | --- |
-| under_anvil | +0.45 ms | +1.14 ms |
-| cb_far | +0.26 ms | +0.67 ms |
-| between_towers | +0.55 ms | +1.21 ms |
-
-With none lit (`--cloud-time 11`) the pass is not drawn and the frame is the
-same within noise. The march at its own block cost the marched mode 3 ms
-under the anvil, hence the pass's coarser one. `cloud_bench.py --sun AZ EL`
-(an elevation below 0: night) and `--lightning-flashes` show them.
+scheduler included): +0.45 ms under_anvil, +0.26 ms cb_far, +0.55 ms
+between_towers. With none lit (`--cloud-time 11`) the pass is not drawn and
+the frame is the same within noise. `cloud_bench.py --sun AZ EL` (an
+elevation below 0: night) shows them.
 
 ### Lightning on the scene
 

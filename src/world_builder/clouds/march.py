@@ -1568,13 +1568,8 @@ def bayer_offset(block: tuple[int, int], frame: int) -> tuple[int, int]:
 
 #: The most flashes of lightning lit at once (cloud_flash_pass.glsl's MAX_FLASHES)
 MAX_FLASHES = 4
-#: How the flashes light the clouds (CloudSettings.lightning_flashes ->
-#: cloud_flash_pass.glsl's uFlashMode): the cloud's optical depth between
-#: the point a pixel shows and each flash, or a march through the cloud
-FLASH_MODES = {"depth": 0, "marched": 1}
 #: View pixels per texel of the flash pass, across and up: a flash's light
-#: is soft, upsampled bilinearly by the composite (the march's own block
-#: cost the marched mode 3 ms under an anvil at 2560 x 1440)
+#: is soft, upsampled by a depth-weighted Gaussian in the composite
 FLASH_BLOCK = (8, 8)
 
 
@@ -2617,15 +2612,12 @@ class CloudMarch:
         self._flash_count = filled(PTA_int, 1)
         self._flash_planet = filled(PTA_LVecBase4f, MAX_FLASHES)
         self._flash_light = filled(PTA_LVecBase4f, MAX_FLASHES)
-        self._flash_mode = filled(PTA_int, 1)
-        self._flash_mode[0] = FLASH_MODES[settings.lightning_flashes]
         self._flash_exposure = filled(PTA_float, 1)
         self._flash_exposure[0] = float(exposure)
         self._flash_pass_inputs = {
             "uFlashCount": self._flash_count,
             "uFlashPlanet": self._flash_planet,
             "uFlashLight": self._flash_light,
-            "uFlashMode": self._flash_mode,
         }
         self._flash_inputs = {
             "uFlashCount": self._flash_count,
@@ -2930,7 +2922,6 @@ class CloudMarch:
 
     def _apply_live(self, settings: CloudSettings) -> None:
         self._steps[0] = int(settings.march_steps)
-        self.set_flash_mode(settings.lightning_flashes)
         self._light_refresh[0] = LVecBase2f(
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),
@@ -3251,11 +3242,6 @@ class CloudMarch:
     def flash_count(self) -> int:
         """The flashes lit this frame (:meth:`set_flashes`)."""
         return int(self._flash_count[0])
-
-    def set_flash_mode(self, mode: str) -> None:
-        """How the flashes light the clouds (:data:`FLASH_MODES`;
-        ``CloudSettings.lightning_flashes``): at once, nothing rebuilt."""
-        self._flash_mode[0] = FLASH_MODES[mode]
 
     def set_flashes(
         self,

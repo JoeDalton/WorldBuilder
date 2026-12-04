@@ -766,13 +766,6 @@ def main() -> None:
         metavar=("AZIMUTH", "ELEVATION"),
         help="the sun over every pose's, degrees (below 0: night, for lightning)",
     )
-    parser.add_argument(
-        "--lightning-flashes",
-        choices=["depth", "marched"],
-        default=None,
-        help="how the flashes light the clouds (CloudSettings.lightning_flashes), "
-        "over the preset's",
-    )
     tools.add_clock_arguments(parser)  # the clouds frozen at 0 unless asked
     args = parser.parse_args()
 
@@ -782,8 +775,6 @@ def main() -> None:
         settings = replace(settings, march_block=args.march_block)
     if args.no_lightning:
         settings = replace(settings, lightning=False)
-    if args.lightning_flashes is not None:
-        settings = replace(settings, lightning_flashes=args.lightning_flashes)
     bench = CloudBench(
         settings,
         cirrus=not args.no_cirrus,

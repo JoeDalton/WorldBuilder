@@ -342,11 +342,8 @@ class PlanetClouds:
         self.set_lightning(settings.lightning)
         # Lightning alone is the clouds' own to switch: the march repacks
         # on any change it is given.
-        lightning = {"lightning", "lightning_light", "lightning_flashes"}
-        if set(old.changes(settings)) - lightning:
+        if set(old.changes(settings)) - {"lightning", "lightning_light"}:
             self.volume.set_settings(settings)
-        else:
-            self.volume.set_flash_mode(settings.lightning_flashes)
 
     def bind_maps(self, bind: Callable[[NodePath], None]) -> None:
         """Have a raymarched volume read a body's cloud shadow maps for its own

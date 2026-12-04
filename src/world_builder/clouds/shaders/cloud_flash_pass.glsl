@@ -1,5 +1,5 @@
 // Lightning's flashes inside the clouds, shaded through the clouds' density
-// (world_builder.clouds.lightning; CloudSettings.lightning_flashes): a pass
+// (world_builder.clouds.lightning): a pass
 // of its own at an eighth of the view's resolution (march.FLASH_BLOCK: the
 // light is soft), drawn only while a flash is lit, no history (a flash
 // changes every frame: the resolve's would smear it). Its
@@ -8,27 +8,19 @@
 // (cloud_flash.glsl) upsamples it by that distance and adds it to the
 // resolved cloud by its coverage.
 //
-// Two modes (uFlashMode):
-//   0  optical depth: the cloud's point the pixel shows (the resolved
-//      distance) lit by each flash through the cloud between them, a few
-//      density samples along the way: a flash behind a dense lobe comes out
-//      dimmer, one near the surface bright, thin parts let it through;
-//   1  raymarched: the view ray through the cloud about that point, each
-//      sample lit by the flashes through a few steps toward them, the
-//      cloud in front dimming what lies behind: self-shadowed flashes, the
-//      edges lit from behind.
-// Both see the light as a flash's glow (size^2 / (d^2 + size^2): 1 at its
-// core) dimmed by the cloud on the way: Beer's law for the direct light,
-// the two-stream diffusion's for the light scattered on through it.
+// The cloud's point the pixel shows (the resolved distance) is lit by each
+// flash through the cloud between them, a few density samples along the
+// way: a flash behind a dense lobe comes out dimmer, one near the surface
+// bright, thin parts let it through. A flash's light is its glow (size^2 /
+// (d^2 + size^2): 1 at its core) dimmed by the cloud on the way: Beer's law
+// for the direct light, the two-stream diffusion's for the light scattered
+// on through it.
 //
 // Included after cloud_march.glsl (CLOUD_FLASH_PASS: its fields, its
 // genera's density, no main).
 
 const int MAX_FLASHES = 4;            // lightning.MAX_FLASHES
 const int FLASH_LIGHT_STEPS = 5;      // toward a flash, from a lit point
-const int FLASH_MARCH_STEPS = 12;     // along the view ray (mode 1)
-const int FLASH_MARCHED_FLASHES = 2;  // the nearest, lit in mode 1's samples
-const float FLASH_MARCH_SPAN = 1500.0;  // metres before and after the cloud's point
 const float FLASH_RANGE = 12.0;       // sizes past which a flash lights nothing
 const float FLASH_DIFFUSION = 0.11;   // 3/4 (1 - g), the clouds' g ~0.85
 const float LN2 = 0.6931472;
@@ -36,7 +28,6 @@ const float LN2 = 0.6931472;
 uniform int uFlashCount;
 uniform vec4 uFlashPlanet[MAX_FLASHES];  // xyz planet frame, metres; w size, metres
 uniform vec4 uFlashLight[MAX_FLASHES];   // rgb its light at its core, before exposure
-uniform int uFlashMode;                  // 0 optical depth, 1 raymarched
 uniform sampler2D uResolveDistance0;     // the resolves' distances, km (r)
 uniform sampler2D uResolveDistance1;
 uniform int uResolveIndex;               // which was written this frame
@@ -115,8 +106,7 @@ void main() {
         if (i >= uFlashCount) {
             break;
         }
-        if (distance(point, uFlashPlanet[i].xyz) < FLASH_RANGE * uFlashPlanet[i].w
-                                                  + FLASH_MARCH_SPAN) {
+        if (distance(point, uFlashPlanet[i].xyz) < FLASH_RANGE * uFlashPlanet[i].w) {
             nearby[count] = i;
             ++count;
         }
@@ -126,43 +116,11 @@ void main() {
     }
 
     vec3 radiance = vec3(0.0);
-    if (uFlashMode == 0) {
-        for (int n = 0; n < MAX_FLASHES; ++n) {
-            if (n >= count) {
-                break;
-            }
-            radiance += flashReaching(nearby[n], point, tCloud, j);
+    for (int n = 0; n < MAX_FLASHES; ++n) {
+        if (n >= count) {
+            break;
         }
-    } else {
-        // Through the cloud about its point: the light each sample takes,
-        // weighted by what the cloud in front lets through.
-        float t0 = max(tCloud - FLASH_MARCH_SPAN, 0.0);
-        float dt = (tCloud + FLASH_MARCH_SPAN - t0) / float(FLASH_MARCH_STEPS);
-        float transmittance = 1.0;
-        vec3 light = vec3(0.0);
-        for (int s = 0; s < FLASH_MARCH_STEPS; ++s) {
-            float t = t0 + (float(s) + j) * dt;
-            vec3 p = camPos + dir * t;
-            float sigma = flashExtinction(p, t);
-            if (sigma <= 0.0) {
-                continue;
-            }
-            float alpha = 1.0 - exp2(-sigma * dt);
-            vec3 lit = vec3(0.0);
-            for (int n = 0; n < FLASH_MARCHED_FLASHES; ++n) {
-                if (n >= count) {
-                    break;
-                }
-                lit += flashReaching(nearby[n], p, t, fract(j + 0.618 * float(s)));
-            }
-            light += transmittance * alpha * lit;
-            transmittance *= 1.0 - alpha;
-            if (transmittance < 0.02) {
-                break;
-            }
-        }
-        float covered = 1.0 - transmittance;
-        radiance = covered > 1e-3 ? light / covered : vec3(0.0);
+        radiance += flashReaching(nearby[n], point, tCloud, j);
     }
     // Its distance with it: the composite upsamples by it (cloud_flash.glsl)
     fragColour = vec4(radiance, km);

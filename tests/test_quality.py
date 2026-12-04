@@ -46,7 +46,6 @@ COST_FIELDS = {
         "march_scale",
         "reflected",
         "lightning_light",
-        "lightning_flashes",  # "depth" < "marched"
     ],
     "ocean": [
         "wave_iterations",

@@ -252,13 +252,6 @@ class CloudSettings(QualitySettings):
         :mod:`clouds.lightning`). Live
     :ivar lightning_light: lightning lights the scene (the terrain, its
         trees, the models: ``lightning_light.glsl``); off under LOW. Live
-    :ivar lightning_flashes: how the flashes light the clouds
-        (``cloud_flash_pass.glsl``): ``"depth"``, the cloud's optical depth
-        between the point a pixel shows and each flash (a flash behind a
-        dense lobe dimmer), or ``"marched"``, a march through the cloud,
-        each sample lit through it (self-shadowed, the edges lit from
-        behind; 0.7-1.2 ms more while a flash is lit at 2560 x 1440, to
-        the optical depth's 0.3-0.55): ``"marched"`` under ULTRA. Live
     :ivar weather_nimbostratus: the weather's nimbostratus drawn (its
         stratus thickening into it, genera.GeneraSpec.weather_nimbostratus):
         off under the high preset, where a front's rain clouds cost 2-6 ms.
@@ -345,16 +338,6 @@ class CloudSettings(QualitySettings):
         "no shadows), the flashes brighten the sky's light. A few hundredths "
         "of a millisecond while a bolt is lit, nothing otherwise.",
     )
-    lightning_flashes: str = knob(
-        "depth",
-        "Lightning in the clouds",
-        choices={"Optical depth": "depth", "Raymarched": "marched"},
-        help="How a flash lights its cloud, in a pass drawn only while one is "
-        "lit: through the cloud's optical depth between the point you see and "
-        "the flash (a flash behind a dense lobe dimmer), or raymarched through "
-        "the cloud (self-shadowed, the edges lit from behind). Only while a "
-        "flash is lit: 0.3-0.55 ms, raymarched 0.7-1.2 ms at 2560 x 1440.",
-    )
     light_refresh_growth: float = knob(
         1.4,
         "Light along the view",
@@ -432,7 +415,6 @@ class CloudSettings(QualitySettings):
             "shell_octaves": (4,),
             "march_steps": 96,
             "march_block": (2, 2),
-            "lightning_flashes": "marched",
             "light_refresh_growth": 1.25,
             "genera": "all",
         },

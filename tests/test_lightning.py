@@ -156,15 +156,3 @@ def test_flash_pass_is_the_march_without_its_main(recipes):
     assert guard < glsl.index("void main()") and glsl.rstrip().endswith(
         "#endif  // CLOUD_FLASH_PASS"
     )
-
-
-def test_flash_modes_are_the_settings_choices():
-    from world_builder.clouds.cloud import CloudSettings
-
-    pass_ = (SHADERS / "cloud_flash_pass.glsl").read_text()
-    assert "uFlashMode == 0" in pass_  # depth; else marched
-    assert march.FLASH_MODES == {"depth": 0, "marched": 1}
-    for mode in march.FLASH_MODES:
-        assert CloudSettings(lightning_flashes=mode).lightning_flashes == mode
-    with pytest.raises(ValueError):
-        CloudSettings(lightning_flashes="halo")
