@@ -270,15 +270,25 @@ rewrite of the idea of al-ro's "Magma elemental"
   the CIE 1931 observer, linear Rec. 709), its brightness against the
   hottest's raised to `contrast` (required, in (0, 1]: 1 physical, where the
   red end is black; the sun's 0.12 keeps it red; the hue is the
-  blackbody's). Divided by its mean brightness for the scales drawn and the
+  blackbody's). Divided by its mean colour, per channel, over the near
+  mean's hue, for the scales drawn and the
   pixel's footprint (a table per look, measured over the surface's own
   sphere: `magma_inputs(look, radius)`, 1 for the sun's radii, a planet's
   radius in metres for a lava sea, or a few-metre feature would not vary
   over it and the heat would clip to one end), its
   brightness is 1 on average near and far (within 1 %; a lava field's wide
   range within 5 %): the disc's light stays its radiance's, and its
-  colours (and their mean, orange) are the look's. Near, the mean is a
-  little whiter than far (its whitest granules' blue, up to 20 %).
+  colours (and their mean, orange) are the look's, its mean colour the same
+  near and far (a faded field is the colour of its mean heat, which the
+  blackbody's curve makes another hue than the mean of its colours: up to
+  20 % less blue for the sun, the far lava yellower; the table puts the
+  near hue back). A lava's table (`magma_inputs(look, radius, shown)`,
+  `shown` its emission gain times its body's exposure) keeps what the screen
+  shows the same instead: the tonemap of a faded field's mean is brighter
+  and yellower than the mean of a textured field's black crust and
+  saturated cracks, so each footprint's light is scaled per channel to the
+  near field's emitted mean, and given the blue its hot cracks' white had
+  (by luminance: the crust stays black; the table's alpha).
 - **As shown** (`sun.frag`'s `sunRelief`, twin `sun_surface.relief`): on a
   disc large on screen, the surface's colours times the limb's darkening go
   through the tonemap per channel (exposure 1.25): the hottest granules past

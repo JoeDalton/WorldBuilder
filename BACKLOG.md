@@ -127,6 +127,30 @@ Raised after the clouds' motion
   - cloud heights in two places: the clouds' `convective_base_altitude_m` /
     `stratus_base_altitude_m`, the other genera's slabs in code presets.
 
+## Volcanic planet (#82)
+
+From the lava planet ([world files](docs/source/world_file.md#lava-volcanoes-and-rivers)).
+
+- **The erupting volcanoes' ash columns are not drawn.** Each `erupting`
+  volcano is a cumulonimbus tower pin in the genera spec
+  (`climate.eruption_pins`, in `genera_spec`: tested there), but no column
+  shows in a render, even from 6 km and at ULTRA clouds. Find where the
+  march loses it (the tower's coverage under the climate's cover, its slab,
+  the genus maps' resolution against a 6-7.5 km radius).
+- **The lava lights nothing.** It is drawn as emission on its own surface
+  only: the ground near it is lit by a fake (`shore_glow`, an uplight
+  falling off with the height over the lava's level), the clouds above get
+  no under-glow, and there is no bloom, so its brightness is tuned by hand
+  to the exposure (`emission_gain`). The HDR pipeline (Sun, below) would
+  give the bloom; a low-resolution emission map (the lava's mean light on
+  the planet) could light the ground and the cloud bases.
+- **Narrow rivers at coarse LODs.** A river or its lake narrower than about
+  three vertices of a chunk vanishes or pops as the LOD changes (the plan's
+  risk; the banks' level, `BANK_WIDTH`, fixed the beading at fine levels).
+  Not checked since: fly along the volcanic planet's lava rivers from
+  orbit down; widen the liquid mask to two vertex spacings at coarse levels
+  if they pop.
+
 ## Sun (#61)
 
 From the sun plan ([SUN_PLAN.md](SUN_PLAN.md)): the sun is a sphere with a

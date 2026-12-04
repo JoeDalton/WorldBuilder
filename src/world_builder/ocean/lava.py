@@ -109,11 +109,18 @@ class LavaSurface:
     """
 
     def __init__(
-        self, terrain: Terrain, look: LavaLook, clock: Callable[[], float]
+        self,
+        terrain: Terrain,
+        look: LavaLook,
+        clock: Callable[[], float],
+        exposure: float,
     ) -> None:
         """:param terrain: the planet's terrain (its spec has a sea)
         :param look: the lava's look
         :param clock: the time the magma flows with, seconds
+        :param exposure: its body's exposure: with the emission gain, the
+            light's factor before the tonemap, which the magma's far, faded
+            look is matched on screen for (:class:`MagmaInputs`)
         :raises ValueError: a terrain without a sea
         """
         if not terrain.spec.has_ocean:
@@ -125,7 +132,7 @@ class LavaSurface:
         self._clock = clock
         root = terrain.root
         self.binding: MagmaBinding = magma_inputs(
-            look.magma, terrain.spec.radius_m
+            look.magma, terrain.spec.radius_m, look.emission_gain * exposure
         ).bind(root)
         root.set_shader_input(
             "uLava",

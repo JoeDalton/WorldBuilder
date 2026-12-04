@@ -172,7 +172,7 @@ def test_the_lava_shader_compiles(window):
         executor=executor,
         settings=unbudgeted(TerrainSettings(min_level=5)),
     )
-    lava = LavaSurface(terrain, _look(), clock=lambda: 12.0)
+    lava = LavaSurface(terrain, _look(), clock=lambda: 12.0, exposure=0.9)
     try:
         assert terrain.liquid_kind == 2
         camera = TangentFrame.at(0.0, 0.0).up * (terrain.radius + 300e3)
@@ -213,3 +213,39 @@ def test_the_lava_s_heat_spreads_on_its_planet():
     assert 0.5 < light.mean() < 1.5
     with pytest.raises(ValueError, match="radius"):
         magma.MagmaInputs(look, 0.0)
+
+
+def test_the_far_lava_shows_the_near_lava_s_mean_colour():
+    """The tonemap is not linear: a faded (flat) lava, its mean heat
+    everywhere, was the tonemap of the mean, yellower and brighter on screen
+    than a textured patch's black crust and saturated cracks. With the
+    light's factor before the tonemap (`shown`) the table keeps what the
+    screen emits the same on average, near and far, blue included (the hot
+    cracks' white)."""
+    from world_builder import magma
+    from world_builder.ocean.ocean import aces_tonemap
+
+    data = load_yaml(WORLDS_PATH / "volcanic.yaml")
+    look = parse_world({"bodies": [_body(lava=data["lava"])]}).bodies[0].lava
+    shown = look.emission_gain * 0.9
+    inputs = magma.MagmaInputs(look.magma, 6e5, shown)
+    sizes = [s.size_radii for s in look.magma.scales]
+    rng = np.random.default_rng(3)
+    n = rng.normal(size=(20000, 3))
+    n /= np.linalg.norm(n, axis=1)[:, None]
+
+    def emitted(footprint):
+        h, column = magma.heat(n * 6e5, n, footprint, 3, 7.0, inputs)
+        light = magma.light(h, column, 3, inputs)
+        return (aces_tonemap((shown * light).T, 1.0).T ** 2.2).mean(axis=0)
+
+    near = emitted(min(sizes) / 8)
+    np.testing.assert_allclose(emitted(10 * max(sizes)), near, rtol=0.05)
+    assert near[2] > 0.1 * near[0]  # the white of the hot cracks
+    # Without it, the far lava is the yellower tonemap of the mean
+    plain = magma.MagmaInputs(look.magma, 6e5)
+    h, column = magma.heat(n[:1] * 6e5, n[:1], 10 * max(sizes), 3, 7.0, plain)
+    flat = aces_tonemap((shown * magma.light(h, column, 3, plain)).T, 1.0).T[0] ** 2.2
+    assert flat[1] / flat[0] > 1.3 * near[1] / near[0]  # 0.59 against 0.41
+    with pytest.raises(ValueError, match="shown"):
+        magma.MagmaInputs(look.magma, 6e5, 0.0)

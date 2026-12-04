@@ -889,7 +889,7 @@ class World:
                     **kwargs,
                 )
             if look.lava is not None:
-                body.lava = LavaSurface(terrain, look.lava, clock)
+                body.lava = LavaSurface(terrain, look.lava, clock, look.exposure)
             self.bodies.append(body)
 
         self.fields: list[AsteroidField] = []

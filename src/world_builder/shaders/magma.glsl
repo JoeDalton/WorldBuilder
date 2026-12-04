@@ -13,7 +13,7 @@
 
 uniform sampler3D uMagmaVolume;     // RGB the slope (signed, 0.5 = 0), A the height
 uniform sampler2D uBlackbody;       // the colour from t_min (0) to t_max (1)
-uniform sampler2D uMagmaMean;       // its mean brightness: by footprint (u), scales drawn (v)
+uniform sampler2D uMagmaMean;       // by footprint (u), scales drawn (v): RGB the light's divisor, A its blue (magma.MagmaInputs)
 uniform mat3  uMagmaRotation[4];    // each scale's frame
 uniform vec4  uMagmaScale[4];       // texels a surface unit, weight, 1 / period_s, mean height
 uniform vec3  uMagmaOrigin[4];      // each scale's read origin, texels
@@ -112,14 +112,20 @@ vec3 magmaColour(float h) {
     return texture(uBlackbody, vec2(x, 0.5)).rgb;
 }
 
-// The colour at heatColumn.x against the mean brightness with the first
-// scales drawn at the footprint's column heatColumn.y (magmaHeat's): 1 on
-// average (luminance), near and far; its colours (white hot, red cool) and
-// its mean hue are the look's.
+// The colour at heatColumn.x against the mean colour with the first scales
+// drawn at the footprint's column heatColumn.y (magmaHeat's), per channel: 1
+// on average (luminance) and the near field's mean hue, near and far (a
+// faded field shows the colour of its mean heat, not the mean of its
+// colours: the table puts it back); a lava's table keeps what the screen
+// shows instead, the blue its hot cracks' white gave added by luminance (the
+// crust stays black); its colours (white hot, red cool) are the look's.
 vec3 magmaLight(vec2 heatColumn, int scales) {
     float u = (clamp(heatColumn.y, 0.0, 1.0) * (MAGMA_MEAN_SIZE - 1.0) + 0.5) / MAGMA_MEAN_SIZE;
     float v = (float(clamp(scales, 1, uMagmaCount)) - 0.5) / MAGMA_MEAN_ROWS;
-    return magmaColour(heatColumn.x) / texture(uMagmaMean, vec2(u, v)).r;
+    vec4 mean = texture(uMagmaMean, vec2(u, v));
+    vec3 light = magmaColour(heatColumn.x) / mean.rgb;
+    light.b += mean.a * dot(light, vec3(0.2126, 0.7152, 0.0722));
+    return light;
 }
 
 #endif

@@ -443,13 +443,35 @@ class MagmaInputs:
     :ivar footprint_range: the log footprints (surface units) from every
         scale drawn to every one faded: the mean table's columns
     :ivar table: (256, 3) float32, the blackbody table
-    :ivar mean_table: (4, 32) the blackbody colour's mean brightness by the
-        scales drawn (rows: 1 to 4) and the footprint (columns)
+    :ivar mean_table: (4, 32, 3) the blackbody colour's mean by the scales
+        drawn (rows: 1 to 4) and the footprint (columns), over the near
+        mean's hue (every scale drawn whole; luminance 1): what the light is
+        divided by, per channel, so that it is that hue and 1 on average at
+        every footprint (the mean of the colours, not the colour of the mean
+        heat a faded field shows); with *shown*, further scaled so that what
+        the screen emits is the same on average
+    :ivar blue_table: (4, 32) the blue each footprint's light is given, a
+        share of its luminance (0 without *shown*): the blue a faded lava
+        lacks, which the screen showed in its hot cracks' white (the
+        blackbody leaves its blue black, so no scale of it gives any); by
+        luminance, so the black crust stays black where the field is drawn
+    :ivar shown: the light's factor before the tonemap the table keeps the
+        screen's mean for, or None
     """
 
-    def __init__(self, look: MagmaLook, radius: float = 1.0) -> None:
+    def __init__(
+        self, look: MagmaLook, radius: float = 1.0, shown: float | None = None
+    ) -> None:
+        """:param shown: what the light is multiplied by before the display's
+        tonemap (a lava's emission gain times its body's exposure): the
+        table then keeps the light the screen emits on average, not the
+        linear mean, the same at every footprint (:meth:`_match_display`);
+        None (the sun's) the linear mean
+        """
         if not radius > 0.0:
             raise ValueError(f"radius: {radius!r} is not positive")
+        if shown is not None and not shown > 0.0:
+            raise ValueError(f"shown: {shown!r} is not positive")
         self.look = look
         self.radius = float(radius)
         self.volume = magma_volume()
@@ -490,7 +512,7 @@ class MagmaInputs:
             float(np.percentile(full, 0.5)),
             float(np.percentile(full, 99.5)),
         )
-        self.mean_table = np.zeros((MAGMA_MAX_SCALES, MAGMA_MEAN_SIZE))
+        self.mean_table = np.zeros((MAGMA_MAX_SCALES, MAGMA_MEAN_SIZE, 3))
         lo, hi = self.footprint_range
         for drawn in range(1, MAGMA_MAX_SCALES + 1):
             for j in range(MAGMA_MEAN_SIZE):
@@ -501,8 +523,66 @@ class MagmaInputs:
                     for w, f, h in zip(weights, fades, heights, strict=True)
                 )
                 rgb = colour(_heat_of(s, self), self)
-                self.mean_table[drawn - 1, j] = (rgb @ LUMINANCE).mean()
+                self.mean_table[drawn - 1, j] = rgb.mean(axis=0)
+        # Over the near mean's hue at luminance 1; a channel next to black
+        # (a lava's blue) floored, so it is never 0 / 0
+        near = self.mean_table[count - 1, 0].copy()
+        floor = 1e-4 * (near @ LUMINANCE)
+        self.mean_table = np.maximum(self.mean_table, floor) / (
+            np.maximum(near, floor) / (near @ LUMINANCE)
+        )
+        self.shown = None if shown is None else float(shown)
+        self.blue_table = np.zeros((MAGMA_MAX_SCALES, MAGMA_MEAN_SIZE))
+        if shown is not None:
+            self._match_display(heights[:, ::4], weights, mean, float(shown))
         self._shared: dict | None = None
+
+    def _match_display(
+        self, heights: np.ndarray, weights: np.ndarray, mean: float, shown: float
+    ) -> None:
+        """Scale each footprint's light, per channel, so that the light the
+        screen emits there (the display's ACES, :func:`aces_tonemap`, back
+        to linear) is on average the near field's. The tonemap is not linear:
+        a faded field, its mean heat everywhere, is the tonemap of the mean,
+        far brighter and yellower than the mean of a textured field's black
+        crust and saturated hot cracks. (The air and the sunlit crust added
+        before the tonemap are left out.)"""
+        from world_builder.ocean.ocean import aces_tonemap
+
+        count = self.count
+        lo, hi = self.footprint_range
+
+        def emitted(light: np.ndarray) -> np.ndarray:
+            return aces_tonemap((shown * light).T, 1.0).T ** 2.2
+
+        def light_at(drawn: int, j: int) -> np.ndarray:
+            footprint = math.exp(lo + j / (MAGMA_MEAN_SIZE - 1) * (hi - lo))
+            fades = _fades(footprint, min(drawn, count), self)
+            s = sum(
+                w * (f * h + (1.0 - f) * mean)
+                for w, f, h in zip(weights, fades, heights, strict=True)
+            )
+            return colour(_heat_of(s, self), self) / self.mean_table[drawn - 1, j]
+
+        def lit(light: np.ndarray, k: np.ndarray, blue: float) -> np.ndarray:
+            out = k * light
+            out[:, 2] += blue * (out @ LUMINANCE)
+            return out
+
+        target = np.maximum(emitted(light_at(count, 0)).mean(axis=0), 1e-9)
+        for drawn in range(1, MAGMA_MAX_SCALES + 1):
+            for j in range(MAGMA_MEAN_SIZE):
+                light = light_at(drawn, j)
+                k = np.ones(3)
+                blue = 0.0
+                for _ in range(24):  # a damped fixed point: 1e-3 in a few steps
+                    got = np.maximum(emitted(lit(light, k, blue)).mean(axis=0), 1e-9)
+                    ratio = (target / got) ** 0.8
+                    k[:2] = np.clip(k[:2] * ratio[:2], 1e-3, 1e3)
+                    if blue > 0.0 or ratio[2] > 1.0:  # blue only ever added
+                        blue = min(max(blue, 1e-3) * ratio[2], 10.0)
+                self.mean_table[drawn - 1, j] /= k
+                self.blue_table[drawn - 1, j] = blue
 
     @property
     def count(self) -> int:
@@ -532,7 +612,7 @@ class MagmaInputs:
                 "uBlackbody": make_blackbody_texture(
                     *look.temperature_k, look.contrast
                 ),
-                "uMagmaMean": _mean_texture(self.mean_table),
+                "uMagmaMean": _mean_texture(self.mean_table, self.blue_table),
                 "uMagmaRotation": rotations,
                 "uMagmaScale": scales,
                 "uMagma": LVecBase4f(
@@ -597,21 +677,27 @@ class MagmaBinding:
 
 
 @functools.lru_cache(maxsize=8)
-def magma_inputs(look: MagmaLook, radius: float = 1.0) -> MagmaInputs:
+def magma_inputs(
+    look: MagmaLook, radius: float = 1.0, shown: float | None = None
+) -> MagmaInputs:
     """:returns: the look's :class:`MagmaInputs` on a surface of *radius*
-    (its units: 1 the sun's radii, a planet's metres), measured once
-    (0.4 s)"""
-    return MagmaInputs(look, radius)
+    (its units: 1 the sun's radii, a planet's metres), its mean kept on
+    screen for a light *shown* times (:class:`MagmaInputs`), measured once
+    (0.4 s; a second more with *shown*)"""
+    return MagmaInputs(look, radius, shown)
 
 
-def _mean_texture(table: np.ndarray) -> Texture:
-    """(rows, columns) as a float texture, row r at v = (r + 0.5) / rows"""
+def _mean_texture(table: np.ndarray, blue: np.ndarray) -> Texture:
+    """(rows, columns, 3) and (rows, columns) as a float RGBA texture (the
+    divisor, the blue), row r at v = (r + 0.5) / rows"""
     from panda3d.core import SamplerState, Texture
 
-    rows, columns = table.shape
+    rows, columns, _ = table.shape
     tex = Texture("magma_mean")
-    tex.setup_2d_texture(columns, rows, Texture.T_float, Texture.F_r32)
-    data = np.ascontiguousarray(table, dtype=np.float32)
+    tex.setup_2d_texture(columns, rows, Texture.T_float, Texture.F_rgba32)
+    # Panda's RGBA textures are stored BGRA
+    rgba = np.concatenate([table, blue[..., None]], axis=-1)
+    data = np.ascontiguousarray(rgba[..., [2, 1, 0, 3]], dtype=np.float32)
     tex.set_ram_image(data.tobytes())
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
@@ -760,9 +846,13 @@ def light(
 ) -> np.ndarray:
     """``magmaLight``: the colour at heat *h* against the mean brightness
     with the first *scales* drawn at the footprint's *column* (from
-    :func:`heat`): 1 on average (luminance), near and far; its colours
+    :func:`heat`): 1 on average (luminance) and of one hue, near and far; its colours
     (white hot, red cool) and its mean hue are the look's."""
     x = np.clip(np.asarray(column, dtype=np.float64), 0.0, 1.0) * (MAGMA_MEAN_SIZE - 1)
     row = inputs.mean_table[_drawn(scales, inputs) - 1]
-    mean = np.interp(x, np.arange(MAGMA_MEAN_SIZE), row)
-    return colour(h, inputs) / mean[..., None]
+    grid = np.arange(MAGMA_MEAN_SIZE)
+    mean = np.stack([np.interp(x, grid, row[:, c]) for c in range(3)], axis=-1)
+    blue = np.interp(x, grid, inputs.blue_table[_drawn(scales, inputs) - 1])
+    out = colour(h, inputs) / mean
+    out[..., 2] += blue * (out @ LUMINANCE)
+    return out

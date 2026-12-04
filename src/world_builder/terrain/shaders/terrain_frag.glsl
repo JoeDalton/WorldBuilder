@@ -117,6 +117,10 @@ void main() {
     vec3 L = normalize(uSunDir);
     // The ground a pixel spans, metres (taken here, out of any branch).
     float footprint = max(length(dFdx(vRelPos)), length(dFdy(vRelPos)));
+#ifdef LAVA
+    // The lava's footprint (out of its branch: derivatives need uniform flow)
+    float footprintArea = sqrt(length(dFdx(vRelPos)) * length(dFdy(vRelPos)));
+#endif
     if (uDebugMode == 6) {
         fragColour = vec4(vec3(cloudShade(L, footprint)), 1.0);
         return;
@@ -294,8 +298,11 @@ void main() {
         // The magma's own light over the lit crust: a blackbody, 1 on
         // average, times the look's gain (its cool parts black: the crust
         // shows there). Planet axes: the lava stays put as the planet turns.
+        // Its footprint the pixel's area's side, not its longer axis: at a
+        // grazing angle the longer one is many times the other, and the
+        // features faded to their mean (flat) a few times too near
         int scales = int(uLava.z);
-        vec2 heat = magmaHeat(vPlanetPos, normalize(vPlanetPos), footprint, scales);
+        vec2 heat = magmaHeat(vPlanetPos, normalize(vPlanetPos), footprintArea, scales);
         C += magmaLight(heat, scales) * uLava.x;
     } else if (!lava && uLiquid == 2 && uDebugMode == 0) {
         // The shore lit from below by the lava's glow, fading with the height

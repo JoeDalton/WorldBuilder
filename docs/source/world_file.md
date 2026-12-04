@@ -361,7 +361,12 @@ bodies:
   a planet with `lava`. Keep it a few vertices wide (100 m and more): a
   coarser mesh paints it on the ground instead.
 - **Lava** takes the sea's place: no waves, foam or reflection, a dark crust
-  under the magma's glow, the shore lit red from below. The heat shimmer
+  under the magma's glow, the shore lit red from below. Far away its
+  features fade to their mean (a feature under 1.5 pixels of the pixel's
+  area, so a grazing view keeps them a few times further than its longer
+  axis would), and that flat lava shows on screen what the textured lava
+  does on average (the magma's table is matched through the tonemap at
+  `emission_gain` times the body's `exposure`). The heat shimmer
   is a post pass, so it is off on a view drawn straight into the window,
   and the `render` settings' `heat_shimmer` turns it off.
 
