@@ -21,7 +21,10 @@ const vec2 SKY_VIEW_SIZE = vec2(256.0, 128.0);
 // table, the march).
 int skyViewAtmosphere() {
     for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
-        if (i < uAtmoCount && uAtmoCam[i].w < 0.0) {
+        if (i >= uAtmoCount) {
+            break;
+        }
+        if (uAtmoCam[i].w < 0.0) {
             return i;
         }
     }
@@ -103,8 +106,12 @@ bool skyViewAlong(vec3 dir, vec3 sunDir, out vec3 transmittance, out vec3 inscat
     float v = 0.5 * clamp(uv.y, 0.5 / SKY_VIEW_SIZE.y, 1.0 - 0.5 / SKY_VIEW_SIZE.y);
     inscatter = textureLod(uSkyView, vec2(uv.x, v), 0.0).rgb;
     transmittance = textureLod(uSkyView, vec2(uv.x, v + 0.5), 0.0).rgb;
+    // The others behind the table's (the camera is in it: it is the nearest)
     for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
-        if (i < uAtmoCount && i != a) {
+        if (i >= uAtmoCount) {
+            break;
+        }
+        if (i != a) {
             vec3 t, s;
             float near;
             atmoSegment(i, dir, 1e30, sunDir, ATMO_STEPS, t, s, near);

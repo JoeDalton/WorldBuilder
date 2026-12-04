@@ -8,6 +8,8 @@ uniform vec3  skyColour;
 uniform float sunBrightness;
 uniform float skyStrength;
 uniform float skyOcclusion;     // share of sky light reaching a slab's underside
+uniform vec3  uCloudAlbedo;     // the clouds' colour (CloudLightingLook.cloud_albedo):
+                                // every light they send back times it
 // The far clouds' lighting: each genus's far table (cloud_field.glsl's
 // genusFarTable: deckLight for genus 0) and deckLightCosMin.
 
@@ -181,9 +183,9 @@ vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
     // keeps its brightness and only the shadowed parts gain.
     float sunTerm = mix(sunShadowing * phase, octaveShadowing * mix(phase, 1.0, 0.5),
                         f.octaveGain);
-    return sunlight * (sunBrightness * sunTerm)
-         + skylight * ambient
-         + twilight * (sunBrightness * TWILIGHT_GLOW * skyReach);
+    return uCloudAlbedo * (sunlight * (sunBrightness * sunTerm)
+                           + skylight * ambient
+                           + twilight * (sunBrightness * TWILIGHT_GLOW * skyReach));
 }
 
 // The radiance of a sample of genus g's clouds (f its field at the
@@ -237,7 +239,7 @@ vec3 thinSlabRadiance(float verticalDepth, vec3 up, vec3 dir, float maxDepth, ve
     if (halo > 0.0) {
         scattered += halo * haloRing(dot(sunDir, dir));
     }
-    return sunlight * (sunBrightness * sunVisibility * scattered)
-         + skylight * ambient
-         + twilight * (sunBrightness * TWILIGHT_GLOW);
+    return uCloudAlbedo * (sunlight * (sunBrightness * sunVisibility * scattered)
+                           + skylight * ambient
+                           + twilight * (sunBrightness * TWILIGHT_GLOW));
 }

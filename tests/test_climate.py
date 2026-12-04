@@ -19,6 +19,7 @@ from world_builder.climate import (
     UpperWindLook,
     WeatherLook,
     clouds_seed,
+    eruption_pins,
     genera_spec,
     tower_feature,
     weather_spec,
@@ -179,6 +180,40 @@ def test_genera_cap_sets_the_drawn_genera(level, cap):
     assert spec.genera == GENERA_CAPS[cap]
     assert spec.genera[0] == "convective"
     assert spec.cirrus_weather
+
+
+def test_erupting_volcanoes_stand_ash_columns_where_they_are():
+    """Each erupting volcano of the planet is a cumulonimbus tower over its
+    crater (its anvil the ash blown downwind); the others none."""
+    from world_builder.terrain.volcanoes import Volcano, VolcanoKind
+
+    erupting = Volcano(-6.4, 33.4, 14000.0, 4500.0, 1200.0, 450.0, VolcanoKind.ERUPTING)
+    dormant = replace(erupting, lat_deg=10.0, kind=VolcanoKind.DORMANT)
+    planet = replace(PLANET, volcanoes=(erupting, dormant))
+    (pin,) = eruption_pins(planet)
+    assert (pin.lat_deg, pin.lon_deg, pin.genus) == (-6.4, 33.4, "cumulonimbus")
+    assert pin.radius_m == 5.0 * 1200.0 and pin.core_coverage == 1.0
+    small = replace(erupting, crater_radius_m=300.0)
+    (pin,) = eruption_pins(replace(PLANET, volcanoes=(small,)))
+    assert pin.radius_m == 6000.0  # at least a few of the maps' texels
+    spec = genera_spec(CLIMATE, weather_spec(CLIMATE, planet), ALL)
+    assert spec.features[-1] == tower_feature(pin, planet.radius_m)
+    assert len(spec.features) == 2  # the climate's tower pin, then the column
+    ((_, centre, _),) = [
+        (f, c, a) for f, c, a in _feature_dirs(spec) if f == spec.features[-1]
+    ]
+    target = np.asarray(TangentFrame.at(-6.4, 33.4).up)
+    assert np.linalg.norm(centre - target) * PLANET.radius_m < 1.0
+    # Every cap draws the convective genus, so the column at every one
+    for cap in GENERA_CAPS:
+        spec = genera_spec(
+            CLIMATE, weather_spec(CLIMATE, planet), CloudSettings(genera=cap)
+        )
+        assert spec.features[-1] == tower_feature(pin, planet.radius_m)
+
+
+def test_the_volcanic_planet_erupts_twice():
+    assert len(eruption_pins(load_planet("volcanic"))) == 2
 
 
 def test_a_climate_without_clouds_has_no_genera():

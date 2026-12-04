@@ -2382,6 +2382,7 @@ class CloudMarch:
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
+        cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0),
         exposure: float = 0.9,
     ):
         """As :class:`planet.PlanetClouds`' arguments of the same names. It
@@ -2582,6 +2583,7 @@ class CloudMarch:
             "sunBrightness": float(sun_brightness),
             "skyStrength": float(sky_strength),
             "skyOcclusion": float(sky_occlusion),
+            "uCloudAlbedo": Vec3(*(float(c) for c in cloud_albedo)),
             "exposure": float(exposure),
             "uPixelAngle": 0.001,
             "uCloudDebug": 0,

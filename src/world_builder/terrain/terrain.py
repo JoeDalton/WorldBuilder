@@ -549,6 +549,10 @@ class Terrain:
         self.grid = self.planet.grid
         self.root.set_shader_input("uMaxLevel", self.grid.max_level)
         self.root.set_shader_input("uSeaSurface", int(self.spec.has_ocean))
+        tints = getattr(self.spec, "biome_tints", None)
+        for i in range(len(self._biome_tint)):
+            rgb = (1.0, 1.0, 1.0) if tints is None else tints.array()[i]
+            self._biome_tint[i] = LVecBase3f(*(float(c) for c in rgb))
         # A planet's day and night follow its vertical; a rock is lit as an
         # object, each face as it faces the sun (RockSpec.radial_light)
         self.root.set_shader_input(
@@ -805,6 +809,25 @@ class Terrain:
         if self.collision is not None:
             self.collision.set_swell(swell)
 
+    def set_liquid(self, liquid: str | None) -> None:
+        """What the sea, rivers and lakes hold: None water (the plain
+        shader), ``"lava"`` (``terrain_lava.frag``:
+        :class:`world_builder.ocean.lava.LavaSurface` gives it its inputs
+        first). A planet without a sea draws none."""
+        if liquid not in (None, "lava"):
+            raise ValueError(f"liquid: {liquid!r} is not None or 'lava'")
+        self._liquid = liquid
+        self.root.set_shader(
+            _shader("terrain_lava.frag" if liquid == "lava" else "terrain.frag")
+        )
+        self.root.set_shader_input("uLiquid", self.liquid_kind)
+
+    @property
+    def liquid_kind(self) -> int:
+        """The shaders' uLiquid: what its sea, rivers and lakes hold, 1 water,
+        2 lava."""
+        return 2 if getattr(self, "_liquid", None) == "lava" else 1
+
     def set_sea_near(self, on: bool) -> None:
         """Draw the chunks with water with the sea's near look
         (:class:`world_builder.ocean.Sea` turns it on below its altitude
@@ -911,6 +934,11 @@ class Terrain:
         root.set_shader_input("uMeanAlbedo", mean)
         root.set_shader_input("uMeanRoughAO", mean_ra)
         root.set_shader_input("uFlatAlbedo", flat)
+        # The planet's per-biome tints (PlanetSpec.biome_tints; set_spec)
+        self._biome_tint = filled(PTA_LVecBase3f, len(m.tile_m))
+        for i in range(len(m.tile_m)):
+            self._biome_tint[i] = LVecBase3f(1.0, 1.0, 1.0)
+        root.set_shader_input("uBiomeTint", self._biome_tint)
         root.set_shader_input("uTextured", 1)
         root.set_shader_input("uPbrGround", 1)
         root.set_shader_input("uDetailFar", 4000.0)
@@ -938,6 +966,7 @@ class Terrain:
         # lifted to the water and drawn as such (the far look; a Sea adds the
         # near one).
         root.set_shader_input("uSeaSurface", 0)
+        root.set_shader_input("uLiquid", 1)
         self.set_shallow_water(SHALLOW_WATER_COLOR, SHALLOW_WATER_DEPTH_M)
         bind_sea_defaults(root)
         self.set_sun(sun_direction, sun_colour, ambient)

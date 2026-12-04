@@ -39,6 +39,7 @@ PLANET_FILES = (
     "moon",
     "ice",
     "tiny",
+    "volcanic",
 )
 FIELD_FILES = ("asteroid_cube", "asteroid_icy_ball", "ring")
 PLANET = load_planet("earthlike")
@@ -62,6 +63,20 @@ def through_yaml(cls, obj, **kwargs):
 def test_every_shipped_planet_round_trips(name):
     spec = load_planet(name)
     assert through_yaml(type(spec), spec) == spec
+
+
+def test_an_optional_feature_left_out_is_off_and_not_written():
+    """A top-level feature's key may be left out (off); one that is on is
+    written, and every key inside it is required."""
+    assert PLANET.biome_tints is None
+    assert "biome_tints" not in to_config(PLANET)
+    volcanic = load_planet("volcanic")
+    assert volcanic.biome_tints is not None
+    config = to_config(volcanic)
+    assert config["biome_tints"]["rock"] == list(volcanic.biome_tints.rock)
+    del config["biome_tints"]["snow"]
+    with pytest.raises(ConfigError, match="biome_tints.snow: is required"):
+        from_config(type(volcanic), config)
 
 
 @pytest.mark.parametrize("name", FIELD_FILES)

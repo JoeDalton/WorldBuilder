@@ -36,7 +36,7 @@ from world_builder.world_file import (
 )
 
 WORLDS = Path(world_builder.__file__).parent / "worlds"
-THREE = WORLDS / "three_planets.yaml"
+THREE = WORLDS / "solar_system.yaml"
 DEEP = WORLDS / "deep_space.yaml"
 
 

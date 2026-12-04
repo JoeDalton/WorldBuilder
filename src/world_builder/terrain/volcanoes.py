@@ -1,0 +1,218 @@
+"""
+Volcanoes pinned on a planet (:attr:`PlanetSpec.volcanoes`): a cone with
+radial gullies and a crater at its summit, laid on the ground at its centre.
+
+The ground under a volcano is levelled toward its centre's height (read at
+full detail, once, so every level of detail builds the same cone), then the
+cone is added: a concave profile ``height * (1 - x) ** CONE_POWER`` of the
+distance from its centre over its base radius, furrowed by gullies running
+down its flanks. The crater is a bowl cut into the summit, below the cone's
+height at its edge, with a rim round it (the asteroids' crater, with the
+depth and radius given). A crater narrower than the mesh can carry fades out
+with the level of detail, as noise octaves do.
+
+A volcano's kind says what it does beside its shape: ``dormant`` nothing,
+``lava_river`` feeds a river from its crater (:mod:`terrain.rivers`),
+``erupting`` stands a column of ash over it (the weather's clouds).
+"""
+
+from __future__ import annotations
+
+import enum
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+from world_builder.terrain.chart import dirs_from_latlon
+from world_builder.terrain.noise import fbm, octave_weight, smoothstep
+
+__all__ = [
+    "CONE_POWER",
+    "Volcano",
+    "VolcanoKind",
+    "volcano_relief",
+]
+
+#: The cone's profile's power: 1 a straight cone, more a concave one (steep
+#: summit, long gentle apron), as stratovolcanoes are
+CONE_POWER = 1.7
+#: The rim's height and width, against the crater's depth and radius
+RIM_HEIGHT = 0.12
+RIM_WIDTH = 0.22
+#: Where the ground under a volcano is wholly levelled to its centre's
+#: (a share of its base radius); levelling fades out by the base
+LEVEL_INNER = 0.55
+#: The gullies' depth against the volcano's height, their count round the
+#: cone at its base, and how much longer than wide they run
+GULLY_DEPTH = 0.05
+GULLY_COUNT = 28.0
+GULLY_STRETCH = 6.0
+#: The gullies' noise seed, against the planet's
+_SEED_GULLY = 7919
+
+
+class VolcanoKind(enum.Enum):
+    """What a volcano does beside its shape."""
+
+    DORMANT = "dormant"
+    LAVA_RIVER = "lava_river"
+    ERUPTING = "erupting"
+
+
+@dataclass(frozen=True)
+class Volcano:
+    """A volcano pinned at a latitude and longitude.
+
+    :ivar lat_deg: its centre's latitude, degrees north
+    :ivar lon_deg: its centre's longitude, degrees east
+    :ivar base_radius_m: its cone's radius at its base, metres
+    :ivar height_m: its cone's height above the ground at its centre, metres
+        (the summit before the crater)
+    :ivar crater_radius_m: its crater's radius, metres (under the base
+        radius)
+    :ivar crater_depth_m: its crater's floor under the rim, metres
+    :ivar kind: dormant, lava_river (a river of lava from its crater) or
+        erupting (a column of ash over it)
+    """
+
+    lat_deg: float
+    lon_deg: float
+    base_radius_m: float
+    height_m: float
+    crater_radius_m: float
+    crater_depth_m: float
+    kind: VolcanoKind
+
+    def __post_init__(self) -> None:
+        if not -90.0 <= self.lat_deg <= 90.0:
+            raise ValueError(f"lat_deg: {self.lat_deg!r} is not in [-90, 90]")
+        for name in ("base_radius_m", "height_m", "crater_radius_m"):
+            if not getattr(self, name) > 0.0:
+                raise ValueError(f"{name}: {getattr(self, name)!r} is not positive")
+        if not self.crater_radius_m < 0.5 * self.base_radius_m:
+            raise ValueError(
+                f"crater_radius_m: {self.crater_radius_m} is not under half the "
+                f"base radius {self.base_radius_m}"
+            )
+        if not 0.0 <= self.crater_depth_m < self.height_m:
+            raise ValueError(
+                f"crater_depth_m: {self.crater_depth_m!r} is not in [0, height_m)"
+            )
+        if not isinstance(self.kind, VolcanoKind):
+            object.__setattr__(self, "kind", VolcanoKind(self.kind))
+
+    @property
+    def centre(self) -> np.ndarray:
+        """(3,) its centre's direction from the planet's centre"""
+        return dirs_from_latlon(self.lat_deg, self.lon_deg)[0]
+
+    @property
+    def rim_height_m(self) -> float:
+        """The crater's rim above the ground at the centre, metres."""
+        return self.cone_height(self.crater_radius_m / self.base_radius_m) + (
+            RIM_HEIGHT * self.crater_depth_m
+        )
+
+    @property
+    def floor_height_m(self) -> float:
+        """The crater's floor above the ground at the centre, metres."""
+        return self.cone_height(self.crater_radius_m / self.base_radius_m) - (
+            self.crater_depth_m
+        )
+
+    @property
+    def peak_m(self) -> float:
+        """The highest it rises above the ground at its centre, metres."""
+        return max(self.rim_height_m, self.height_m) + GULLY_DEPTH * self.height_m
+
+    def cone_height(self, x: np.ndarray | float) -> np.ndarray | float:
+        """The cone's height (no crater, no gullies) at *x* base radii."""
+        x = np.clip(x, 0.0, 1.0)
+        return self.height_m * (1.0 - x) ** CONE_POWER
+
+
+def volcano_relief(
+    volcano: Volcano,
+    dirs: np.ndarray,
+    elevation: np.ndarray,
+    base_m: float,
+    radius_m: float,
+    seed: int,
+    min_wavelength: float | None,
+) -> np.ndarray:
+    """*elevation* with *volcano* on it.
+
+    :param dirs: (N, 3) unit vectors
+    :param elevation: (N,) the ground, metres above sea level
+    :param base_m: the ground at the volcano's centre (full detail, no
+        volcano), metres: what it is levelled to
+    :param radius_m: the planet's radius, metres
+    :param seed: the planet's noise seed
+    :param min_wavelength: the shortest wavelength the mesh carries, metres;
+        None = all (the crater and the gullies fade under it)
+    :returns: (N,) the new elevation
+    """
+    centre = volcano.centre
+    reach = volcano.base_radius_m / radius_m  # radians
+    cosine = dirs @ centre
+    near = cosine > math.cos(min(reach, math.pi))
+    if not np.any(near):
+        return elevation
+    out = np.array(elevation, dtype=np.float64, copy=True)
+    d = dirs[near]
+    angle = np.arccos(np.clip(cosine[near], -1.0, 1.0))
+    x = angle / reach  # base radii from the centre
+    level = smoothstep(1.0, LEVEL_INNER, x)
+    ground = out[near] * (1.0 - level) + base_m * level
+    cone = volcano.cone_height(x)
+
+    # Gullies down the flanks: noise round the cone (its angle about the
+    # centre), stretched along the radius, deepest mid-flank.
+    east = np.cross((0.0, 0.0, 1.0), centre)
+    if np.linalg.norm(east) < 1e-9:  # a pole
+        east = np.array([1.0, 0.0, 0.0])
+    east /= np.linalg.norm(east)
+    north = np.cross(centre, east)
+    theta = np.arctan2(d @ north, d @ east)
+    ring = volcano.base_radius_m
+    wavelength = 2.0 * math.pi * ring / GULLY_COUNT
+    points = np.stack(
+        [
+            ring * np.cos(theta),
+            ring * np.sin(theta),
+            x * ring / GULLY_STRETCH,
+        ],
+        axis=1,
+    )
+    gully_weight = octave_weight(
+        1.0 / wavelength, None if min_wavelength is None else 1.0 / min_wavelength
+    )
+    if gully_weight > 0.0:
+        furrows = fbm(
+            points, wavelength, 3, seed + _SEED_GULLY, min_wavelength=min_wavelength
+        )
+        flank = smoothstep(0.0, 0.25, x) * smoothstep(1.0, 0.6, x)
+        cone = cone - gully_weight * GULLY_DEPTH * volcano.height_m * (
+            np.abs(furrows) * flank
+        )
+
+    # The crater: a bowl under the cone's height at its edge, a rim round it.
+    crater_weight = octave_weight(
+        1.0 / (2.0 * volcano.crater_radius_m),
+        None if min_wavelength is None else 2.0 / min_wavelength,
+    )
+    if crater_weight > 0.0 and volcano.crater_depth_m > 0.0:
+        r = x * volcano.base_radius_m / volcano.crater_radius_m
+        edge = volcano.cone_height(volcano.crater_radius_m / volcano.base_radius_m)
+        bowl = edge - volcano.crater_depth_m * (1.0 - np.minimum(r, 1.0) ** 2)
+        inside = r < 1.0
+        crater = np.where(inside, bowl, cone)
+        rim = (
+            RIM_HEIGHT
+            * volcano.crater_depth_m
+            * np.exp(-(((r - 1.0) / RIM_WIDTH) ** 2))
+        )
+        cone = cone + crater_weight * (crater - cone + rim)
+    out[near] = ground + cone
+    return out

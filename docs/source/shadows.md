@@ -706,7 +706,7 @@ The rings: with a world that has a ring, `terrain_shots.py`'s `ring_orbit` pose
 planet on it are seen from orbit with the sun at a low angle to the ring's
 plane.
 
-The shipped `three_planets.yaml` puts the moon 21,000 km out: from the planet's
+The shipped `solar_system.yaml` puts the moon 21,000 km out: from the planet's
 ground it looks 0.56° wide, as wide as the sun, so a total eclipse has an
 umbra a few km across inside a penumbra some 400 km wide. Give the world a
 sun behind the moon (or `World.set_sun`) and the shadow slides.

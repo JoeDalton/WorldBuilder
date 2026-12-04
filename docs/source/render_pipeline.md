@@ -19,6 +19,7 @@ draw the view at the window's size with no anti-aliasing, as before.
 | `fxaa` | FXAA | rebuild | on / off | off |
 | `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | Bilinear |
 | `sharpness` | FSR sharpness | live | 0 to 2 stops | 0.1 |
+| `heat_shimmer` | Heat shimmer | live | on / off | on |
 
 - **`scale`:** the view is drawn at `round(region × scale)` pixels per axis.
   `FSR_MODES` holds AMD's names for 0.77, 0.67, 0.59 and 0.5 (ultra quality,
@@ -47,6 +48,27 @@ game's HUD.
 |---|---|
 | Bilinear | view → window region: a copy, or FXAA. The GPU stretches it bilinearly. |
 | FSR 1 | view → [FXAA, view size] → EASU (output size) → RCAS → window region |
+
+**Heat shimmer.** Near lava with a `heat_shimmer`
+([world files](world_file.md#lava-volcanoes-and-rivers)), a pass goes before
+all of these, at the view's size (`heat_shimmer.frag`,
+`PostChain.set_heat`, which `World` drives through
+`ReversedDepthCamera.set_heat` each frame):
+
+- **The mask is the view's alpha.** Every opaque shader writes alpha 1. The
+  lava shader writes 1 − heat: full on the lava, falling up the shore,
+  fading out toward the shimmer's `max_distance_m`. The clouds' "over"
+  blend leaves 1 − heat × (1 − cloud), so a cloud in front hides it.
+- **Hot air rises.** A pixel takes the hottest of 6 taps below it, up to
+  `rise_px`, fading with the rise.
+- **The offset** is two octaves of value noise drifting up at `speed`,
+  times that heat, at most `strength_px`. Both pixel sizes are of a
+  1440-line view, scaled to the render size. Where there is no heat the
+  pixel is copied unchanged.
+- **It runs only when needed.** The pass is made when the camera is within
+  twice `max_distance_m` of the lava's level and removed past it. It needs a
+  chain, so a view drawn straight into the window has none, and the
+  `heat_shimmer` knob turns it off.
 
 - **EASU** (edge-adaptive spatial upsampling) builds each output pixel from
   12 view texels. Its Lanczos-like kernel is stretched along the local edge
@@ -116,8 +138,9 @@ card, such as a game's rear-view mirror:
   `get_tex_scale()` should the GSG pad it to powers of two.
 
 `chain.resize(render_size, output_size)` follows a new size. The passes' sorts
-start at `buffer_sort`, one per pass (up to three): after the view's buffer,
-before whatever shows the texture.
+start at `buffer_sort`, one per pass (up to four: the heat shimmer, FXAA,
+EASU, the texture's): after the view's buffer (`SCENE_SORT`, −5 from the
+window's), before whatever shows the texture.
 
 ## Measured
 

@@ -58,6 +58,8 @@ class RenderSettings(QualitySettings):
     :ivar upscaler: :data:`BILINEAR` or :data:`FSR1`
     :ivar sharpness: FSR 1's sharpening (RCAS), in stops: 0 the most, each
         +1 halves it
+    :ivar heat_shimmer: the air shimmering over lava (a pass of its own
+        where there is lava in view and a post chain)
     """
 
     scale: float = knob(
@@ -104,6 +106,14 @@ class RenderSettings(QualitySettings):
         range=(0.0, 2.0),
         kept=True,
         help="FSR 1's sharpening: 0 the strongest, each +1 halves it.",
+    )
+    heat_shimmer: bool = knob(
+        True,
+        "Heat shimmer",
+        LIVE,
+        kept=True,
+        help="The air shimmering over lava: a pass over the view while lava "
+        "is near. Not on a view drawn straight into the window.",
     )
 
     LABEL: ClassVar = "Render"

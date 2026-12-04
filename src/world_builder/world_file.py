@@ -32,6 +32,7 @@ rules, and ``docs/source/world_file.md`` for the keys)::
           humidity: {...}             # its humidity
           weather: {pins, upper_wind, clouds}  # WeatherLook, or null
         ocean: {...}                  # OceanLook, or null: no sea
+        lava: {...}                   # LavaLook (optional): a sea of lava
         ambient: [r, g, b]
         exposure: ..
       - name: sun                     # the star: no terrain
@@ -121,7 +122,7 @@ __all__ = [
 #: The shipped world files (and the bodies they link).
 WORLDS_PATH = Path(__file__).parent / "worlds"
 #: The shipped body files, for tools that draw one planet.
-SHIPPED_PLANETS = ("planet", "earth", "desert", "forest", "moon", "ice")
+SHIPPED_PLANETS = ("planet", "earth", "desert", "forest", "moon", "ice", "volcanic")
 #: The shipped field files, for tools that draw one field.
 SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
 
@@ -129,8 +130,9 @@ SHIPPED_FIELDS = ("asteroid_cube", "asteroid_icy_ball", "ring")
 #: by file name: the files place nothing there (their origin is lat 0, lon 0),
 #: it is a good place to look from (:func:`shipped_start`).
 SHIPPED_STARTS = {
-    **dict.fromkeys(("planet", "three_planets", "near_sun"), (20.91, 30.4)),
+    **dict.fromkeys(("planet", "solar_system", "near_sun"), (20.91, 30.4)),
     **dict.fromkeys(("tiny", "tiny_world"), (33.3, -147.0)),
+    "volcanic": (-7.0, 30.2),  # a lava shore, volcanoes north and east
     **dict.fromkeys(
         ("earthlike", "earth", "forest", "desert", "ice", "moon"), (42.0, 10.0)
     ),
@@ -294,9 +296,15 @@ def _planet(path: str, mtime: int) -> PlanetSpec:
     if "terrain" not in data:
         raise ConfigError(f"{path}: has no terrain")
     planet = _planet_data(data, "")
-    ctx = Context(Path(path).parent, has_ocean=data.get("ocean") is not None)
+    ctx = Context(Path(path).parent, has_ocean=_has_sea(data))
     _read_climate(data, ctx, "")
     return build(PlanetSpec, planet, ctx, "terrain")
+
+
+def _has_sea(data: dict) -> bool:
+    """Whether a body's terrain has a sea: its ``ocean`` (water) or its
+    ``lava`` given."""
+    return data.get("ocean") is not None or data.get("lava") is not None
 
 
 def _read_climate(data: dict, ctx: Context, path: str) -> None:
@@ -357,7 +365,7 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
     if not isinstance(data, dict):
         raise ConfigError(f"{path}: needs a mapping")
     data = dict(data)
-    ctx = Context(base, has_ocean=data.get("ocean") is not None)
+    ctx = Context(base, has_ocean=_has_sea(data))
     is_star = build(bool, data.pop("is_star", False), ctx, f"{path}.is_star")
     # Unknown keys first: a body's keys wrapped in one of their own (a linked
     # file's) would otherwise read as its first required key missing; a

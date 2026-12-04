@@ -48,7 +48,7 @@ sky and the clouds, so the clouds are most of the frame.
                        degrees a frame; --stability frames, default 30):
                        against the same flight at full resolution (below)
 
-The planet is the first of three_planets.yaml (its radius and climate drive
+The planet is the first of solar_system.yaml (its radius and climate drive
 the weather), with no terrain drawn: below the horizon is the sky's own ground. As
 terrain_shots.py does, each timed frame waits for the GPU (a one-pixel read
 back), so a frame is CPU and GPU in series. Each pose is timed with the

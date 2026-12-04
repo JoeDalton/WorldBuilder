@@ -56,7 +56,10 @@ def _shade(planet: Planet, elevation, temperature, humidity, dirs, spacing, step
     )
     for paint in planet.spec.paints:
         w = paint.apply(dirs, w, planet.spec.radius_m)
-    colour = biomes.colours(w).reshape(*elevation.shape, 3)
+    colour = biomes.colours(w)
+    if planet.spec.biome_tints is not None:
+        colour = colour * (w @ planet.spec.biome_tints.array())
+    colour = colour.reshape(*elevation.shape, 3)
 
     gy, gx = np.gradient(elevation, spacing)
     normal = np.dstack([-gx, -gy, np.ones_like(gx)])

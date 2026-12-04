@@ -124,6 +124,7 @@ from world_builder.gravity import Gravity
 from world_builder.lights import TrackedLights
 from world_builder.objects import ModelLighting
 from world_builder.ocean import Sea
+from world_builder.ocean.lava import LavaLook, LavaSurface
 from world_builder.settings import WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, Shadows
 from world_builder.shadows.casters import CasterMap
@@ -350,6 +351,10 @@ class BodyLook:
         terrain draws a code-built planet's sea as flat water only. A world
         file has no such sea: its ``has_ocean`` is the body's ``ocean``
         being given, so a body written without one reads back dry
+    :ivar lava: its lava sea (:class:`~world_builder.ocean.lava.LavaLook`):
+        its lowlands hold lava instead of water (needs ``spec.has_ocean``;
+        not with ``ocean``); None = none. Optional in a world file, where it
+        gives the body its sea as ``ocean`` does
     :ivar ground_ambient_light: the sky light on its ground, linear: the sky's with air,
         next to nothing without
     :ivar exposure: its terrain's exposure (shared tonemap)
@@ -365,6 +370,7 @@ class BodyLook:
     atmosphere: AtmosphereParams | None = None
     climate: ClimateLook | None = None
     ocean: OceanLook | None = None
+    lava: LavaLook | None = None
     ground_ambient_light: tuple[float, float, float] = (0.34, 0.44, 0.64)
     exposure: float = 0.9
     mass_kg: float = field(kw_only=True)
@@ -377,7 +383,7 @@ class BodyLook:
                 raise ValueError(
                     f"{self.name}: a body without terrain needs a positive radius"
                 )
-            for part in ("atmosphere", "climate", "ocean"):
+            for part in ("atmosphere", "climate", "ocean", "lava"):
                 if getattr(self, part) is not None:
                     raise ValueError(f"{self.name}: its {part} needs terrain")
         else:
@@ -390,6 +396,8 @@ class BodyLook:
                 )
             if self.star is not None:
                 raise ValueError(f"{self.name}: a star has no terrain")
+            if self.ocean is not None and self.lava is not None:
+                raise ValueError(f"{self.name}: a sea of water or of lava, not both")
             if (
                 self.climate is not None
                 and self.spec.climate != self.climate.terrain_climate
@@ -463,6 +471,7 @@ class Body:
         body: one with terrain); None = none
     :ivar clouds: its planet clouds, or None
     :ivar ocean: its sea's near look, or None
+    :ivar lava: its lava sea, or None
     :ivar ocean_reference: the light its water's colour was tuned in (see
         :meth:`World._light_ocean`); set on the first update
     :ivar shadow_map: its mountains' shadow (one per body)
@@ -483,6 +492,7 @@ class Body:
     shadow: int | None = None
     clouds: PlanetClouds | None = None
     ocean: Sea | None = None
+    lava: LavaSurface | None = None
     ocean_reference: np.ndarray | None = None
     shadow_map: ShadowMap | None = None
     cloud_maps: CloudShadowMaps | None = None
@@ -648,6 +658,8 @@ class World:
                     raise ValueError(f"{look.name}: {error}") from None
             if look.ocean is not None and not look.spec.has_ocean:
                 raise ValueError(f"{look.name}: an ocean needs spec.has_ocean")
+            if look.lava is not None and not look.spec.has_ocean:
+                raise ValueError(f"{look.name}: lava needs spec.has_ocean")
         stars = [look for look in bodies if look.star is not None]
         if len(stars) > 1:
             raise ValueError(f"one star at most: {[s.name for s in stars]}")
@@ -746,7 +758,11 @@ class World:
                 shadow_indices.append(None)
                 continue
             # What the body holds reaches its highest ground, or its air's top.
-            top = PLANET_HEIGHT_BOUNDS[1] + getattr(look.spec, "ground_offset", 0.0)
+            top = (
+                PLANET_HEIGHT_BOUNDS[1]
+                + getattr(look.spec, "ground_offset", 0.0)
+                + getattr(look.spec, "volcano_peak_m", 0.0)
+            )
             if look.atmosphere is not None:
                 top = max(top, look.atmosphere.height_m)
             body_index = self.shadows.add(
@@ -872,6 +888,8 @@ class World:
                     name=f"{look.name}_sea",
                     **kwargs,
                 )
+            if look.lava is not None:
+                body.lava = LavaSurface(terrain, look.lava, clock)
             self.bodies.append(body)
 
         self.fields: list[AsteroidField] = []
@@ -1053,6 +1071,7 @@ class World:
             sun_brightness=light.cloud_sunlight_gain,
             sky_strength=light.cloud_skylight_gain,
             sky_occlusion=light.cloud_base_skylight,
+            cloud_albedo=light.cloud_albedo,
             exposure=look.exposure,
             wind=cl.motion,
             clock=self._clock,
@@ -1765,6 +1784,29 @@ class World:
             self.atmospheres.bind_god_rays(body.atmosphere, binders)
             return
 
+    def _shimmer(self, camera: np.ndarray) -> None:
+        """The view's heat shimmer: the nearest lava's with one, as much as
+        the camera's altitude over it lets it be seen (off past twice its
+        distance, and without a depth camera's chain)."""
+        if self.depth is None:
+            return
+        best, reach = None, 0.0
+        for body in self._landed:
+            lava = body.lava
+            if lava is None or lava.look.heat_shimmer is None:
+                continue
+            altitude = float(np.linalg.norm(camera - body.position)) - body.radius
+            seen = lava.heat_reach(altitude)
+            if seen > reach:
+                best, reach = lava, seen
+        if best is None:
+            self.depth.set_heat(0.0)
+            return
+        shimmer = best.look.heat_shimmer
+        self.depth.set_heat(
+            shimmer.strength_px * reach, shimmer.rise_px, shimmer.speed, best.time
+        )
+
     def use_depth_camera(self, depth: ReversedDepthCamera) -> None:
         """The game's reversed camera (#57): the renderers that pin or read
         depth take its convention (the sky, the seas' reflections, the
@@ -1987,6 +2029,9 @@ class World:
         for body in self.bodies:
             if body.ocean is not None:
                 body.ocean.update(camera)
+            if body.lava is not None:
+                body.lava.update()
+        self._shimmer(camera)
         origin = np.asarray(origin_world, dtype=np.float64)
         self._place_smooth_collisions(camera, origin)
         tracked = origin + self.tracked.positions()
@@ -2197,6 +2242,8 @@ class World:
         for body in self.bodies:
             if body.ocean is not None:
                 body.ocean.destroy()
+            if body.lava is not None:
+                body.lava.destroy()
             if body.cloud_maps is not None:
                 body.cloud_maps.destroy()
             if body.cloud_light is not None:

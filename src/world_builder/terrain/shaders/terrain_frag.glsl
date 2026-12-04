@@ -7,6 +7,9 @@
 #pragma include "../../ocean/shaders/water.glsl"
 #pragma include "terrain_material.glsl"
 #pragma include "vegetation_far.glsl"
+#ifdef LAVA
+#pragma include "../../shaders/magma.glsl"
+#endif
 
 // Terrain fragment shader: biome texture blending, lighting (sunlight through
 // the planet's own air: terrain_light.glsl), the sea (seabed lifted to the
@@ -24,7 +27,8 @@ in vec3 vRelPos;
 in vec3 vPlanetPos;  // from the planet's centre, its own axes (its shadow map's)
 in vec2 vUv;
 in float vHeight;
-in float vSeabed;
+in float vSeabed;   // < 0 under a liquid (sea, river, lake): its depth there
+in float vRiver;    // 1 under a river or lake
 in vec3 vNormal;
 in vec3 vUp;
 in vec4 vBiomeA;   // snow, rock, grass, forest
@@ -44,11 +48,21 @@ flat in int vMirror;   // 1 in the sea's reflection pass (terrain.vert)
 uniform sampler2D uNoise;         // four tiling noises, breaks up biome edges
 uniform vec3  uMeanAlbedo[6];     // linear; drawn instead of textures far away
 uniform vec3  uFlatAlbedo[6];     // linear; untextured mode and the biome view
+uniform vec3  uBiomeTint[6];      // the planet's per-biome albedo multipliers
 uniform int   uTextured;
 uniform int   uPbrGround;         // 1: pbr_light.glsl's BRDF (TerrainSettings.pbr)
 uniform float uDetailFar;         // textures fade to the mean colour by here
 
-uniform int   uSeaSurface;
+uniform int   uSeaSurface;       // 1: the planet has a sea
+uniform int   uLiquid;           // its liquid (sea, rivers, lakes): 1 water, 2 lava
+                                 // (terrain_lava.frag)
+#ifdef LAVA
+uniform vec4  uLava;              // emission gain, crust roughness, scales drawn, glow height (m)
+uniform vec3  uLavaCrust;         // the cooled crust's albedo, linear
+uniform vec3  uLavaGlow;          // the shore's red uplight at the lava's level, linear
+uniform float uHeatDistance;      // the heat shimmer's reach, m (0: none): the
+                                  // heat goes in the alpha, as 1 - heat
+#endif
 uniform vec3  uShallowWater;      // the sea surface's shallow tint, linear
 uniform float uShallowDepth;      // and its e-folding depth, metres
 
@@ -111,7 +125,8 @@ void main() {
 #ifdef SEA_NEAR
     // Water wholly in its near look: none of the land's or the far water's
     // work below.
-    if (uSeaSurface == 1 && vSeabed < 0.0 && uSeaNear >= 1.0 && uDebugMode == 0) {
+    if (uSeaSurface == 1 && uLiquid == 1 && vSeabed < 0.0 && vRiver < 0.5
+        && uSeaNear >= 1.0 && uDebugMode == 0) {
         bool raw;
         float sunShade = cloudShade(L, footprint)
                        * terrainShadow(normalize(vPlanetPos), vHeight)
@@ -192,9 +207,17 @@ void main() {
     float far = smoothstep(0.6 * uDetailFar, uDetailFar, dist);
     vec3 Tu = normalize(vFaceU - up * dot(up, vFaceU));
     vec3 Tv = normalize(vFaceV - up * dot(up, vFaceV));
-    bool water = uSeaSurface == 1 && vSeabed < 0.0;
+    bool water = uLiquid == 1 && vSeabed < 0.0;
+    bool lava = uLiquid == 2 && vSeabed < 0.0;
 
-    if (water) {
+    if (lava) {
+        // The crust: lit like rock; the magma's light is added below.
+        surfaceN = up;
+#ifdef LAVA
+        albedo = uLavaCrust;
+        roughness = uLava.y;
+#endif
+    } else if (water) {
         // The far look: flat water, tinted by depth, lit below.
         albedo = mix(WATER_SHALLOW, WATER_DEEP, clamp(-vSeabed / 3000.0, 0.0, 1.0));
         albedo = mix(uShallowWater, albedo,
@@ -210,13 +233,19 @@ void main() {
         layeredMaterial(w, vUv, vHeight, N, Tu, Tv, upN, dist, meanAlbedo, far,
                         albedo, surfaceN, roughness, ao);
     }
-    if (!water && strata > 0.0) {
+    if (!water && !lava && strata > 0.0) {
         // The same bands at the same altitude on every wall (mipmapped, so
         // they blur rather than shimmer far away); on the flat floors and
         // tops, sand and debris hide the rock: a faint tint only.
         float t = (vHeight - uStrataRange.x) / (uStrataRange.y - uStrataRange.x);
         float exposed = mix(0.35, 1.0, smoothstep(0.95, 0.75, upN));
         albedo *= mix(vec3(1.0), texture(uStrata, vec2(t, 0.5)).rgb, strata * exposed);
+    }
+    if (!water && !lava && uDebugMode != 2) {
+        // The planet's recolouring (PlanetSpec.biome_tints: basalt, ash)
+        vec3 tint = vec3(0.0);
+        for (int i = 0; i < 6; ++i) tint += w[i] * uBiomeTint[i];
+        albedo *= tint;
     }
 
     vec3 V = normalize(-vRelPos);
@@ -226,7 +255,7 @@ void main() {
                  vMirror != 0, sunlight, skylight, sunDay, shade);
     vec3 lightUp = uRadialLight == 1 ? up : surfaceN;
     vec3 C;
-    if (!water && uDebugMode == 0) {
+    if (!water && !lava && uDebugMode == 0) {
         // The forest: the ground between its trees, and its far look.
         vec3 groundSun, groundSky;
         groundLight(albedo, surfaceN, roughness, ao, lightUp, L, V, sunlight, sunDay,
@@ -245,7 +274,7 @@ void main() {
         float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(surfaceN, V), 0.0), 5.0);
         C += fresnel * skylight * 0.8;
 #ifdef SEA_NEAR
-        if (uSeaNear > 0.0) {
+        if (uSeaNear > 0.0 && vRiver < 0.5) {
             // The near look, crossfaded in below the sea's altitude band.
             bool raw;
             vec3 near = seaShade(uCamPos + vRelPos, vSwell,
@@ -260,8 +289,35 @@ void main() {
 #endif
     }
 
+#ifdef LAVA
+    if (lava && uDebugMode == 0) {
+        // The magma's own light over the lit crust: a blackbody, 1 on
+        // average, times the look's gain (its cool parts black: the crust
+        // shows there). Planet axes: the lava stays put as the planet turns.
+        int scales = int(uLava.z);
+        vec2 heat = magmaHeat(vPlanetPos, normalize(vPlanetPos), footprint, scales);
+        C += magmaLight(heat, scales) * uLava.x;
+    } else if (!lava && uLiquid == 2 && uDebugMode == 0) {
+        // The shore lit from below by the lava's glow, fading with the height
+        // over the lava (a river's or lake's on their banks, else the sea's:
+        // vSeabed, smooth from one to the other).
+        float above = vSeabed;
+        C += albedo * uLavaGlow * exp(-max(above, 0.0) / max(uLava.w, 1.0));
+    }
+#endif
     if (uDebugMode == 5) {
         C = mix(C, hue(float(vLevel) / float(uMaxLevel + 1)), 0.5);
     }
     fragColour = surfaceColour(C, vRelPos, L);
+#ifdef LAVA
+    // The heat over the lava for the post chain's shimmer (post/shaders/
+    // heat_shimmer.frag): full on the lava, falling up the shore, fading
+    // out toward uHeatDistance.
+    if (uHeatDistance > 0.0 && uLiquid == 2 && uDebugMode == 0) {
+        float above = vSeabed;
+        float hot = lava ? 1.0 : exp(-max(above, 0.0) / max(3.0 * uLava.w, 1.0));
+        float near = 1.0 - smoothstep(0.25 * uHeatDistance, uHeatDistance, length(vRelPos));
+        fragColour.a = 1.0 - hot * near;
+    }
+#endif
 }

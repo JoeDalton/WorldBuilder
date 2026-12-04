@@ -271,7 +271,10 @@ rewrite of the idea of al-ro's "Magma elemental"
   hottest's raised to `contrast` (required, in (0, 1]: 1 physical, where the
   red end is black; the sun's 0.12 keeps it red; the hue is the
   blackbody's). Divided by its mean brightness for the scales drawn and the
-  pixel's footprint (a table per look, measured over the sphere), its
+  pixel's footprint (a table per look, measured over the surface's own
+  sphere: `magma_inputs(look, radius)`, 1 for the sun's radii, a planet's
+  radius in metres for a lava sea, or a few-metre feature would not vary
+  over it and the heat would clip to one end), its
   brightness is 1 on average near and far (within 1 %; a lava field's wide
   range within 5 %): the disc's light stays its radiance's, and its
   colours (and their mean, orange) are the look's. Near, the mean is a

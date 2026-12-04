@@ -39,6 +39,31 @@ def test_preview_maps_are_images(planet):
     assert not np.array_equal(square, other)
 
 
+def test_biome_tints_darken_the_preview(planet):
+    """PlanetSpec.biome_tints multiply the biomes' colours: all-black tints
+    leave only the sea."""
+    from dataclasses import replace
+
+    from world_builder.terrain.planet import BiomeTints
+
+    black = (0.0, 0.0, 0.0)
+    tints = BiomeTints(*(black,) * 6)
+    dark = Planet(replace(planet.spec, biome_tints=tints))
+    plain = preview.render_globe(planet, 12, linear=True)
+    tinted = preview.render_globe(dark, 12, linear=True)
+    land = plain.sum(axis=2) > tinted.sum(axis=2) + 1e-6
+    assert land.any()
+    sea = ~land
+    assert np.allclose(plain[sea], tinted[sea])
+
+
+def test_biome_tints_refuse_a_bad_colour():
+    from world_builder.terrain.planet import BiomeTints
+
+    with pytest.raises(ValueError, match="rock"):
+        BiomeTints(rock=(1.0, -0.1, 1.0))
+
+
 def test_preview_weather_shows_the_globe_its_genera_and_a_chart(planet):
     image = preview.render_weather(planet, 12)
     assert image.shape == (12, 6 * 12 + 2 * 4, 3)

@@ -78,6 +78,30 @@ light scattered toward the eye. The result for anything at distance `d` along
 the ray is `seen = colour · transmittance + inscatter`, composed far to near
 when a ray crosses two atmospheres.
 
+### How many atmospheres
+
+A world holds up to `MAX_ATMOSPHERES` = 10 atmospheres (`Atmospheres.add`
+refuses the eleventh; the GLSL's `#define` must match), every one drawn with
+its air wherever the camera is: no slots handed to the nearest. It was 2,
+which `solar_system.yaml`'s third planet with air (the volcanic one) passed.
+
+- **Per pixel**, the loops run to the world's count (`uAtmoCount`, a
+  `break`, so the compiler does not unroll ten heavy bodies), and a ray that
+  misses an atmosphere costs one sphere test before `atmoSegment` returns.
+  Only the pixels of a planet's air march it. Measured at 2560x1440 on the
+  two-atmosphere home system, the limit at 10 and at 2 drew within 0.1 ms
+  (85 and 108 FPS at the ground and stratosphere poses, either way).
+- **Composition without arrays.** Each segment found is folded into what
+  the earlier ones do (`atmoCompose`): in front of them if it starts nearer,
+  else behind, so the shaders keep no per-atmosphere arrays to sort (they
+  had two, ordered by hand). Atmospheres do not overlap, so this is exact
+  for any two along a ray, in any index order; only a ray through three or
+  more planets' air in a line could put a middle one out of order.
+- **Memory**: a slice of each shared table per atmosphere (the
+  transmittance 256 x 640, the multiple scattering 32 x 320), the uniform
+  arrays 10 entries each.
+- Past ten, raise both constants; the cost stays per atmosphere in view.
+
 ### Where it applies
 
 - **Terrain:** aerial perspective per pixel, and its sunlight goes through
@@ -99,6 +123,25 @@ when a ray crosses two atmospheres.
 `Atmospheres` holds every atmosphere's uniforms in arrays shared by all bound
 nodes and rewrites them in place once a frame, in float64 where it matters
 (`|camera|² - radius²` would be noise in float32).
+
+### A red, dusty sky
+
+The air's colour is in its coefficients, so a planet with red, ash-laden air
+(`volcanic.yaml`) changes no code. Against Earth's (`earthlike.yaml`):
+
+| key | Earth | volcanic | why |
+|---|---|---|---|
+| `rayleigh_per_m` | [5.8, 13.6, 33.1]e-6 | [7.0, 5.0, 3.5]e-6 | red scattered most: the sky turns rust, not blue |
+| `mie_per_m` | 4.0e-6 | 1.8e-5 | thick dust: a bright, milky haze round the sun |
+| `mie_extinction_per_m` | 4.4e-6 | 2.6e-5 | the dust absorbs (a third of what it stops): dimmer, browner distance |
+| `mie_height_m` | 1200 | 3000 | the ash rises high |
+| `ozone_per_m` | [0.65, 1.9, 0.09]e-6 | [0.2, 1.2, 3.0]e-6 | the absorber takes blue: the sunlight on the ground goes orange |
+| `scattered_sunlight_gain` | 22 | 18 | a darker sky |
+| `ground_ambient_light` | [0.34, 0.44, 0.64] | [0.5, 0.2, 0.11] | the sky's light on the ground, matched by hand to its new colour |
+
+With them go the climate's grey cloud colour (`lighting.cloud_albedo`
+[0.36, 0.34, 0.33], [the clouds](clouds.md)) and the black ground
+(`terrain.biome_tints`, [world files](world_file.md#lava-volcanoes-and-rivers)).
 
 ### Lighting anything else
 
@@ -131,7 +174,7 @@ The demo uses them each frame for:
 `world_builder.atmosphere.tables` (Hillaire 2020,
 "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
 rather than Bruneton's 4D tables, which are dearer to build and fixed per
-atmosphere). Per atmosphere, both atmospheres stacked in one RGBA16F texture
+atmosphere). Per atmosphere, every atmosphere stacked in one RGBA16F texture
 per table, bound by `Atmospheres.bind` (`uAtmoTransmittance`,
 `uAtmoMultiple`; `bind_defaults` gives 1 x 1 stand-ins):
 

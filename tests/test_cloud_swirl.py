@@ -39,7 +39,7 @@ STORM = (15.0, 51.0)
 
 @pytest.fixture(scope="module")
 def stormy():
-    world = parse_world(WORLDS_PATH / "three_planets.yaml")
+    world = parse_world(WORLDS_PATH / "solar_system.yaml")
     look = next(b for b in world.bodies if b.name == "planet")
     spec = weather_spec(look.climate, look.spec)
     return replace(spec, pins=(WeatherPin(*STORM, Preset.HURRICANE),))

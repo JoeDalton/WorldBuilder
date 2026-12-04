@@ -32,7 +32,7 @@ from world_builder.terrain.planet import Planet
 
 #: The world the scripts fly by default.
 WORLDS_PATH = Path(__file__).resolve().parents[1] / "src/world_builder/worlds"
-DEFAULT_WORLD = WORLDS_PATH / "three_planets.yaml"
+DEFAULT_WORLD = WORLDS_PATH / "solar_system.yaml"
 #: Height of a start above the ground there, metres.
 START_CLEARANCE = 400.0
 #: Shortest wavelength of the coarse ground a start also clears, metres:

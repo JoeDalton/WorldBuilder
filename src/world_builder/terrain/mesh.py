@@ -64,6 +64,7 @@ def vertex_format() -> GeomVertexFormat:
     array.add_column(InternalName.make("biome_a"), 4, Geom.NT_uint8, Geom.C_color)
     array.add_column(InternalName.make("biome_b"), 4, Geom.NT_uint8, Geom.C_color)
     array.add_column(InternalName.make("forest"), 4, Geom.NT_uint8, Geom.C_color)
+    array.add_column(InternalName.make("liquid"), 1, Geom.NT_float32, Geom.C_other)
     for name in VERTEX_DTYPE.names:
         column = array.get_column(name)
         expected = VERTEX_DTYPE.fields[name][1]

@@ -59,7 +59,7 @@ camera, no clock. A game keeps its worlds wherever it likes; the shipped ones
 are in `src/world_builder/worlds/`:
 
 ```
-python scripts/demo_world.py                                  # three_planets.yaml
+python scripts/demo_world.py                                  # solar_system.yaml
 python scripts/demo_world.py src/world_builder/worlds/deep_space.yaml
 python scripts/demo_world.py my_world.yaml --body planet --lat 12 --lon 40 --alt 900
 ```
@@ -68,10 +68,15 @@ python scripts/demo_world.py my_world.yaml --body planet --lat 12 --lon 40 --alt
 
 Each key is a field of the same name of a look or a spec of the library, so
 every knob is there, and a field added to one later is a key with no change to
-the loader ([`config.py`](../../src/world_builder/config.py)). An omitted key
-takes the field's default; an unknown key, a missing required one, a wrong
-type or a value the library refuses is a `ValueError` naming where it is
+the loader ([`config.py`](../../src/world_builder/config.py)). Inside a
+block every key is required: an unknown key, a missing one, a wrong type or a
+value the library refuses is a `ValueError` naming where it is
 (`bodies[1].terrain.elevation.tectonic_plate_count: 4.5 is not a whole number`).
+A few keys are optional features: left out, the feature is off and nothing
+else changes (`terrain.biome_tints`, `terrain.volcanoes`, `terrain.rivers`, a
+body's `lava` and its `lava.heat_shimmer`; see [Lava, volcanoes and
+rivers](#lava-volcanoes-and-rivers)). A feature that is off is not written
+back.
 
 **Units are in the names.** Every dimensional field ends in its unit, short
 and SI-style: `_m`, `_kg`, `_kg_m3`, `_s`, `_deg`, `_rad`, `_c` (Celsius),
@@ -112,6 +117,8 @@ bodies:
                                     # and weather (needs air), winds and clouds;
                                     # needed with terrain: see "Climate" below
     ocean: {...}                    # OceanLook, or null: no sea
+    lava: {...}                     # LavaLook: a sea of lava instead (not with
+                                    # ocean); leave out for none
     ambient: [r, g, b]
     exposure: 0.9
                                     # is_star: false by default: a planet says nothing of it
@@ -222,8 +229,8 @@ Conventions of the few types that are not plain mappings of fields:
 - **Places and angles**: a planet's origin is lat 0, lon 0 (no reference
   point); everything weather-like is placed by latitude and longitude, and
   every angle is a compass bearing (degrees clockwise from north).
-- **A sea** is there when the body has an `ocean` (the terrain's `has_ocean`
-  is the body's, not a file key).
+- **A sea** is there when the body has an `ocean` or a `lava` (the
+  terrain's `has_ocean` is the body's, not a file key).
 - **Stamps and paints** (`terrain.stamps`, `paints`, `density_paints`) place
   an image by latitude, longitude and size in metres (`placement: {lat_deg,
   lon_deg, width_m, height_m, rotation_deg}`); image paths are relative to the world file's
@@ -289,7 +296,7 @@ climate:                          # ClimateLook; null: none (a body without terr
         base_altitude_m, thickness_m, background_by_latitude,
         background_bias, pressure_system_share, mesoscale_strength
       motion: {boiling_rate_factor, morphing_rate_factor}  # null: they stand
-      lighting: {cloud_sunlight_gain, cloud_skylight_gain, cloud_base_skylight}
+      lighting: {cloud_sunlight_gain, cloud_skylight_gain, cloud_base_skylight, cloud_albedo}
 ```
 
 The weather decides the genera (stratus to cumulonimbus, the cirrus family
@@ -300,6 +307,63 @@ convective clouds and the stratus family), `all` (ultra). The weather's
 cirrus is drawn under every cap, at `cirrus_family`'s slab. The clouds take
 the body's `exposure`, and move with the game's clock ([Motion](clouds.md#motion)),
 on the weather's winds read at lat 0, lon 0.
+
+### Lava, volcanoes and rivers
+
+Optional features, each off when its key is left out (`volcanic.yaml` has
+them all):
+
+```yaml
+bodies:
+  - name: volcanic
+    terrain:
+      ...
+      biome_tints:                # BiomeTints: each biome's albedo times an RGB
+        snow: [1, 1, 1]           # (all six required; 1s: as drawn without)
+        rock: [0.11, 0.105, 0.1]  # basalt
+        grass: [1, 1, 1]
+        forest: [1, 1, 1]
+        desert: [0.12, 0.115, 0.11] # ash
+        beach: [0.09, 0.085, 0.08] # black sand
+      volcanoes:                  # Volcano, pinned
+        - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 9000.0, height_m: 2800.0,
+           crater_radius_m: 700.0, crater_depth_m: 220.0, kind: erupting}
+      rivers:                     # River: a source traced downhill
+        - {lat_deg: 42.3, lon_deg: 10.2, width_m: 120.0, depth_m: 6.0,
+           max_length_m: 60000.0, step_m: 100.0, max_cut_m: 1500.0}
+    lava:                         # LavaLook: the lowlands hold lava (not with ocean)
+      magma: {...}                # MagmaLook, as the star's; scales' size in metres
+      emission_gain: 1.8          # the magma's light, times its mean
+      crust_albedo: [0.05, 0.045, 0.04]  # the cooled crust, linear
+      crust_roughness: 0.7
+      shore_glow: [1.2, 0.25, 0.05]      # its red light on the shore, linear
+      shore_glow_height_m: 40.0   # over which that light falls by e
+      heat_shimmer:               # HeatShimmer; leave out for still air
+        strength_px: 2.5          # the most a pixel moves (of a 1440-line view)
+        max_distance_m: 3000.0    # how far the heat is seen
+        rise_px: 60.0             # how far above the hot ground it shimmers
+        speed: 1.5                # the eddies' drift up, their size a second
+```
+
+- **Biome tints** multiply the shared ground materials per biome, so a
+  planet can have black rock without textures of its own. The terrain
+  preview is tinted the same way.
+- **A volcano** is a concave cone with gullies, laid on the ground at its
+  centre (levelled under it), with a crater and a rim at its summit. Its
+  `kind` says what else it does: `dormant` nothing, `lava_river` fills its
+  crater with a lake to its lowest rim and sends a river down from there,
+  `erupting` stands a cumulonimbus tower over it (the ash column, grey with
+  the climate's `cloud_albedo`).
+- **A river** is traced once, downhill from its source, when the planet is
+  built: it never rises, cuts through a pit up to `max_cut_m`, and ends in
+  the sea, in a crater's lake or at `max_length_m`. Its channel is carved
+  `depth_m` under its surface. Its liquid is the planet's: water, or lava on
+  a planet with `lava`. Keep it a few vertices wide (100 m and more): a
+  coarser mesh paints it on the ground instead.
+- **Lava** takes the sea's place: no waves, foam or reflection, a dark crust
+  under the magma's glow, the shore lit red from below. The heat shimmer
+  is a post pass, so it is off on a view drawn straight into the window,
+  and the `render` settings' `heat_shimmer` turns it off.
 
 ## Links between files
 
@@ -323,11 +387,13 @@ Links nest; a circle is an error.
 
 - `sky.yaml` (the sky, linked by both worlds), `stamps/` (the images
   `planet.yaml` places).
-- `three_planets.yaml`: `planet.yaml` (a 600 km earthlike planet: air, the
+- `solar_system.yaml`: `planet.yaml` (a 600 km earthlike planet: air, the
   weather's genera and cirrus family, a sea, four hand-made stamps and three paints), `moon.yaml` (an airless 200 km
   moon 21,000 km away), `ice.yaml` (a cold dry planet 3000 km across, with air
   and clouds), `ring.yaml` (a ring of ice rocks, ringlets and a gap, from 5,000
-  to 10,000 km, tilted, around the ice planet) and the Sun, 1 AU away.
+  to 10,000 km, tilted, around the ice planet), `volcanic.yaml` (a 600 km
+  volcanic planet: black basalt and ash, a lava sea, red dusty air, grey ash
+  clouds) and the Sun, 1 AU away.
 - `deep_space.yaml`: `asteroid_cube.yaml`, a 15 km cube of rocks in open space,
   with a clear corridor to fly through, and the Sun 1 AU away.
 - `near_sun.yaml`: the home planet, its moon and a field of rocks 7.25e10 m from the Sun

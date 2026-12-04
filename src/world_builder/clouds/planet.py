@@ -165,6 +165,7 @@ class PlanetClouds:
         sun_brightness: float = 2.8,
         sky_strength: float = 0.35,
         sky_occlusion: float = 0.55,
+        cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0),
         exposure: float = 0.9,
         wind: CloudWind | None = CloudWind(),
         clock: Callable[[], float] | None = None,
@@ -190,6 +191,8 @@ class PlanetClouds:
             :meth:`set_sky_light`)
         :param sky_occlusion: the volume's share of sky light reaching its
             slab's underside
+        :param cloud_albedo: the clouds' colour, linear (every light they
+            send back times it)
         :param exposure: radiance scale before the sky's tonemap
         :param wind: how the clouds move with the time (:mod:`motion`: the
             winds, the morph, the boiling); None = they do not (without a
@@ -223,6 +226,7 @@ class PlanetClouds:
             sun_brightness=sun_brightness,
             sky_strength=sky_strength,
             sky_occlusion=sky_occlusion,
+            cloud_albedo=tuple(cloud_albedo),
             exposure=exposure,
         )
         self._camera: tuple[Any, ReversedDepthCamera] | None = None

@@ -432,6 +432,9 @@ class MagmaInputs:
     :class:`MagmaBinding` (its read origins).
 
     :ivar look: the look
+    :ivar radius: the surface's radius, in its units (1: the sun's, in
+        radii; a planet's in metres): the sphere the heat's range and the
+        mean brightness are measured over
     :ivar rotations: (4, 3, 3) each scale's frame (column vectors)
     :ivar scales: (4, 4) each scale's frequency (texels per surface unit),
         weight, 1 / period_s, mean height; zero rows past the look's
@@ -444,8 +447,11 @@ class MagmaInputs:
         scales drawn (rows: 1 to 4) and the footprint (columns)
     """
 
-    def __init__(self, look: MagmaLook) -> None:
+    def __init__(self, look: MagmaLook, radius: float = 1.0) -> None:
+        if not radius > 0.0:
+            raise ValueError(f"radius: {radius!r} is not positive")
         self.look = look
+        self.radius = float(radius)
         self.volume = magma_volume()
         rng = np.random.default_rng(look.seed)
         self.rotations = np.stack(
@@ -471,9 +477,12 @@ class MagmaInputs:
         # The heat's range and the mean brightness: over the sphere and the
         # flow's phases, every scale's height drawn whole, then faded as a
         # footprint fades it, for each count of scales drawn
-        p = _fibonacci_sphere(20000)
+        # (on the surface's own sphere: a feature of a few metres varies
+        # over a planet in metres, not over a unit sphere)
+        normals = _fibonacci_sphere(20000)
+        p = normals * self.radius
         times = np.random.default_rng(look.seed + 1).uniform(0.0, 1e4, len(p))
-        heights = _scale_heights(p, p, times, self)
+        heights = _scale_heights(p, normals, times, self)
         count = len(look.scales)
         weights = self.scales[:count, 1]
         full = np.tensordot(weights, heights, axes=1)
@@ -588,9 +597,11 @@ class MagmaBinding:
 
 
 @functools.lru_cache(maxsize=8)
-def magma_inputs(look: MagmaLook) -> MagmaInputs:
-    """:returns: the look's :class:`MagmaInputs`, measured once (0.4 s)"""
-    return MagmaInputs(look)
+def magma_inputs(look: MagmaLook, radius: float = 1.0) -> MagmaInputs:
+    """:returns: the look's :class:`MagmaInputs` on a surface of *radius*
+    (its units: 1 the sun's radii, a planet's metres), measured once
+    (0.4 s)"""
+    return MagmaInputs(look, radius)
 
 
 def _mean_texture(table: np.ndarray) -> Texture:

@@ -58,6 +58,7 @@ __all__ = [
     "UpperWindLook",
     "WeatherLook",
     "clouds_seed",
+    "eruption_pins",
     "genera_spec",
     "tower_feature",
     "weather_spec",
@@ -212,11 +213,21 @@ class CloudLightingLook:
     :ivar cloud_skylight_gain: the clouds' ambient sky light weight
     :ivar cloud_base_skylight: the share of sky light reaching the clouds'
         base
+    :ivar cloud_albedo: the clouds' colour, linear: every light they send
+        back is multiplied by it (1, 1, 1: white water clouds; a volcanic
+        world's ash grey); it does not change how much light they let
+        through
     """
 
     cloud_sunlight_gain: float = 2.8
     cloud_skylight_gain: float = 0.35
     cloud_base_skylight: float = 0.55
+    cloud_albedo: tuple[float, float, float] = (1.0, 1.0, 1.0)
+
+    def __post_init__(self) -> None:
+        albedo = self.cloud_albedo
+        if len(albedo) != 3 or not all(0.0 <= c <= 1.0 for c in albedo):
+            raise ValueError(f"cloud_albedo: an RGB colour in [0, 1] (got {albedo})")
 
 
 @dataclass(frozen=True)
@@ -378,11 +389,40 @@ def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
     return Feature(east, north, pin.radius_m, pin.genus, pin.core_coverage)
 
 
+#: An erupting volcano's ash column: its radius against its crater's, and
+#: at least this many metres; its genus (a cumulonimbus: a tower to the top
+#: of the clouds' slab, its anvil blown downwind; grey with an ash world's
+#: ``cloud_albedo``)
+ERUPTION_RADIUS_CRATERS = 5.0
+ERUPTION_MIN_RADIUS_M = 6000.0
+ERUPTION_GENUS = "cumulonimbus"
+
+
+def eruption_pins(planet: PlanetSpec) -> tuple[TowerPin, ...]:
+    """:returns: a tower over each of *planet*'s erupting volcanoes
+    (:class:`terrain.volcanoes.Volcano`): its column of ash, wholly
+    covering its core"""
+    from world_builder.terrain.volcanoes import VolcanoKind
+
+    return tuple(
+        TowerPin(
+            v.lat_deg,
+            v.lon_deg,
+            ERUPTION_GENUS,
+            max(ERUPTION_RADIUS_CRATERS * v.crater_radius_m, ERUPTION_MIN_RADIUS_M),
+            1.0,
+        )
+        for v in getattr(planet, "volcanoes", ())
+        if v.kind is VolcanoKind.ERUPTING
+    )
+
+
 def genera_spec(
     climate: ClimateLook, weather: WeatherSpec, settings: CloudSettings
 ) -> GeneraSpec:
     """:returns: the engine's clouds by genus for *climate*: the genera
-    *settings* allow (:data:`GENERA_CAPS`), its towers, its slabs
+    *settings* allow (:data:`GENERA_CAPS`), its towers and its planet's
+    erupting volcanoes' ash columns (:func:`eruption_pins`), its slabs
 
     :raises ValueError: a climate without clouds
     """
@@ -391,14 +431,12 @@ def genera_spec(
         raise ValueError("a climate without clouds has no genera")
     genera = GENERA_CAPS[settings.genera]
     radius = weather.planet.radius_m
+    towers = [p for p in climate.weather.pins if isinstance(p, TowerPin)]
+    towers += eruption_pins(weather.planet)  # the volcanoes' ash columns
     return GeneraSpec(
         weather,
         focus_deg=(0.0, 0.0),
-        features=tuple(
-            tower_feature(p, radius)
-            for p in climate.weather.pins
-            if isinstance(p, TowerPin)
-        ),
+        features=tuple(tower_feature(p, radius) for p in towers),
         stratus_altitude_m=clouds.stratus_base_altitude_m,
         genera=genera,
         high_slab_m=clouds.cirrus_family.slab_m,

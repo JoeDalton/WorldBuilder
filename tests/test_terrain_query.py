@@ -29,7 +29,7 @@ REFERENCE = (20.91, 30.4)
 
 
 #: The shipped home planet (a 600 km world with four stamps and three paints).
-HOME_WORLD = Path(world_builder.__file__).parent / "worlds" / "three_planets.yaml"
+HOME_WORLD = Path(world_builder.__file__).parent / "worlds" / "solar_system.yaml"
 
 
 def home_spec():

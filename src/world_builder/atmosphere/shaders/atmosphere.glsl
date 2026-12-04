@@ -18,7 +18,11 @@
 
 #pragma include "../../shadows/shaders/shadows.glsl"
 
-#define MAX_ATMOSPHERES 2
+// The atmospheres a shader takes (world_builder.atmosphere.MAX_ATMOSPHERES):
+// a world's bodies with air, every one drawn with its air wherever it is.
+// The loops run to uAtmoCount; a ray that misses an atmosphere costs one
+// sphere test. No per-atmosphere arrays in the loops (atmoCompose).
+#define MAX_ATMOSPHERES 10
 
 uniform int  uAtmoCount;
 // Samples per atmosphere along a view ray: per pixel, and in the per-vertex
@@ -418,14 +422,35 @@ bool aerialAlong(vec3 dir, float dist, out vec3 transmittance, out vec3 inscatte
     return true;
 }
 
+// Fold one atmosphere's segment along a view ray (atmoSegment's t, s and
+// near, which starts at 1e30 when it misses) into what the ones folded so far
+// do (T, S; nearest their nearest entry): in front of them if it starts
+// nearer, else behind. Atmospheres do not overlap, so with two along a ray
+// (every view but three planets in a line) this is exact in any order; no
+// arrays to sort, whatever MAX_ATMOSPHERES.
+void atmoCompose(inout vec3 T, inout vec3 S, inout float nearest,
+                 vec3 t, vec3 s, float near) {
+    if (near >= 1e29) {
+        return;  // missed: nothing to fold
+    }
+    if (near < nearest) {
+        S = s + t * S;
+        nearest = near;
+    } else {
+        S += T * s;
+    }
+    T *= t;
+}
+
 // Whether a view ray from the camera meets the ground of a planet with an
 // atmosphere (the stars and the sun are behind it).
 bool atmoHitsGround(vec3 dir) {
     for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
+        if (i >= uAtmoCount) {
+            break;
+        }
         float g0, g1;
-        if (i < uAtmoCount
-            && atmoSphere(uAtmoCam[i].xyz, dir, uAtmoMie[i].w, g0, g1)
-            && g0 > 0.0) {
+        if (atmoSphere(uAtmoCam[i].xyz, dir, uAtmoMie[i].w, g0, g1) && g0 > 0.0) {
             return true;
         }
     }
@@ -444,22 +469,16 @@ void atmosphereAlong(vec3 dir, float dist, vec3 sunDir, int steps,
     if (uAtmoCount <= 0) {
         return;
     }
-    vec3 t[MAX_ATMOSPHERES];
-    vec3 s[MAX_ATMOSPHERES];
-    float near[MAX_ATMOSPHERES];
+    float nearest = 1e30;
     for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
-        if (i < uAtmoCount) {
-            atmoSegment(i, dir, dist, sunDir, steps, t[i], s[i], near[i]);
-        } else {
-            t[i] = vec3(1.0);
-            s[i] = vec3(0.0);
-            near[i] = 1e30;
+        if (i >= uAtmoCount) {
+            break;
         }
+        vec3 t, s;
+        float near;
+        atmoSegment(i, dir, dist, sunDir, steps, t, s, near);
+        atmoCompose(transmittance, inscatter, nearest, t, s, near);
     }
-    int first = near[0] < near[1] ? 0 : 1;  // the nearer one
-    int second = 1 - first;
-    transmittance = t[first] * t[second];
-    inscatter = s[first] + t[first] * s[second];
 }
 
 void atmosphereAlong(vec3 dir, float dist, vec3 sunDir,
@@ -472,18 +491,21 @@ void atmosphereAlong(vec3 dir, float dist, vec3 sunDir,
 // no air of their own planet in front of them (atmosphere.md, "Clouds at the
 // horizon"), but another's, the camera's seen from its ground, as its
 // terrain does. Marched (ATMO_STEPS; a ray missing one costs a sphere test).
-// With MAX_ATMOSPHERES 2 at most one other: composed as found.
+// Composed by distance (atmoCompose).
 void otherAtmospheresAlong(int own, vec3 dir, float dist, vec3 sunDir,
                            out vec3 transmittance, out vec3 inscatter) {
     transmittance = vec3(1.0);
     inscatter = vec3(0.0);
+    float nearest = 1e30;
     for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
-        if (i < uAtmoCount && i != own) {
+        if (i >= uAtmoCount) {
+            break;
+        }
+        if (i != own) {
             vec3 t, s;
             float near;
             atmoSegment(i, dir, dist, sunDir, ATMO_STEPS, t, s, near);
-            inscatter += transmittance * s;
-            transmittance *= t;
+            atmoCompose(transmittance, inscatter, nearest, t, s, near);
         }
     }
 }
@@ -509,28 +531,9 @@ vec3 applyAtmospheres(vec3 background, vec3 dir, float dist, vec3 sunDir) {
     if (aerialAlong(dir, dist, cellT, cellS)) {
         return background * cellT + cellS;
     }
-    vec3 transmittance[MAX_ATMOSPHERES];
-    vec3 inscatter[MAX_ATMOSPHERES];
-    float near[MAX_ATMOSPHERES];
-    for (int i = 0; i < MAX_ATMOSPHERES; ++i) {
-        if (i < uAtmoCount) {
-            atmoSegment(i, dir, dist, sunDir, ATMO_STEPS, transmittance[i], inscatter[i],
-                        near[i]);
-        } else {
-            transmittance[i] = vec3(1.0);
-            inscatter[i] = vec3(0.0);
-            near[i] = 1e30;
-        }
-    }
-    vec3 colour = background;
-    if (near[0] < near[1]) {  // the nearer atmosphere goes on last
-        colour = colour * transmittance[1] + inscatter[1];
-        colour = colour * transmittance[0] + inscatter[0];
-    } else {
-        colour = colour * transmittance[0] + inscatter[0];
-        colour = colour * transmittance[1] + inscatter[1];
-    }
-    return colour;
+    vec3 transmittance, inscatter;
+    atmosphereAlong(dir, dist, sunDir, ATMO_STEPS, transmittance, inscatter);
+    return background * transmittance + inscatter;
 }
 
 // Sunlight reaching a point (relative to atmosphere i's centre) through that

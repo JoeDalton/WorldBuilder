@@ -13,6 +13,9 @@ in vec4 biome_b;        // desert, the strata mask (beach is the rest of the
                         // bits) with the skirt flag (top bit), set at upload
 in vec4 forest;         // the far forest's: the trees' cover / 2, then the far
                         // groups' densities (world_builder.terrain.forest)
+in float liquid;        // the level of a river or lake near it, metres above sea
+                        // level: over the ground where it covers it, under it
+                        // on its banks (far below any ground: none; rivers.DRY)
 
 #pragma include "../../ocean/shaders/swell.glsl"
 #pragma include "cube_faces.glsl"
@@ -26,8 +29,8 @@ uniform vec4 p3d_ClipPlane[1];  // reflection pass only (view space)
 uniform vec3  uCamPos;          // MAIN camera in the render frame (also in the mirror pass)
 uniform vec3  uPlanetCentre;    // planet centre in the render frame
 uniform vec3  uSunDir;          // toward the sun, render frame
-uniform int   uSeaSurface;      // 1: the planet has a sea: the seabed is lifted
-                                // to it and shaded as water
+uniform int   uSeaSurface;      // 1: the planet has a sea: the seabed is lifted to it
+uniform int   uLiquid;          // its liquid (sea, rivers, lakes): 1 water, 2 lava
 // Each chunk's own values, by its slot (Terrain's chunk table; one texture
 // for all chunks rather than inputs per chunk, which made Panda set every
 // chunk's state apart: ~2.5 ms a frame). Per slot, three texels:
@@ -41,7 +44,9 @@ out vec3 vRelPos;     // position relative to the camera, render frame
 out vec3 vPlanetPos;  // position relative to the planet's centre, its own axes
 out vec2 vUv;         // ground-anchored texture coordinate, metres
 out float vHeight;    // height above sea level as drawn, metres
-out float vSeabed;    // ground height before the sea-surface lift, metres
+out float vSeabed;    // under a liquid: the ground's height under its surface
+                      // (< 0); elsewhere the ground's height, at least 0
+out float vRiver;     // 1 under a river or lake (not the sea), 0 elsewhere
 out vec3 vNormal;
 out vec3 vUp;         // local vertical
 out vec4 vBiomeA;
@@ -76,24 +81,37 @@ void main() {
     float drawn = height;
     vSwell = vec4(0.0, 0.0, 0.0, SWELL_MEAN);
 
-    if (uSeaSurface == 1 && ground < 0.0) {
-        // Up to the water: sea level and the swell, which has as much detail
-        // as the chunk's vertices can carry. A skirt keeps hanging its depth
-        // below its edge's water.
-        vec3 planet = uChunkCentre.xyz + p3d_Vertex.xyz;
-        if (skirt) {
-            planet += up * uChunk.w;  // its edge's point
+    bool sea = uSeaSurface == 1 && ground < 0.0;
+    bool banked = !sea && liquid > -1.0e8;   // a river or lake near it
+    bool river = banked && liquid > ground;
+    if (sea) {
+        // Up to the liquid: sea level and, for water, the swell, which has as
+        // much detail as the chunk's vertices can carry (lava: flat). A skirt
+        // keeps hanging its depth below its edge's surface.
+        float water = 0.0;
+        if (uLiquid == 1) {
+            vec3 planet = uChunkCentre.xyz + p3d_Vertex.xyz;
+            if (skirt) {
+                planet += up * uChunk.w;  // its edge's point
+            }
+            // The field and its gradient, for the near look's shading too:
+            // the geometry's own swell, so the normal follows the drawn water.
+            vec3 grad;
+            float field = swellField(planet - up * ground, uChunkCentre.w, grad);
+            water = uSwellAmplitude * swellDepthFactor(-ground) * (field - SWELL_MEAN);
+            vSwell = vec4(grad, field);
         }
-        // The field and its gradient, for the near look's shading too: the
-        // geometry's own swell, so the normal follows the drawn water.
-        vec3 grad;
-        float field = swellField(planet - up * ground, uChunkCentre.w, grad);
-        float water = uSwellAmplitude * swellDepthFactor(-ground) * (field - SWELL_MEAN);
-        vSwell = vec4(grad, field);
         vec3 lift = up * (water - ground);
         local.xyz += transpose(rotation) * lift;
         world += lift;
         drawn += water - ground;
+        N = up;
+    } else if (river) {
+        // Up to the river's or lake's surface (a skirt hangs below it too)
+        vec3 lift = up * (liquid - ground);
+        local.xyz += transpose(rotation) * lift;
+        world += lift;
+        drawn += liquid - ground;
         N = up;
     }
 
@@ -114,7 +132,12 @@ void main() {
     vPlanetPos = uChunkCentre.xyz + local.xyz;  // the lifted sea, skirts: as drawn
     vUv = uChunk.xy + gridCoord(gl_VertexID) * uChunk.z;
     vHeight = drawn;
-    vSeabed = ground;
+    // Signed against the liquid near it (the sea, a river, a lake): the
+    // shore is where it crosses 0 between a wet vertex and a dry one.
+    vSeabed = sea ? ground
+                  : (river ? min(ground - liquid, -0.01)
+                           : (banked ? max(ground - liquid, 0.01) : max(ground, 0.0)));
+    vRiver = banked ? 1.0 : 0.0;
     vNormal = N;
     vUp = up;
     vBiomeA = biome_a;
