@@ -115,8 +115,9 @@ Raised after the clouds' motion
     tower is a `tower_pin` placed by hand beside the preset;
   - **SpaceFlight's levels** are placed in chart metres from the old
     reference point (20.91 N, 30.4 E): they must be moved by that offset,
-    and its world files migrated (`scripts/migrate_world.py`; six of its
-    files also still use `color` / `colors`, renamed `colour` earlier);
+    and its world files rewritten in the new syntax by hand (the migration
+    script is gone; six of its files also still use `color` / `colors`,
+    renamed `colour` earlier);
   - two winds that never meet: `ocean.wave_wind_direction` / `wave_wind_alignment` (the
     waves) and the weather's own (see the waves above);
   - two times: the weather is frozen at `weather.snapshot_time_s` while the

@@ -103,9 +103,8 @@ terrain's GPU chunk cap is never above its RAM one.
   keyed by, and the only names a game could ever need.
   - A knob WorldBuilder adds appears in the schema, takes its preset value
     in old saves, and is in the menu with no change to the game.
-  - A knob it removes is skipped when an old save is loaded (with a warning).
-  - A knob it renames lists its old id in its class's `RENAMED`, so old
-    saves keep their value.
+  - A knob it removes or renames is skipped when an old save is loaded
+    (with a warning).
 - **Labels are display text**, not keys: a game that translates its menu
   should translate by id.
 - **The saved format has a version** (`FORMAT_VERSION`, now 1). Data

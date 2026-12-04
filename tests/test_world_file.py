@@ -374,8 +374,8 @@ def test_a_star_s_keys_are_the_body_s():
     "world,message",
     [
         ({"quality": "high"}, "unknown keys.*quality"),
-        # the old star block, the old radius in the planet: where they went
-        (moon_world(mass_kg=1, star=None), "star: .*is_star"),
+        # an unknown block; the radius in the planet: where it is given
+        (moon_world(mass_kg=1, star=None), r"unknown keys \['star'\]"),
         (
             {
                 "bodies": [

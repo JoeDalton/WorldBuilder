@@ -71,15 +71,6 @@ def test_a_corona_is_read_from_a_file():
     assert from_config(CoronaLook, to_config(look)) == look
 
 
-@pytest.mark.parametrize(
-    "key", ["field", "streamers", "magnetic_field_shape", "ray_contrast"]
-)
-def test_the_rays_keys_are_refused_as_gone(key):
-    data = {**to_config(CoronaLook()), key: "rays" if "field" in key else 0.5}
-    with pytest.raises(ValueError, match="dipole"):
-        from_config(CoronaLook, data)
-
-
 # ── the integral ─────────────────────────────────────────────────────────────
 
 

@@ -54,8 +54,7 @@ from world_builder.terrain.vegetation import VegetationSettings
 LOGGER = logging.getLogger(__name__)
 
 #: The saved format's version (:meth:`WorldSettings.to_dict`). Data without
-#: one, or from an older version, is read the same: knob ids only change
-#: through ``QualitySettings.RENAMED``.
+#: one is read the same.
 FORMAT_VERSION = 1
 
 #: The sections, in menu order: name -> settings class.

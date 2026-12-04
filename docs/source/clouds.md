@@ -915,11 +915,10 @@ the sun's outline plain through it, its 22° halo):
   genera's focus (`GeneraSpec.wind`, else `upper_wind_at`), one axis for the
   whole layer, as the recipe genera's shared axis. Far from the focus
   (thousands of kilometres) the stretch drifts off the local wind. The
-  cirrus follows the wind's own form on the GPU (below); the cirrostratus
-  and the cirrocumulus keep the one axis (their stretch along `uHighJet`, and
-  the cirrocumulus's ripple phase, `dot(q, jet)`, are linear in the
-  position: with an axis that turns over the planet, `|q|` of 600 km times
-  its turn would shear them).
+  cirrus and the cirrostratus follow the wind's own form on the GPU
+  (`highWind`, below); the cirrocumulus keeps the one axis (its ripple
+  phase, `dot(q, jet)`, is linear in the position: with an axis that turns
+  over the planet, `|q|` of 600 km times its turn would shear it).
 
 **The cirrocumulus** (`cover.b`; the WMO: small white flakes, grains or
 ripples without shading, regularly arranged, each under 1° wide):

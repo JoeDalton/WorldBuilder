@@ -86,103 +86,6 @@ _INJECTED = {
 }
 #: Injected fields a bare terrain (read outside a body) gives itself
 _BODY_GIVES = {("PlanetSpec", "has_ocean"), ("PlanetSpec", "climate")}
-#: Keys a file once had, and where they went: refused with that.
-MIGRATE = "scripts/migrate_world.py converts old files"
-_MOVED: dict[tuple[str, str], str] = {
-    ("PlanetSpec", "has_ocean"): "the body has a sea when it has an ocean",
-    ("PlanetSpec", "climate"): (
-        "now the body's climate.temperature and climate.humidity, with explicit names"
-    ),
-    ("PlanetSpec", "reference_lat_deg"): "gone: the origin is lat 0, lon 0",
-    ("PlanetSpec", "reference_lon_deg"): "gone: the origin is lat 0, lon 0",
-    **{
-        ("CoronaLook", key): "gone: the corona is always the dipole field's"
-        for key in ("field", "streamers", "magnetic_field_shape", "ray_contrast")
-    },
-    ("BodyLook", "clouds"): (
-        "now climate.weather.clouds, the weather climate.weather, the genera's "
-        "keys in the clouds (cloud_type and cirrus gone: the weather decides)"
-    ),
-}
-#: Keys renamed to say what they are: refused with their new name.
-RENAMED: dict[tuple[str, str], str] = {
-    ("BodyLook", "ambient"): "ground_ambient_light",
-    ("FieldLook", "ambient"): "rock_ambient_light",
-    ("FieldLook", "haze"): "draw_far_rocks_as_haze",
-    ("StarLook", "gain_points"): "brightness_curve_points",
-    ("AtmosphereParams", "sun_intensity"): "scattered_sunlight_gain",
-    ("AtmosphereParams", "multiple_scattering"): "multiple_scattering_gain",
-    ("AtmosphereParams", "mie_g"): "mie_anisotropy",
-    ("AtmosphereParams", "sunset_radius_m"): "sunlight_slant_radius_m",
-    ("OceanLook", "ripple_strength"): "reflection_ripple_strength",
-    ("OceanLook", "wind_dir"): "wave_wind_direction",
-    ("OceanLook", "wind_strength"): "wave_wind_alignment",
-    ("OceanLook", "swell_scale_per_m"): "swell_frequency_per_m",
-    ("OceanLook", "fm_depth_rad"): "swell_phase_modulation_rad",
-    ("OceanLook", "foam_strength"): "foam_opacity",
-    ("OceanLook", "near_band_m"): "near_look_fade_altitudes_m",
-    ("OceanLook", "anchor_range_m"): "wave_reanchor_distance_m",
-    ("PlanetSpec", "stratification_mps"): "buoyancy_height_product_mps",
-    ("ElevationParams", "plates"): "tectonic_plate_count",
-    ("ElevationParams", "plate_crust"): "plate_coast_pull",
-    ("ElevationParams", "plate_uplift"): "convergent_edge_uplift",
-    ("ElevationParams", "belt_width_m"): "mountain_belt_half_width_m",
-    ("ElevationParams", "character_wavelength_m"): "roughness_region_wavelength_m",
-    ("ElevationParams", "coast_wavelength_m"): "coast_style_wavelength_m",
-    ("ElevationParams", "mountain_coverage"): "mountain_coverage_bias",
-    ("ElevationParams", "dunes"): "has_dunes",
-    ("ElevationParams", "tablelands"): "has_tablelands",
-    ("ElevationParams", "dune_scale"): "dune_size_factor",
-    ("ElevationParams", "stage_wavelength_m"): "erosion_stage_wavelength_m",
-    ("ElevationParams", "table_cell_m"): "table_spacing_m",
-    ("ElevationParams", "spire_cell_m"): "spire_spacing_m",
-    ("ElevationParams", "stack_height_m"): "table_height_range_m",
-    ("ElevationParams", "feature_scale"): "planetary_feature_scale",
-    ("Stamp", "blend"): "blend_mode",
-    ("Paint", "strength"): "paint_opacity",
-    ("Paint", "tolerance"): "colour_match_tolerance",
-    ("DensityPaint", "strength"): "paint_opacity",
-    ("StarSurfaceLook", "limb_u"): "limb_darkening_linear",
-    ("StarSurfaceLook", "limb_v"): "limb_darkening_quadratic",
-    ("StarSurfaceLook", "spot_cover"): "sunspot_coverage",
-    ("MagmaLook", "flow_scale"): "steering_noise_scale",
-    ("CoronaLook", "falloff"): "falloff_exponent",
-    ("CoronaLook", "helmet"): "helmet_brightening",
-    ("CoronaLook", "holes"): "polar_hole_light",
-    ("CoronaLook", "plumes"): "polar_plume_contrast",
-    ("CoronaLook", "sheet_width"): "streamer_sheet_half_width",
-    ("CoronaLook", "warp"): "streamer_sheet_fold",
-    ("ProminenceLook", "count"): "alive_count",
-    ("ProminenceLook", "arch"): "single_loop_share",
-    ("ProminenceLook", "arcade"): "arcade_share",
-    ("ProminenceLook", "hedgerow"): "hedgerow_share",
-    ("ProminenceLook", "erupt"): "eruption_share",
-    ("ProminenceLook", "thickness"): "tube_radius_ratio",
-    ("ProminenceLook", "threads"): "threads_per_tube",
-    ("ProminenceLook", "foot_glow"): "foot_brightening",
-    ("SkyLook", "star_intensity"): "painted_map_radiance",
-    ("SkyLook", "star_brightness"): "procedural_star_flux",
-    ("SkyLook", "star_adaptation"): "star_dimming_by_sky",
-    ("Starfield", "stars"): "star_count",
-    ("Starfield", "red"): "red_star_share",
-    ("Starfield", "blue"): "blue_star_share",
-    ("ShapeSpec", "prototypes"): "prototype_count",
-    ("ShapeSpec", "lumps"): "lump_amplitude",
-    ("ShapeSpec", "ridges"): "ridge_amplitude",
-    ("ShapeSpec", "bulges"): "bulge_amplitude",
-    ("ShapeSpec", "bend"): "bend_amount",
-    ("ShapeSpec", "warp"): "direction_twist",
-    ("ShapeSpec", "facets"): "fragment_facet_count",
-    ("ShapeSpec", "round_prototypes"): "round_prototype_share",
-    ("ShapeSpec", "round_share"): "round_chance_by_size",
-    ("ShapeSpec", "crooked_shares"): "crooked_kind_shares",
-    ("SpinSpec", "size_exponent"): "spin_size_exponent",
-    ("AroundAxis", "kappa"): "axis_concentration",
-    ("Tumble", "fraction"): "tumbling_share",
-    ("Tumble", "ratio"): "precession_ratio",
-    ("Clumping", "softness"): "cluster_edge_softness",
-    ("FieldSpec", "cell_factor"): "scatter_cell_factor",
-}
 #: Fields computed from the others: never in a file.
 _DERIVED = {("PlanetSpec", "sea_bias")}
 #: Fields a dataclass cannot give a type for (read by hand, below).
@@ -503,10 +406,6 @@ def _stars(value: Any, path: str) -> Starfield | None:
         "red_star_share": float,
         "blue_star_share": float,
     }
-    for key in sorted(value):
-        renamed = RENAMED.get(("Starfield", key))
-        if renamed is not None:
-            raise ConfigError(f"{path}.{key}: renamed to {renamed} ({MIGRATE})")
     unknown = set(value) - set(known)
     if unknown:
         raise ConfigError(f"{path}: unknown keys {sorted(unknown)}")
@@ -538,14 +437,13 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
     hints = typing.get_type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     for key in sorted(value):
-        moved = _MOVED.get((name, key))
-        if (name, key) in _BODY_GIVES and ctx.has_ocean is None:
-            moved = None  # a bare terrain (no body) gives its own
-        if moved is not None:
-            raise ConfigError(f"{path}.{key}: {moved} ({MIGRATE})")
-        renamed = RENAMED.get((name, key))
-        if renamed is not None:
-            raise ConfigError(f"{path}.{key}: renamed to {renamed} ({MIGRATE})")
+        # In a body, its terrain's sea and climate are the body's (a bare
+        # terrain, read outside one, gives its own)
+        if (name, key) in _BODY_GIVES and ctx.has_ocean is not None:
+            raise ConfigError(
+                f"{path}.{key}: comes from the body (its ocean and climate), "
+                "not the file"
+            )
     unknown = set(value) - set(known)
     if unknown:
         raise ConfigError(

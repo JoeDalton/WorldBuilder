@@ -75,9 +75,6 @@ import numpy as np
 from world_builder.asteroids.spec import FieldSpec, KeepOut
 from world_builder.climate import ClimateLook
 from world_builder.config import (
-    _MOVED,
-    MIGRATE,
-    RENAMED,
     ConfigError,
     Context,
     build,
@@ -361,22 +358,10 @@ def _body(data: Any, base: Path, path: str) -> BodyLook:
         raise ConfigError(f"{path}: needs a mapping")
     data = dict(data)
     ctx = Context(base, has_ocean=data.get("ocean") is not None)
-    if "star" in data:
-        raise ConfigError(
-            f"{path}.star: is now is_star: true, the star's keys (colour, "
-            "surface, corona, ...) beside the body's (docs/source/world_file.md)"
-        )
     is_star = build(bool, data.pop("is_star", False), ctx, f"{path}.is_star")
     # Unknown keys first: a body's keys wrapped in one of their own (a linked
     # file's) would otherwise read as its first required key missing; a
     # star's keys are a star's only
-    for key in sorted(data):
-        moved = _MOVED.get(("BodyLook", key))
-        if moved is not None:
-            raise ConfigError(f"{path}.{key}: {moved} ({MIGRATE})")
-        renamed = RENAMED.get(("BodyLook", key)) or RENAMED.get(("StarLook", key))
-        if renamed is not None:
-            raise ConfigError(f"{path}.{key}: renamed to {renamed} ({MIGRATE})")
     unknown = set(data) - _BODY_KEYS - (_STAR_KEYS if is_star else set())
     if unknown:
         raise ConfigError(f"{path}: unknown keys {sorted(unknown)}")

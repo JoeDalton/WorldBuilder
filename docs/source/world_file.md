@@ -301,12 +301,6 @@ cirrus is drawn under every cap, at `cirrus_family`'s slab. The clouds take
 the body's `exposure`, and move with the game's clock ([Motion](clouds.md#motion)),
 on the weather's winds read at lat 0, lon 0.
 
-Files in the old syntax (a body's `clouds` with `cloud_type`, `cirrus`,
-`genera`; `terrain.climate`, `terrain.has_ocean`, `reference_lat_deg`,
-`reference_lon_deg`) are refused with where each key went; `python scripts/migrate_world.py FILE...`
-rewrites them in place, keeping every other line and comment, and reports
-what changed meaning.
-
 ## Links between files
 
 Any block may be `{file: other.yaml}`: the content of that file, in its place.

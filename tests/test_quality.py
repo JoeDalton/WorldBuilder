@@ -303,12 +303,6 @@ def test_a_menu_built_from_the_schema_round_trips():
         assert getattr(settings, name) == getattr(low, name)
 
 
-def test_a_renamed_knob_reads_its_old_id(monkeypatch):
-    monkeypatch.setattr(AtmosphereSettings, "RENAMED", {"samples": "steps"})
-    loaded = AtmosphereSettings.from_overrides(AtmosphereSettings(), {"samples": 6})
-    assert loaded.steps == 6
-
-
 def test_data_without_a_version_still_loads():
     data = {"preset": "low", "overrides": {"terrain": {"detail_far": 2000.0}}}
     assert WorldSettings.from_dict(data).terrain.detail_far == 2000.0
