@@ -173,7 +173,7 @@ float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
                      : (f.threshHi - f.threshLo) * uDetailErosion;
     // None in a cumulonimbus's anvil (cloud_field.glsl's anvilWeight): it
     // is smooth, not the tower's lumps.
-    fullWindow *= 1.0 - anvilWeight(f, slabHeight(f, heightOf(p)), weather.y);
+    fullWindow *= 1.0 - anvilWeightAt(f, slabHeight(f, heightOf(p)), weather.y, p);
     float window = fullWindow * billows;
     if ((uCloudDebug & 4096) == 0) {  // 4096: no widening (comparisons)
         vec2 widened = edgeWidening(f.threshLo, f.threshHi,

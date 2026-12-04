@@ -118,7 +118,7 @@ def test_the_shader_fades_the_fine_octaves_and_billows_in_the_anvil():
     # the faded high octaves
     assert field.count("anvilColumnValue(f, coord, v, low, mean, aw)") == 1
     march = (SHADERS / "cloud_march.glsl").read_text()
-    assert "1.0 - anvilWeight(" in march
+    assert "1.0 - anvilWeightAt(" in march
 
 
 def _cube_at(tables, coverage, depth, spread):

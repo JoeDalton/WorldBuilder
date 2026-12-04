@@ -246,6 +246,7 @@ class SpatterNodes:
         from world_builder.clouds.cover import no_cover, use_glsl_dir
         from world_builder.depth import CASTER_BIT
         from world_builder.magma import LUMINANCE, magma_inputs, make_blackbody_texture
+        from world_builder.terrain.rivers import find_lake
         from world_builder.terrain.volcanoes import VolcanoKind
         from world_builder.utils import filled
 
@@ -294,8 +295,6 @@ class SpatterNodes:
         )
         no_cover(self.root)
 
-        paths = terrain.spec.river_paths
-        lakes = list(paths.lakes) if paths is not None else []
         radius = terrain.spec.radius_m
         self._vents: list[tuple[NodePath, np.ndarray, np.ndarray, object]] = []
         for index, volcano in enumerate(terrain.spec.volcanoes):
@@ -304,13 +303,11 @@ class SpatterNodes:
             share = 1.0 if volcano.kind is VolcanoKind.ERUPTING else SPATTER_RIVER_SHARE
             count = max(int(round(spatter.bombs * share)), 1)
             centre = volcano.centre
-            lake = next(
-                (k for k in lakes if np.allclose(k.centre, centre, atol=1e-9)), None
-            )
-            level = lake.surface_m if lake is not None else 0.0
-            vent_m = spatter.vent_share * (
-                lake.radius_m if lake is not None else volcano.crater_radius_m
-            )
+            # Its lake's level (an erupting one's crater holds none: the
+            # level it would, where its pyrocumulus rises from)
+            lake = find_lake(terrain.spec, index)
+            level = lake.surface_m
+            vent_m = spatter.vent_share * lake.radius_m
             records = bomb_records(spatter, count, vent_m, seed=1009 * index + 7)
             node = self.root.attach_new_node(_bomb_geom(records, f"spatter_{index}"))
             node.node().set_bounds(OmniBoundingVolume())

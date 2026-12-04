@@ -13,7 +13,6 @@ from world_builder.config import ConfigError, from_config, to_config
 from world_builder.terrain.planet import PLANET_HEIGHT_BOUNDS, Planet
 from world_builder.terrain.volcanoes import (
     DETAIL_GAIN,
-    OUTLINE_MAX,
     Volcano,
     VolcanoKind,
     volcano_relief,
@@ -55,7 +54,9 @@ def test_a_cone_on_flat_ground_has_its_crater_and_rim():
     # Down the flanks to the ground, which is untouched past the base
     flank = (xs > 1.5 * crater_x) & (xs < 1.0)
     assert np.all(np.diff(h[flank]) < 1.0)
-    assert np.allclose(h[xs > 1.0 + OUTLINE_MAX], 100.0)  # its widest outline
+    assert np.allclose(
+        h[xs > 1.0 + VOLCANO.outline_irregularity], 100.0
+    )  # its widest outline
 
 
 def test_the_ground_under_it_is_levelled_to_its_centre_s():
@@ -172,8 +173,9 @@ def _ring(volcano: Volcano, x: float, count: int = 72) -> np.ndarray:
 
 
 def test_a_cone_is_not_quite_round_but_its_crater_is():
-    """Its outline wanders round it (a few low harmonics), by up to
-    OUTLINE_MAX of its radius; its crater's rim stays a circle."""
+    """Its outline wanders round it (a few low harmonics), by up to its
+    outline_irregularity of its radius, as tuned; its crater's rim stays a
+    circle."""
     flat = np.full(72, 100.0)
     flank = volcano_relief(VOLCANO, _ring(VOLCANO, 0.6), flat, 100.0, RADIUS, 1, None)
     spread = flank.max() - flank.min()
@@ -184,4 +186,19 @@ def test_a_cone_is_not_quite_round_but_its_crater_is():
     )
     assert rim.max() - rim.min() < 0.1 * spread  # the gullies' alone
     outline = VOLCANO.outline(np.linspace(0.0, 2.0 * np.pi, 360))
-    assert 1.0 - OUTLINE_MAX <= outline.min() < outline.max() <= 1.0 + OUTLINE_MAX
+    most = VOLCANO.outline_irregularity
+    assert 1.0 - most <= outline.min() < outline.max() <= 1.0 + most
+    # Tuned: round without irregularity; more lobes, more bulges
+    round_ = replace(VOLCANO, outline_irregularity=0.0)
+    assert np.allclose(round_.outline(np.linspace(0.0, 6.0, 50)), 1.0)
+    theta = np.linspace(0.0, 2.0 * np.pi, 720, endpoint=False)
+    for lobes in (2, 5):
+        wavy = replace(VOLCANO, outline_irregularity=0.3, outline_lobes=lobes)
+        r = wavy.outline(theta) - 1.0
+        assert np.abs(r).max() <= 0.3
+        crossings = np.count_nonzero(np.diff(np.sign(np.roll(r, 1) - r)))
+        assert crossings >= 2 * lobes
+    with pytest.raises(ValueError):
+        replace(VOLCANO, outline_irregularity=0.6)
+    with pytest.raises(ValueError):
+        replace(VOLCANO, outline_lobes=0)

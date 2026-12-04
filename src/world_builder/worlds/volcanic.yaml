@@ -61,11 +61,13 @@ terrain:                          # its terrain (PlanetSpec); null: none (a star
   volcanoes:                      # volcanoes pinned at lat/lon (Volcano); leave out for none
     # base_radius_m: the cone's radius at its base; height_m: its summit above the ground at its centre;
     # crater_radius_m, crater_depth_m: the crater at the summit; kind: dormant, lava_river or erupting
-    - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 14000.0, height_m: 2500.0, crater_radius_m: 1200.0, crater_depth_m: 450.0, kind: erupting}
-    - {lat_deg: -5.2, lon_deg: 30.4, base_radius_m: 9000.0, height_m: 2800.0, crater_radius_m: 700.0, crater_depth_m: 220.0, kind: lava_river}
-    - {lat_deg: -8.2, lon_deg: 33.2, base_radius_m: 7000.0, height_m: 2000.0, crater_radius_m: 500.0, crater_depth_m: 160.0, kind: lava_river}
-    - {lat_deg: -4.4, lon_deg: 28.6, base_radius_m: 6000.0, height_m: 1800.0, crater_radius_m: 600.0, crater_depth_m: 300.0, kind: dormant}
-    - {lat_deg: 26.0, lon_deg: 119.0, base_radius_m: 18000.0, height_m: 5500.0, crater_radius_m: 1500.0, crater_depth_m: 600.0, kind: erupting}
+    # outline_irregularity: how far its outline wanders from a circle, a share of base_radius_m (0: round, under 0.5);
+    # outline_lobes: the main bulges round it (with lobes + 1 and 2 x lobes + 1 smaller ones)
+    - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 14000.0, height_m: 2500.0, crater_radius_m: 1200.0, crater_depth_m: 450.0, kind: erupting, outline_irregularity: 0.25, outline_lobes: 2}
+    - {lat_deg: -5.2, lon_deg: 30.4, base_radius_m: 9000.0, height_m: 2800.0, crater_radius_m: 700.0, crater_depth_m: 220.0, kind: lava_river, outline_irregularity: 0.25, outline_lobes: 2}
+    - {lat_deg: -8.2, lon_deg: 33.2, base_radius_m: 7000.0, height_m: 2000.0, crater_radius_m: 500.0, crater_depth_m: 160.0, kind: lava_river, outline_irregularity: 0.25, outline_lobes: 2}
+    - {lat_deg: -4.4, lon_deg: 28.6, base_radius_m: 6000.0, height_m: 1800.0, crater_radius_m: 600.0, crater_depth_m: 300.0, kind: dormant, outline_irregularity: 0.25, outline_lobes: 2}
+    - {lat_deg: 26.0, lon_deg: 119.0, base_radius_m: 18000.0, height_m: 5500.0, crater_radius_m: 1500.0, crater_depth_m: 600.0, kind: erupting, outline_irregularity: 0.25, outline_lobes: 2}
   biome_tints:                    # per-biome albedo multipliers, linear (BiomeTints); leave out for the materials' own colours
     snow: [1.0, 1.0, 1.0]         # snow (none here: too hot)
     rock: [0.066, 0.074, 0.085]   # rock and cliffs: black basalt (its warm grey brought to about 0.01 neutral)

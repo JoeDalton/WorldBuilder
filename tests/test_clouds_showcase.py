@@ -197,22 +197,24 @@ def test_the_march_skips_a_hidden_genus():
 
 def test_a_pyrocumulus_is_drawn_as_a_cumulonimbus():
     """The maps hold a pyrocumulus as a cumulonimbus (its funnel is carved in
-    the march: cloud_field.glsl's pyroCarve)."""
+    the march: cloud_field.glsl's pyroColumn), in a calm (a wind leans it:
+    its maps follow its top)."""
     from dataclasses import replace
 
     from world_builder.clouds.genera import PYROCUMULUS
 
     storm = Feature(0.0, 0.0, 6e3, "cumulonimbus", 1.0)
     pyro = replace(storm, genus=PYROCUMULUS, base_m=4000.0, vent_radius_m=900.0)
-    a = genus_planes(_spec(features=(storm,), background=False))
-    b = genus_planes(_spec(features=(pyro,), background=False))
+    a = genus_planes(_spec(features=(storm,), background=False, wind=(0.0, 0.0)))
+    b = genus_planes(_spec(features=(pyro,), background=False, wind=(0.0, 0.0)))
     np.testing.assert_array_equal(a, b)
 
 
 def test_pyro_rows_are_the_funnels():
     from world_builder.clouds.genera import (
         MAX_PYRO,
-        PYRO_FULL_SHARE,
+        PYRO_LEAN,
+        PYRO_SHELF_SHARE,
         PYROCUMULUS,
         _feature_dirs,
         pyro_rows,
@@ -228,10 +230,71 @@ def test_pyro_rows_are_the_funnels():
     rows = pyro_rows(spec, 12e3)
     assert len(rows) == MAX_PYRO
     dirs = [c for f, c, _ in _feature_dirs(spec) if f.genus == PYROCUMULUS]
-    for k, (site, shape) in enumerate(rows):
+    for k, (site, shape, lean) in enumerate(rows):
         assert site[:3] == pytest.approx(tuple(dirs[k]))
         assert site[3] == 3000.0 + k
         base = 3000.0 + k
         assert shape == pytest.approx(
-            (800.0, 6e3, base + PYRO_FULL_SHARE * (12e3 - base), 0.0)
+            (800.0, 6e3, 12e3, base + PYRO_SHELF_SHARE * (12e3 - base))
         )
+        # Its lean: along the ground, downwind, at most PYRO_LEAN radii
+        assert np.dot(lean[:3], dirs[k]) == pytest.approx(0.0, abs=1e-6)
+        assert np.linalg.norm(lean[:3]) <= PYRO_LEAN * 6e3 + 1e-6
+
+
+def test_a_pyrocumulus_leans_downwind():
+    from world_builder.clouds.genera import (
+        PYRO_LEAN,
+        PYROCUMULUS,
+        _feature_dirs,
+        _frame,
+        pyro_rows,
+    )
+
+    pyro = Feature(0.0, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=3000.0, vent_radius_m=800.0)
+    spec = _spec(features=(pyro,), wind=(0.6, -0.8))  # the jets' fastest, to the SE
+    ((_site, _shape, lean),) = pyro_rows(spec, 12e3)
+    frame = _frame(_feature_dirs(spec)[0][1])
+    east, north = np.asarray(frame.east), np.asarray(frame.north)
+    expected = PYRO_LEAN * 6e3 * (0.6 * east - 0.8 * north)
+    assert np.asarray(lean[:3]) == pytest.approx(expected)
+    calm = pyro_rows(_spec(features=(pyro,), wind=(0.0, 0.0)), 12e3)[0][2]
+    assert np.asarray(calm) == pytest.approx(0.0)
+
+
+def test_a_pyrocumulus_anvil_is_centred_over_its_leaning_top():
+    from world_builder.clouds.genera import (
+        GENUS_SIZE,
+        PYROCUMULUS,
+        _feature_dirs,
+        genus_planes,
+        pyro_rows,
+    )
+    from world_builder.sky.starfield import cube_directions
+
+    pyro = Feature(0.0, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=3000.0, vent_radius_m=800.0)
+    calm, windy = (
+        _spec(features=(pyro,), background=False, wind=wind)
+        for wind in ((0.0, 0.0), (0.6, -0.8))
+    )
+    dirs = cube_directions(GENUS_SIZE).reshape(-1, 3)
+    centre = _feature_dirs(windy)[0][1]
+    lean = np.asarray(pyro_rows(windy, 12e3)[0][2][:3])
+    radius = windy.weather.planet.radius_m
+    near = dirs @ centre > math.cos(4 * 6e3 / radius)
+
+    def shelf_centroid(spec):
+        cover = genus_planes(spec).reshape(-1, 4)[:, 0]
+        w = cover[near]
+        return (dirs[near] * w[:, None]).sum(0) / w.sum()
+
+    shift = (shelf_centroid(windy) - shelf_centroid(calm)) * radius
+    # The core moved downwind by the lean, its vent still under it
+    assert shift @ lean / np.linalg.norm(lean) == pytest.approx(
+        np.linalg.norm(lean), rel=0.25
+    )
+    # (the march's column needs its vent covered and deep: pyroColumn sets
+    # its bias)
+    at_vent = genus_planes(windy).reshape(-1, 4)[np.argmax(dirs @ centre)]
+    assert at_vent[0] > 0.5
+    assert at_vent[1] == pytest.approx(1.0)

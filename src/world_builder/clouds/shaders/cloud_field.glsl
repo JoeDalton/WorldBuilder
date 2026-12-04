@@ -524,56 +524,101 @@ vec3 fieldBias(Field f, float h, vec3 weather) {
 }
 
 // The pyrocumulus funnels (clouds.genera.pyro_rows): an erupting volcano's
-// cloud is a cumulonimbus in the maps, its base held in the crater: under
-// its full radius's height, no cloud outside a cone from its vent and no
-// anvil shelf (its column shows to there), none under its base, out to
+// cloud is a cumulonimbus in the maps, its base held in its crater. Round
+// it, under the slab's top, its column is the cumulus field's own, its
+// noise meeting the threshold about a funnel flaring from its vent to its
+// full radius at the top (as the PYRO_FLARE power of the share of the way
+// up: a narrow stem), its axis leaning downwind: lumps in and out of the
+// funnel (cauliflower), loosely its shape; none under its base; no anvil
+// shelf, nor the anvil's smoothing, under the shelf's lowest; out to
 // PYRO_REACH radii. Its centre (planet frame) and base (m above sea level);
-// its vent's radius, its full radius, the height it is reached at (m).
+// its vent's radius, its full radius, the top and the shelf's lowest (m);
+// its lean at the top (planet frame, m).
 const int MAX_PYRO = 4;                 // genera.MAX_PYRO
 const vec2 PYRO_REACH = vec2(2.0, 2.4); // genera.PYRO_REACH
-// What the carve lowers the column's and the shelf's fbm by, at its full:
+const float PYRO_FLARE = 2.5;           // genera.PYRO_FLARE
+// What the shelf's fbm, and the column's under the base, are lowered by:
 // past the noise's range
 const float PYRO_CARVE = 2.0;
+// How fast the column's bias falls away from the funnel, a funnel radius
+// out (noise units): its noise moves the edge by its spread over this, a
+// good share of the radius (loose)
+const float PYRO_LOOSE = 0.12;
+// ... and at its vent: tight (the noise's lumps, kilometres wide, would
+// carry a vent a few hundred metres wide off its crater), loosening to
+// PYRO_LOOSE over the first PYRO_TIGHT_RISE of the way up
+const float PYRO_TIGHT = 0.6;
+const float PYRO_TIGHT_RISE = 0.3;
+// The most it rises inside the funnel (noise units): a dense core, lumpy
+const float PYRO_CORE = 0.35;
 uniform int  uPyroCount;
 uniform vec4 uPyroSite[MAX_PYRO];
 uniform vec4 uPyroShape[MAX_PYRO];
+uniform vec4 uPyroLean[MAX_PYRO];
 
-// How much of the column (x) and of the anvil shelf (y) the funnels carve
-// away at p (planet frame), 0-1.
-vec2 pyroCarve(vec3 p) {
-    vec2 carve = vec2(0.0);
+// The funnels at p (planet frame): x how much they set the column's bias
+// (0-1), y its offset from the threshold's middle at the noise's mean
+// (noise units), z how much of the anvil shelf they carve away, w how much
+// of the anvil's smoothing they take off (0-1).
+vec4 pyroColumn(vec3 p) {
+    vec4 out_ = vec4(0.0, -PYRO_CARVE, 0.0, 0.0);
     for (int i = 0; i < uPyroCount; ++i) {
         vec4 site = uPyroSite[i];
         vec4 shape = uPyroShape[i];
         float along = dot(p, site.xyz);
         if (along <= 0.0) continue;
-        float r = length(p - along * site.xyz);   // from its axis, metres
-        if (r >= PYRO_REACH.y * shape.y) continue;
+        vec3 off = p - along * site.xyz;          // from its axis, metres
+        if (length(off) >= PYRO_REACH.y * shape.y + length(uPyroLean[i].xyz)) continue;
         float z = length(p) - planetRadius;
-        if (z >= shape.z) continue;                // its full radius's height up
-        // The funnel's radius here: the vent's at the base, the full at its height
-        float rise = (z - site.w) / max(shape.z - site.w, 1.0);
-        float allowed = mix(shape.x, shape.y, clamp(rise, 0.0, 1.0));
-        float edge = max(0.25 * allowed, 200.0);
-        float cut = z <= site.w ? 1.0 : smoothstep(allowed, allowed + edge, r);
-        // Its foot fades in over the vent's radius above the base
-        cut = max(cut, 1.0 - smoothstep(site.w, site.w + shape.x, z));
+        if (z >= shape.z) continue;                // the slab's top up
+        float rise = clamp((z - site.w) / max(shape.z - site.w, 1.0), 0.0, 1.0);
+        // From its leaning axis
+        float r = length(off - uPyroLean[i].xyz * pow(rise, 1.5));
         float reach = 1.0 - smoothstep(PYRO_REACH.x * shape.y, PYRO_REACH.y * shape.y, r);
-        // The shelf rises to the full height over its last 300 m
-        float under = 1.0 - smoothstep(shape.z - 300.0, shape.z, z);
-        carve = max(carve, vec2(cut, under) * reach);
+        if (reach <= out_.x) continue;
+        // The funnel's radius here: the vent's at the base, flaring to the
+        // full at the top
+        float allowed = shape.x + (shape.y - shape.x) * pow(rise, PYRO_FLARE);
+        float loose = mix(PYRO_TIGHT, PYRO_LOOSE, smoothstep(0.0, PYRO_TIGHT_RISE, rise));
+        float offset = clamp(-loose * (r / allowed - 1.0), -PYRO_CARVE, PYRO_CORE);
+        // None under its base; its foot fades in over a fifth of the vent's
+        // radius above it
+        float foot = z <= site.w ? 0.0 : smoothstep(site.w, site.w + 0.2 * shape.x, z);
+        offset = mix(-PYRO_CARVE, offset, foot);
+        // Under the shelf's lowest (rising to it over its last 300 m)
+        float under = 1.0 - smoothstep(shape.w - 300.0, shape.w, z);
+        out_ = vec4(reach, offset, under * reach, under * reach);
     }
-    return carve;
+    return out_;
 }
 
-// fieldBias with the pyrocumulus funnels carved out of the column and the
-// shelf at p.
+// How much of the anvil's smoothing (anvilWeight) is left at p: none in a
+// pyrocumulus's column (pyroColumn).
+float anvilWeightAt(Field f, float h, float depth, vec3 p) {
+    float aw = anvilWeight(f, h, depth);
+    if (aw > 0.0 && uPyroCount > 0) {
+        aw *= 1.0 - pyroColumn(p).w;
+    }
+    return aw;
+}
+
+// fieldBias with the pyrocumulus columns at p: their bias over the
+// column's (the threshold's lift kept), their shelf carved.
 vec3 fieldBiasAt(Field f, float h, vec3 weather, vec3 p) {
     vec3 bias = fieldBias(f, h, weather);
     if (uPyroCount > 0 && max(bias.x, bias.z) > -NO_CLOUD_LIFT) {
-        vec2 carve = PYRO_CARVE * pyroCarve(p);
-        bias.xz -= vec2(bias.x > -NO_CLOUD_LIFT ? carve.x : 0.0,
-                        bias.z > -NO_CLOUD_LIFT ? carve.y : 0.0);
+        vec4 c = pyroColumn(p);
+        if (c.x > 0.0) {
+            if (bias.x > -NO_CLOUD_LIFT) {
+                float lift = weather.x - bias.x;
+                float middle = 0.5 * (f.threshLo + f.threshHi)
+                             - f.octaveMean * dot(f.octaveWeights, vec4(1.0));
+                bias.x = mix(bias.x, middle - lift + c.y, c.x);
+            }
+            if (bias.z > -NO_CLOUD_LIFT) {
+                bias.z -= PYRO_CARVE * c.z;
+            }
+        }
     }
     return bias;
 }
@@ -623,7 +668,7 @@ bool cloudColumnPhase(Field f, vec3 p, vec3 weather, int phase, bool exact,
     float rest = highOctavesMax(f);
     float mean = f.octaveMean * (f.octaveWeights.z + f.octaveWeights.w);
     float cell = cellShift(f, coord, weather.y);
-    float aw = anvilWeight(f, h, weather.y);
+    float aw = anvilWeightAt(f, h, weather.y, p);
     bool sheet = bias.z > -NO_CLOUD_LIFT;
     float low = aw > 0.0 || sheet ? anvilLow(f, coord) + cell : 0.0;
     shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;
@@ -941,7 +986,7 @@ float slabSampleDensity(Field f, vec3 position, vec3 weather, float shift, float
     vec3 coord = noiseCoordAt(f, position, SWIRL_OFF);
     // The anvil's and the shelf's octaves as cloudDensityAt's (mean and shift
     // carry the cell's here).
-    float aw = anvilWeight(f, h, weather.y);
+    float aw = anvilWeightAt(f, h, weather.y, position);
     bool sheet = bias.z > -NO_CLOUD_LIFT;
     float low = aw > 0.0 || sheet ? anvilLow(f, coord) : 0.0;
     float shelf = sheet ? shelfDensity(f, h, low + mean, bias.z) : 0.0;

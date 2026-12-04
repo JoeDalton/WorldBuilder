@@ -2566,9 +2566,10 @@ class CloudMarch:
         # fixed, from the genera's pyrocumulus
         self._pyro_inputs = no_pyro()
         top = sum(self.genus_slab(0))
-        for k, (site, shape) in enumerate(pyro_rows(self._genera_spec, top)):
+        for k, (site, shape, lean) in enumerate(pyro_rows(self._genera_spec, top)):
             self._pyro_inputs["uPyroSite"][k] = LVecBase4f(*site)
             self._pyro_inputs["uPyroShape"][k] = LVecBase4f(*shape)
+            self._pyro_inputs["uPyroLean"][k] = LVecBase4f(*lean)
             self._pyro_inputs["uPyroCount"][0] = k + 1
         #: The motion now (:meth:`set_motion`), and the one before it
         self.motion: cloud_motion.CloudMotion | None = None

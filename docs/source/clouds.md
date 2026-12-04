@@ -580,18 +580,33 @@ ms, the southern sheets 8.6 (St) to 10.4 ms (Sc) (performance §37, "Phase
 **The pyrocumulus.** An erupting volcano's cloud (`climate.eruption_features`,
 `genera.PYROCUMULUS`): a feature with a cumulonimbus's maps (`genera.TOWER_SPECIES`:
 its core, ring and anvil), five crater radii across (6 km at least), wholly
-covered, whose base is held in the crater. The march carves its funnel
-(`cloud_field.glsl`'s `pyroCarve`, `fieldBiasAt`; `genera.pyro_rows`,
-`uPyroSite`, `uPyroShape`, up to `MAX_PYRO` 4): under its base, the crater
-lake's level (`Feature.base_m`, `rivers.find_lake`), no cloud; above it, none
-outside a cone from its vent (`Feature.vent_radius_m`, 0.8 of the lake's
-radius) widening to the full radius `PYRO_FULL_SHARE` (40 %) of the way up to
-the convective slab's top, and no anvil shelf under that height (the shelf's
-underside, at 60 % of the slab, would hide the cone); past that it is a
-cumulonimbus. The carve fades
-out from 2 to 2.4 radii (`PYRO_REACH`): the weather's clouds round it are
-whole. It holds a thunderstorm (`lightning.STORM_GENERA`) from its full
-radius's height up. The CPU's density (`noise`) does not carve the funnel.
+covered, whose base is held in its crater, at the level a `lava_river`
+volcano's lake would hold (`rivers.find_lake`; an erupting volcano holds no
+lake, river or seep). The march shapes its column (`cloud_field.glsl`'s
+`pyroColumn`, `fieldBiasAt`, `anvilWeightAt`; `genera.pyro_rows`,
+`uPyroSite`, `uPyroShape`, `uPyroLean`, up to `MAX_PYRO` 4): under its base
+(`Feature.base_m`) no cloud; over it the column is the cumulus field's own,
+its noise and billows (cauliflower), but its bias is set about a funnel
+from its vent (`Feature.vent_radius_m`, 0.6 of the crater's radius) that
+flares to its full radius at the convective slab's top, its radius growing
+as the `PYRO_FLARE` (2.5) power of the share of the way up: at the
+funnel's radius the fbm's mean meets the threshold's middle, inside it
+rises by up to `PYRO_CORE` (0.35), outside it falls by `PYRO_LOOSE` (0.12)
+a funnel radius out. The noise moves the edge by a good share of the
+radius: lumps in and out of the funnel, loosely its shape. At the vent it
+is held tighter (`PYRO_TIGHT` 0.6, loosening over the first
+`PYRO_TIGHT_RISE` 30 % of the way up): the noise's lumps, kilometres wide,
+would carry a vent a few hundred metres wide off its crater. Its axis leans
+downwind (`genera.pyro_lean`): by `PYRO_LEAN` (0.5) of its radius at the
+top at the jets' fastest, as the 1.5th power of the share of the way up;
+its maps (its core, depth and anvil) are centred over its leaning top, so
+the anvil spreads from where the column ends. No anvil shelf, nor the
+anvil's smoothing of the deep column, under `PYRO_SHELF_SHARE` (60 %) of
+the way up (the shelf's underside, at 60 % of the slab, would hide the
+stem). Its effect fades out from 2 to 2.4 radii (`PYRO_REACH`): the
+weather's clouds round it are whole. It holds a thunderstorm
+(`lightning.STORM_GENERA`) from the shelf's lowest up. The CPU's density
+(`noise`) does not shape it.
 
 **Not yet, for the convective clouds.** The anvil does not lean downwind with height (a shear).
 The weather's own cumulonimbus (its fronts', its tropical cyclones') take an

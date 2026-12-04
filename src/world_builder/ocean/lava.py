@@ -6,10 +6,11 @@ crust lit like rock and the magma's blackbody light added,
 and runs the magma's clock. No waves, foam or reflection: none of
 :class:`~world_builder.ocean.Sea`'s near look.
 
-Its active volcanoes (``lava_river`` and ``erupting``) may glow with lava
-seeping down their upper flanks from the crater (:class:`LavaSeep`, drawn by
-the same shader) and throw incandescent spatter from their crater's lake
-(:class:`~world_builder.ocean.spatter.LavaSpatter`).
+Its ``lava_river`` volcanoes may glow with lava seeping down their upper
+flanks from the crater (:class:`LavaSeep`, drawn by the same shader); its
+active volcanoes (``lava_river`` and ``erupting``) throw incandescent
+spatter from their crater (:class:`~world_builder.ocean.spatter.LavaSpatter`;
+an erupting one holds no lake, its pyrocumulus rising from it).
 
 The air over it may shimmer (:class:`HeatShimmer`): the lava shader writes
 its heat into the view's alpha, fading with the distance, and the view's
@@ -237,8 +238,11 @@ class LavaSurface:
         from world_builder.terrain.volcanoes import VolcanoKind
         from world_builder.utils import filled
 
-        active = (VolcanoKind.LAVA_RIVER, VolcanoKind.ERUPTING)
-        volcanoes = [v for v in terrain.spec.volcanoes if v.kind in active]
+        # The lava_river volcanoes': an erupting one holds no lava (its
+        # pyrocumulus rises from its crater)
+        volcanoes = [
+            v for v in terrain.spec.volcanoes if v.kind is VolcanoKind.LAVA_RIVER
+        ]
         volcanoes = volcanoes[:MAX_SEEPING] if seep is not None else []
         where = filled(PTA_LVecBase4f, MAX_SEEPING)
         crater = filled(PTA_LVecBase4f, MAX_SEEPING)

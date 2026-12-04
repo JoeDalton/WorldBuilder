@@ -57,14 +57,14 @@ GULLY_OCTAVES = 5
 #: The ground's small relief on the cone, times its own (a tenth of 2.5, the
 #: first try's; 1 at the base, where the cone meets the plain)
 DETAIL_GAIN = 0.25
-#: The cone's outline: its radius varies round it by these harmonics of the
-#: angle about its centre (count, amplitude against the base radius), at
-#: phases of the volcano's own; round within OUTLINE_CRATER crater radii
-#: (its rim and lake stay circles), wholly irregular by twice that
-OUTLINE_HARMONICS = ((2, 0.06), (3, 0.045), (5, 0.025))
+#: The cone's outline (Volcano.outline): its radius varies round it by three
+#: harmonics of the angle about its centre, ``outline_lobes`` times round,
+#: once more, and twice and once more, sharing ``outline_irregularity`` in
+#: these parts, at phases of the volcano's own; round within OUTLINE_CRATER
+#: crater radii (its rim and lake stay circles), wholly irregular by twice
+#: that
+OUTLINE_SHARES = (0.46, 0.35, 0.19)
 OUTLINE_CRATER = 1.5
-#: The most the outline reaches past the base radius (a share of it)
-OUTLINE_MAX = sum(a for _, a in OUTLINE_HARMONICS)
 #: The gullies' noise seed, against the planet's
 _SEED_GULLY = 7919
 
@@ -91,6 +91,10 @@ class Volcano:
     :ivar crater_depth_m: its crater's floor under the rim, metres
     :ivar kind: dormant, lava_river (a river of lava from its crater) or
         erupting (a column of ash over it)
+    :ivar outline_irregularity: how far its outline wanders from a circle,
+        at most, a share of its base radius (0: round)
+    :ivar outline_lobes: the bulges round its outline's main harmonic (its
+        others: one more, and twice and one more)
     """
 
     lat_deg: float
@@ -100,6 +104,8 @@ class Volcano:
     crater_radius_m: float
     crater_depth_m: float
     kind: VolcanoKind
+    outline_irregularity: float = 0.13
+    outline_lobes: int = 2
 
     def __post_init__(self) -> None:
         if not -90.0 <= self.lat_deg <= 90.0:
@@ -116,6 +122,13 @@ class Volcano:
             raise ValueError(
                 f"crater_depth_m: {self.crater_depth_m!r} is not in [0, height_m)"
             )
+        if not 0.0 <= self.outline_irregularity < 0.5:
+            raise ValueError(
+                f"outline_irregularity: {self.outline_irregularity!r} is not in "
+                "[0, 0.5)"
+            )
+        if not (isinstance(self.outline_lobes, int) and self.outline_lobes >= 1):
+            raise ValueError(f"outline_lobes: {self.outline_lobes!r} is not >= 1")
         if not isinstance(self.kind, VolcanoKind):
             object.__setattr__(self, "kind", VolcanoKind(self.kind))
 
@@ -145,10 +158,13 @@ class Volcano:
 
     def outline(self, theta: np.ndarray) -> np.ndarray:
         """Its outline's radius against the base radius at angles *theta*
-        about its centre (radians from east, toward north): 1 plus a few
-        harmonics (:data:`OUTLINE_HARMONICS`), at phases of its own."""
+        about its centre (radians from east, toward north): 1 plus three
+        harmonics (:data:`OUTLINE_SHARES`), at phases of its own."""
         out = np.ones_like(np.asarray(theta, dtype=np.float64))
-        for k, (count, amplitude) in enumerate(OUTLINE_HARMONICS):
+        lobes = self.outline_lobes
+        counts = (lobes, lobes + 1, 2 * lobes + 1)
+        for k, (count, share) in enumerate(zip(counts, OUTLINE_SHARES, strict=True)):
+            amplitude = share * self.outline_irregularity
             h = math.sin(self.lat_deg * 12.9898 + self.lon_deg * 78.233 + k * 37.719)
             phase = 2.0 * math.pi * ((h * 43758.5453) % 1.0)
             out = out + amplitude * np.cos(count * theta + phase)
@@ -188,7 +204,7 @@ def volcano_relief(
     centre = volcano.centre
     reach = volcano.base_radius_m / radius_m  # radians
     cosine = dirs @ centre
-    near = cosine > math.cos(min(reach * (1.0 + OUTLINE_MAX), math.pi))
+    near = cosine > math.cos(min(reach * (1.0 + volcano.outline_irregularity), math.pi))
     if not np.any(near):
         return elevation
     out = np.array(elevation, dtype=np.float64, copy=True)

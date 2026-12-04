@@ -429,12 +429,21 @@ CONVECTIVE_SPECIES = (*TOWER_SPECIES, *GENUS_DEPTHS)
 #: The most pyrocumulus funnels the march carves (cloud_field.glsl's
 #: MAX_PYRO), the first ones of the features
 MAX_PYRO = 4
-#: A pyrocumulus reaches its full radius this share of the way from its base
-#: to the convective slab's top (narrower under it: a funnel from its vent)
-PYRO_FULL_SHARE = 0.4
+#: A pyrocumulus's column flares from its vent to its full radius at the
+#: convective slab's top: its radius grows as this power of the share of the
+#: way up (slowly at first: a narrow stem)
+PYRO_FLARE = 2.5
+#: Its anvil's shelf is held off under this share of the way from its base
+#: to the slab's top (the shelf's own underside, 60 % up the slab, would
+#: hide its column)
+PYRO_SHELF_SHARE = 0.6
 #: A funnel's carve fades out from these many tower radii to the next (the
 #: tower's ring and the weather's clouds beyond are left whole)
 PYRO_REACH = (2.0, 2.4)
+#: How far its column leans downwind at the slab's top, in tower radii at
+#: the jets' fastest (the upper wind at the tower, as its anvil's: the lean
+#: grows as the 1.5th power of the share of the way up)
+PYRO_LEAN = 0.5
 
 #: The showcase's northern row (:func:`showcase_features`): (genus,
 #: bearing east of north in degrees, distance in metres, radius in metres,
@@ -731,26 +740,51 @@ def _feature_dirs(spec: GeneraSpec) -> list[tuple[Feature, np.ndarray, float]]:
     return out
 
 
-def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple]]:
+def pyro_lean(spec: GeneraSpec, f: Feature, centre: np.ndarray) -> np.ndarray:
+    """A pyrocumulus's lean at the slab's top: :data:`PYRO_LEAN` of its
+    radius downwind (the spec's wind, else the jets' at *centre*, its speed
+    held to 1).
+
+    :returns: (3,) planet frame, metres
+    """
+    wind = (
+        np.asarray(spec.wind, dtype=np.float64)
+        if spec.wind is not None
+        else upper_wind_at(spec.weather, centre)
+    )
+    speed = float(np.hypot(*wind))
+    if speed > 1.0:
+        wind = wind / speed
+    frame = _frame(centre)
+    east, north = np.asarray(frame.east), np.asarray(frame.north)
+    return PYRO_LEAN * f.radius_m * (wind[0] * east + wind[1] * north)
+
+
+def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple, tuple]]:
     """The pyrocumulus funnels the march carves (cloud_field.glsl's
     ``uPyroSite``, ``uPyroShape``), the first :data:`MAX_PYRO`: under each,
-    no cloud outside a cone from its vent (:attr:`Feature.vent_radius_m` at
-    its :attr:`Feature.base_m`) to its full radius :data:`PYRO_FULL_SHARE`
-    of the way up to *top_m* (the convective slab's top), none under its
-    base, out to :data:`PYRO_REACH` radii.
+    none under its base (:attr:`Feature.base_m`), then no cloud outside its
+    column, flaring from its vent (:attr:`Feature.vent_radius_m`) to its
+    full radius at *top_m* (the convective slab's top; :data:`PYRO_FLARE`),
+    and no anvil shelf under :data:`PYRO_SHELF_SHARE` of the way up, out to
+    :data:`PYRO_REACH` radii; the column leaning downwind (:data:`PYRO_LEAN`).
 
-    :returns: [((centre x, y, z, base m), (vent radius m, radius m, full
-        radius's height m, 0)), ...]
+    :returns: [((centre x, y, z, base m), (vent radius m, radius m, top m,
+        the shelf's lowest m), (the lean at the top, planet frame, m; 0)),
+        ...]
     """
     rows = []
     for f, centre, _angle in _feature_dirs(spec):
         if f.genus != PYROCUMULUS or len(rows) == MAX_PYRO:
             continue
-        full = f.base_m + PYRO_FULL_SHARE * max(top_m - f.base_m, 1.0)
+        top = max(top_m, f.base_m + 1.0)
+        shelf = f.base_m + PYRO_SHELF_SHARE * (top - f.base_m)
+        lean = pyro_lean(spec, f, centre)
         rows.append(
             (
                 (*map(float, centre), float(f.base_m)),
-                (float(f.vent_radius_m), float(f.radius_m), float(full), 0.0),
+                (float(f.vent_radius_m), float(f.radius_m), float(top), float(shelf)),
+                (*map(float, lean), 0.0),
             )
         )
     return rows
@@ -1035,6 +1069,11 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
         # weather.synoptic_channels): its edges, a texel or two wide, would
         # step along the texels in the bilinear lookup. Only the texels it
         # can reach.
+        if f.genus == PYROCUMULUS:
+            # Its maps (its anvil's shelf with them) centred over its top,
+            # where its column leans to (pyro_rows): its vent within its core
+            lean = pyro_lean(spec, f, centre) / spec.weather.planet.radius_m
+            centre = (centre + lean) / np.linalg.norm(centre + lean)
         reach = angle * _feature_reach(f) + 3.0 * footprint
         near = np.nonzero(dirs @ centre > math.cos(min(reach, math.pi)))[0]
         if len(near) == 0:

@@ -118,6 +118,7 @@ def no_pyro() -> dict:
         "uPyroCount": count,
         "uPyroSite": filled(PTA_LVecBase4f, MAX_PYRO),
         "uPyroShape": filled(PTA_LVecBase4f, MAX_PYRO),
+        "uPyroLean": filled(PTA_LVecBase4f, MAX_PYRO),
     }
 
 

@@ -327,7 +327,8 @@ bodies:
         beach: [0.019, 0.024, 0.052] # black sand
       volcanoes:                  # Volcano, pinned
         - {lat_deg: -6.4, lon_deg: 33.4, base_radius_m: 9000.0, height_m: 2800.0,
-           crater_radius_m: 700.0, crater_depth_m: 220.0, kind: erupting}
+           crater_radius_m: 700.0, crater_depth_m: 220.0, kind: erupting,
+           outline_irregularity: 0.25, outline_lobes: 2}  # its outline: a share of its radius, bulges
       rivers:                     # River: a source traced downhill
         - {lat_deg: 42.3, lon_deg: 10.2, width_m: 120.0, depth_m: 6.0,
            max_length_m: 60000.0, step_m: 100.0, max_cut_m: 1500.0}
@@ -372,15 +373,19 @@ bodies:
 - **A volcano** is a concave cone with gullies, laid on the ground at its
   centre, with a crater and a rim at its summit. The ground's ranges and
   hills are levelled under it; its small relief is kept, softened on the cone,
-  none in the crater. Its outline is not quite round (a few lobes), its crater is. Its
+  none in the crater. Its outline is not round: it wanders by up to
+  `outline_irregularity` of its base radius in `outline_lobes` main bulges
+  (and smaller ones, `outline_lobes` + 1 and 2 x `outline_lobes` + 1), at
+  phases of its own; its crater and rim stay round. Its
   `kind` says what else it does: `dormant` nothing, `lava_river` holds a
   lake low in its crater (under half its depth from the rim) and sends a
-  river down from a vent on its flank, `erupting` holds the same lake and,
-  on a planet with clouds, stands a pyrocumulus over it: a cumulonimbus
-  rooted in its crater, with a thunderstorm inside. On a lava
-  planet both may glow with rivulets
-  down their upper flanks (`seep`) and throw spatter from their lake
-  (`spatter`; an erupting one all its `bombs`, a `lava_river` one 30 %).
+  river down from a vent on its flank, `erupting` holds no lake or river
+  but, on a planet with clouds, stands a pyrocumulus over it: a convective
+  tower rooted in its crater, loosely a funnel widening upward, leaning
+  downwind, its anvil over its top, with a thunderstorm inside. On a lava
+  planet a `lava_river` one may glow with rivulets down its upper flanks
+  (`seep`), and both throw spatter from their crater (`spatter`; an
+  erupting one all its `bombs`, a `lava_river` one 30 %).
 - **A river** is traced once, downhill from its source, when the planet is
   built: it never rises, cuts through a pit up to `max_cut_m`, and ends in
   the sea, in a crater's lake or at `max_length_m`. Its channel is carved

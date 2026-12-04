@@ -112,13 +112,13 @@ def test_a_coarse_mesh_paints_the_river_it_cannot_carve(wet):
 
 
 def test_a_lava_river_volcano_has_a_lake_and_a_river(volcanic):
-    """An active volcano's crater holds lava well under its rim (an inner
-    wall of rock above it); a lava river volcano's river leaves by its flank,
-    from under the lake's level (seeping out through the cone)."""
+    """A lava river volcano's crater holds lava well under its rim (an inner
+    wall of rock above it), and its river leaves by its flank, from under the
+    lake's level (seeping out through the cone); an erupting one's holds
+    none (its pyrocumulus rises from it)."""
     liquids = volcanic.spec.river_paths
-    kinds = (VolcanoKind.LAVA_RIVER, VolcanoKind.ERUPTING)
-    active = [v for v in volcanic.spec.volcanoes if v.kind in kinds]
-    sources = [v for v in active if v.kind is VolcanoKind.LAVA_RIVER]
+    active = [v for v in volcanic.spec.volcanoes if v.kind is VolcanoKind.LAVA_RIVER]
+    sources = active
     assert len(liquids.lakes) == len(active)
     assert len(liquids.rivers) == len(sources)
     for volcano, lake in zip(active, liquids.lakes, strict=True):

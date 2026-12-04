@@ -39,7 +39,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.clouds.genera import (
-    PYRO_FULL_SHARE,
+    PYRO_SHELF_SHARE,
     PYROCUMULUS,
     GeneraSpec,
     _feature_dirs,
@@ -103,7 +103,7 @@ def storm_sites(genera: GeneraSpec, base_m: float, top_m: float) -> list[StormSi
         if feature.genus in STORM_GENERA:
             base = base_m
             if feature.genus == PYROCUMULUS:
-                base = feature.base_m + PYRO_FULL_SHARE * (top_m - feature.base_m)
+                base = feature.base_m + PYRO_SHELF_SHARE * (top_m - feature.base_m)
             sites.append(
                 StormSite(np.asarray(centre), feature.radius_m, base, top_m, len(sites))
             )

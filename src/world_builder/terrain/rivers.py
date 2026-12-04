@@ -322,8 +322,9 @@ def find_lake(spec: PlanetSpec, index: int) -> Lake:
 def trace_rivers(spec: PlanetSpec) -> Liquids:
     """The spec's rivers traced (its pins, and one from each ``lava_river``
     volcano's flank, fed by its crater's lake), on its ground without them;
-    a lake in each ``lava_river`` and ``erupting`` volcano's crater, well
-    down its bowl (:data:`LAKE_DROP`).
+    a lake in each ``lava_river`` volcano's crater, well down its bowl
+    (:data:`LAKE_DROP`; an ``erupting`` one holds none: its pyrocumulus
+    rises from that level).
 
     :param spec: the planet, its sea bias set
     """
@@ -333,8 +334,7 @@ def trace_rivers(spec: PlanetSpec) -> Liquids:
     from world_builder.terrain.volcanoes import VolcanoKind
 
     rivers = tuple(getattr(spec, "rivers", ()))
-    active = (VolcanoKind.LAVA_RIVER, VolcanoKind.ERUPTING)
-    sources = [v for v in spec.volcanoes if v.kind in active]
+    sources = [v for v in spec.volcanoes if v.kind is VolcanoKind.LAVA_RIVER]
     if not rivers and not sources:
         return Liquids()
     planet = Planet(replace(spec, river_paths=Liquids()))
@@ -354,8 +354,6 @@ def trace_rivers(spec: PlanetSpec) -> Liquids:
         lake = crater_lake(planet, spec.volcanoes.index(volcano))
         surface = lake.surface_m
         lakes.append(lake)
-        if volcano.kind is not VolcanoKind.LAVA_RIVER:
-            continue
         width = max(0.25 * volcano.crater_radius_m, 60.0)
         step = max(width, 50.0)
         # The vent: the nearest point of the flank under the lake, every way

@@ -147,9 +147,8 @@ From the lava planet ([world files](docs/source/world_file.md#lava-volcanoes-and
 - **The pyrocumulus's funnel is the GPU's alone.** The CPU's density
   (`noise`'s slab density, `sun_visibility`, the weather's cover queries)
   sees a plain cumulonimbus over an erupting volcano, its foot down to the
-  slab's base round the cone. Its funnel is straight up: it does not lean
-  with the wind below the anvil, and the ash does not glow from the lava
-  under it.
+  slab's base round the cone. The ash does not glow from the lava under
+  it; its lean is the jets' at the tower, not the winds' with height.
 
 ## Sun (#61)
 

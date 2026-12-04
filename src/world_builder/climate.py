@@ -371,10 +371,10 @@ _ORIGIN = TangentFrame.at(0.0, 0.0)
 
 
 #: An erupting volcano's pyrocumulus: its radius against its crater's, and
-#: at least; its vent's radius against its crater lake's
+#: at least; its vent's radius against its crater's
 PYRO_RADIUS_SHARE = 5.0
 PYRO_MIN_RADIUS_M = 6000.0
-PYRO_VENT_SHARE = 0.8
+PYRO_VENT_SHARE = 0.6
 
 
 def _ground_offset(
@@ -408,8 +408,9 @@ def tower_feature(pin: TowerPin, radius_m: float) -> Feature:
 def eruption_features(planet: PlanetSpec) -> tuple[Feature, ...]:
     """:returns: a pyrocumulus over each of *planet*'s erupting volcanoes
     (:class:`terrain.volcanoes.Volcano`): a cumulonimbus, wholly covered,
-    its base on its crater's lake, from a vent a little narrower than it
-    (:data:`genera.PYROCUMULUS`)"""
+    its base in its crater, at the level a lava_river volcano's lake holds
+    (:func:`terrain.rivers.find_lake`; an erupting one holds none), from a
+    vent well narrower than the crater (:data:`genera.PYROCUMULUS`)"""
     from world_builder.terrain.rivers import find_lake
     from world_builder.terrain.volcanoes import VolcanoKind
 
@@ -417,7 +418,7 @@ def eruption_features(planet: PlanetSpec) -> tuple[Feature, ...]:
     for index, v in enumerate(getattr(planet, "volcanoes", ())):
         if v.kind is not VolcanoKind.ERUPTING:
             continue
-        lake = find_lake(planet, index)
+        level = find_lake(planet, index).surface_m
         east, north = _ground_offset(v.lat_deg, v.lon_deg, planet.radius_m)
         out.append(
             Feature(
@@ -426,8 +427,8 @@ def eruption_features(planet: PlanetSpec) -> tuple[Feature, ...]:
                 max(PYRO_RADIUS_SHARE * v.crater_radius_m, PYRO_MIN_RADIUS_M),
                 PYROCUMULUS,
                 1.0,
-                base_m=lake.surface_m,
-                vent_radius_m=PYRO_VENT_SHARE * lake.radius_m,
+                base_m=level,
+                vent_radius_m=PYRO_VENT_SHARE * v.crater_radius_m,
             )
         )
     return tuple(out)
