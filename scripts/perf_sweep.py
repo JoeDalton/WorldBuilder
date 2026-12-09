@@ -23,8 +23,8 @@ The plan (:func:`plan`):
 1. every preset, every environment: the baselines (and the video memory);
 2. from the MID preset (``--bases``), each knob set, one at a time, to each
    other value the presets give it, in the environments its section draws in
-   (:data:`SECTION_ENVS`); the render knobs (no presets) to
-   :data:`RENDER_VALUES`.
+   (:data:`SECTION_ENVS`), and to :data:`EXTRA_VALUES` (choices the presets
+   share: the upscaler).
 
 Each measurement is one JSON line, appended as soon as it is made: a stop
 loses at most the one under way, ``--resume`` skips what the file holds. The
@@ -84,13 +84,11 @@ SECTION_ENVS = {
     "shadows": ("low_veg", "high", "volcano", "ring"),
     "render": ("ring", "low_veg", "high", "skim", "volcano"),
 }
-#: The render knobs' values (they have no presets: they stay as the player
-#: sets them, whatever the preset).
-RENDER_VALUES = {
-    "scale": (0.5, 0.67, 0.77),
-    "msaa": ("2x", "4x"),
-    "fxaa": (True,),
-    "upscaler": ("FSR 1",),
+#: Values a knob is also varied to, beyond the presets' (as saved: choices by
+#: label): what FSR 1, the same at every preset, costs against a bilinear
+#: stretch.
+EXTRA_VALUES = {
+    ("render", "upscaler"): ("Bilinear",),
 }
 #: Knobs not varied: the game's models' shadows (this world has none).
 SKIP_KNOBS = {
@@ -159,8 +157,6 @@ def _values(knob: dict, section: str, base: str, every: bool = False) -> list[An
     """:returns: the values a knob is varied to from the *base* preset: the
     neighbouring presets' (a step cheaper, a step dearer), or with *every*
     each other preset's"""
-    if section == "render":
-        return list(RENDER_VALUES.get(knob["id"], ()))
     presets = knob["presets"]
     current = presets[base]
     index = LEVELS.index(base)
@@ -168,6 +164,9 @@ def _values(knob: dict, section: str, base: str, every: bool = False) -> list[An
     seen: list[Any] = []
     for level in levels:
         value = presets[level]
+        if value != current and value not in seen:
+            seen.append(value)
+    for value in EXTRA_VALUES.get((section, knob["id"]), ()):
         if value != current and value not in seen:
             seen.append(value)
     return seen

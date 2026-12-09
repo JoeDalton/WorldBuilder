@@ -53,7 +53,7 @@ from panda3d.core import (
     RenderState,
 )
 
-from world_builder.post import PostChain, RenderSettings, target_texture
+from world_builder.post import NATIVE, PostChain, RenderSettings, target_texture
 from world_builder.utils import filled
 
 #: Camera bit of the objects' shadow map's camera
@@ -333,13 +333,14 @@ class ReversedDepthCamera:
         :param scene_buffer: draw into a float-depth buffer presented in the
             window; None = unless the app camera's output has float depth.
             A *render* that needs the chain always has one.
-        :param render: the render scale, MSAA and post passes; None = the
-            defaults (the view at the region's size, as it is)
+        :param render: the render scale, MSAA and post passes; None =
+            :data:`~world_builder.post.settings.NATIVE` (the view at the
+            region's size, as it is)
         """
         self.app = app
         self.near = near
         self.far = 0.0
-        self.render = render or RenderSettings()
+        self.render = render or NATIVE
         self.mode = reversed_depth_mode()
         self.lens = reversed_lens(app.camLens.make_copy(), near)
         self._cull_lens = app.camLens.make_copy()

@@ -3,6 +3,7 @@ Unit tests for world_builder.depth: the far distance's maths, culling bounds,
 camera masks and the reversed camera.
 """
 
+import dataclasses
 import math
 
 import numpy as np
@@ -29,8 +30,14 @@ from world_builder.depth import (
     planet_far,
     system_far,
 )
+from world_builder.post.settings import NATIVE, RenderSettings
 
 R = 600e3
+
+
+def _render(**changes) -> RenderSettings:
+    """Render settings: the view as it is (NATIVE), with *changes*."""
+    return dataclasses.replace(NATIVE, **changes)
 
 
 @pytest.mark.parametrize("altitude", [2.0, 1000.0, 20e3, 200e3, 1800e3])
@@ -415,7 +422,7 @@ def test_the_scene_buffer_takes_the_render_scale_and_the_chain_shows_it(window):
     (its depth copy too: what the clouds read) and the chain's EASU pass
     brings it back to the region's; the view still shows in the window."""
     from world_builder.depth import ReversedDepthCamera
-    from world_builder.post import FSR1, RenderSettings
+    from world_builder.post import FSR1
 
     app = window
     app.camera.set_pos_hpr(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -429,7 +436,7 @@ def test_the_scene_buffer_takes_the_render_scale_and_the_chain_shows_it(window):
     full = (app.win.get_x_size(), app.win.get_y_size())
     half = (full[0] // 2, full[1] // 2)
     camera = ReversedDepthCamera(
-        app, near=1.0, render=RenderSettings(scale=0.5, upscaler=FSR1)
+        app, near=1.0, render=_render(scale=0.5, upscaler=FSR1)
     )
     try:
         camera.update(far=100.0)
@@ -463,14 +470,13 @@ def test_a_float_window_draws_through_a_scene_buffer_when_the_chain_needs_one(
     """scene_buffer=False draws into the window, unless the render settings
     need the post chain (a scale, AA, FSR 1)."""
     from world_builder.depth import ReversedDepthCamera
-    from world_builder.post import RenderSettings
 
     camera = ReversedDepthCamera(
-        window, near=1.0, scene_buffer=False, render=RenderSettings(scale=0.75)
+        window, near=1.0, scene_buffer=False, render=_render(scale=0.75)
     )
     try:
         assert camera.output != window.win and camera.chain is not None
-        assert camera.set_settings(RenderSettings())  # back to the window
+        assert camera.set_settings(NATIVE)  # back to the window
         assert camera.output == window.win and camera.chain is None
         assert camera.describe().endswith("| into the window")
     finally:
@@ -484,12 +490,12 @@ def test_set_settings_rebuilds_only_what_changed(window):
     from dataclasses import replace
 
     from world_builder.depth import ReversedDepthCamera
-    from world_builder.post import FSR1, RenderSettings
+    from world_builder.post import FSR1
 
     app = window
     before = _windows(app)
     regions = app.win.get_num_display_regions()
-    settings = RenderSettings(scale=0.75, upscaler=FSR1)
+    settings = _render(scale=0.75, upscaler=FSR1)
     camera = ReversedDepthCamera(app, near=1.0, render=settings)
     try:
         output, chain = camera.output, camera.chain
@@ -538,11 +544,10 @@ def test_view_size_is_the_reversed_cameras_render_size(window):
     reversed camera's view (its render scale), else the app camera's
     region."""
     from world_builder.depth import ReversedDepthCamera, view_size
-    from world_builder.post import RenderSettings
 
     full = (window.win.get_x_size(), window.win.get_y_size())
     assert view_size(window) == full
-    camera = ReversedDepthCamera(window, render=RenderSettings(scale=0.5))
+    camera = ReversedDepthCamera(window, render=_render(scale=0.5))
     try:
         assert view_size(window) == (full[0] // 2, full[1] // 2)
     finally:

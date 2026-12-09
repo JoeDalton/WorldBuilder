@@ -115,8 +115,9 @@ the profile that the first machine's budgets should use, given the second's.
     MID (LOW and HIGH; `--every-value` adds ULTRA's). Each knob is flown
     only in the flights where its part is drawn: asteroid knobs in `ring`,
     ocean knobs over the sea, and so on.
-  - The render knobs have no presets. They get fixed values: render scale
-    0.5 / 0.67 / 0.77, MSAA 2x / 4x, FXAA, FSR 1.
+  - The render knobs follow their presets like the others (render scale
+    0.5 / 0.77, MSAA 2x / 8x from MID), and the upscaler is also flown as
+    a bilinear stretch (FSR 1 at every preset: `EXTRA_VALUES`).
   - Controls: MID is flown again before every 4 knob values of a part, and
     after its last. A session drifts: compared with one MID flight made at
     the start, every knob of the first sweep seemed to cost about 1 ms in

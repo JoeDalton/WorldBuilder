@@ -8,16 +8,26 @@ post-process pipeline (issue #68), with AMD's FSR 1 added.
 
 ## The settings
 
-`RenderSettings` has no presets of its own, like the `display` section. Every
-knob is a choice, so picking LOW to ULTRA leaves it as it is. The defaults
-draw the view at the window's size with no anti-aliasing, as before.
+`RenderSettings` has presets like the other sections: each is one of AMD's
+FSR 1 modes with MSAA, upscaled by FSR 1. FXAA, the sharpening and the heat
+shimmer are choices: picking LOW to ULTRA leaves them as they are. The
+defaults are HIGH's. `NATIVE` is the view drawn as it is (at the window's
+size, no anti-aliasing, no post chain): what a bare `ReversedDepthCamera`
+draws, and the defaults before the section had presets.
 
-| Id | Label | Applies | Range or choices | Default |
+| Preset | Render scale | MSAA | Upscaler |
+|---|---|---|---|
+| LOW | 0.5 (performance) | 2x | FSR 1 |
+| MID | 0.67 (quality) | 4x | FSR 1 |
+| HIGH | 0.77 (ultra quality) | 8x | FSR 1 |
+| ULTRA | 1 (native) | 16x | FSR 1 |
+
+| Id | Label | Applies | Range or choices | Default (HIGH) |
 |---|---|---|---|---|
-| `scale` | Render scale | rebuild | 0.33 to 1 | 1 |
-| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | Off |
+| `scale` | Render scale | rebuild | 0.33 to 1 | 0.77 |
+| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | 8x |
 | `fxaa` | FXAA | rebuild | on / off | off |
-| `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | Bilinear |
+| `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | FSR 1 |
 | `sharpness` | FSR sharpness | live | 0 to 2 stops | 0.1 |
 | `heat_shimmer` | Heat shimmer | live | on / off | on |
 

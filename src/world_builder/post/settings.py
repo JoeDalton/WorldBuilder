@@ -3,9 +3,11 @@ The ``render`` section of :class:`~world_builder.settings.WorldSettings`:
 how many pixels the view is drawn at and how it reaches the screen (render
 scale, MSAA, FXAA, the upscaler; :mod:`world_builder.post`).
 
-Choices, not quality levels: no presets of its own (as the display's), every
-knob kept when a preset is picked. The default draws the view at the
-output's size with no anti-aliasing, as before the section existed.
+Levelled like the other sections: each preset draws the view at one of
+AMD's FSR 1 modes with MSAA, upscaled by FSR 1 (ULTRA native with 16x, HIGH
+ultra quality with 8x, MID quality with 4x, LOW performance with 2x). FXAA,
+the sharpening and the heat shimmer are choices, kept when a preset is
+picked.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import ClassVar
 
-from world_builder.quality import LIVE, REBUILD, QualitySettings, knob
+from world_builder.quality import LIVE, REBUILD, QualityLevel, QualitySettings, knob
 
 #: ``RenderSettings.upscaler``: a bilinear stretch (or a plain copy at scale 1).
 BILINEAR = "bilinear"
@@ -52,8 +54,7 @@ class RenderSettings(QualitySettings):
     """How the view is drawn and reaches the screen (see the module).
 
     :ivar scale: the view's size over its output's, per axis
-    :ivar msaa: the view's multisamples; 0 = the window's own (none by
-        default)
+    :ivar msaa: the view's multisamples; 0 = the window's own (none)
     :ivar fxaa: FXAA over the view, at its size (before an upscale)
     :ivar upscaler: :data:`BILINEAR` or :data:`FSR1`
     :ivar sharpness: FSR 1's sharpening (RCAS), in stops: 0 the most, each
@@ -63,21 +64,19 @@ class RenderSettings(QualitySettings):
     """
 
     scale: float = knob(
-        1.0,
+        FSR_MODES["Ultra quality"],
         "Render scale",
         REBUILD,
         range=(MIN_SCALE, 1.0),
-        kept=True,
         help="The view's resolution over the window's, per axis: fewer pixels "
         "drawn (the clouds' march follows it), upscaled to the window. "
         "The HUD stays at the window's. FSR 1 is made for 0.5 and up.",
     )
     msaa: int = knob(
-        0,
+        8,
         "MSAA",
         REBUILD,
         choices={"Off": 0, "2x": 2, "4x": 4, "8x": 8, "16x": 16},
-        kept=True,
         help="Multisampled edges: costs memory and fill with the samples. "
         "The driver may grant fewer.",
     )
@@ -90,11 +89,10 @@ class RenderSettings(QualitySettings):
         "MSAA: FSR 1 wants anti-aliased input.",
     )
     upscaler: str = knob(
-        BILINEAR,
+        FSR1,
         "Upscaler",
         REBUILD,
         choices={"Bilinear": BILINEAR, "FSR 1": FSR1},
-        kept=True,
         help="How the view is stretched to the window: bilinear (soft), or "
         "AMD's FSR 1 (edge-adaptive, then sharpened).",
     )
@@ -117,8 +115,11 @@ class RenderSettings(QualitySettings):
     )
 
     LABEL: ClassVar = "Render"
-    PRESETS: ClassVar = {}  # choices, the same at every level
-    LEVELLED: ClassVar = False
+    PRESETS: ClassVar = {
+        QualityLevel.LOW: {"scale": FSR_MODES["Performance"], "msaa": 2},
+        QualityLevel.MID: {"scale": FSR_MODES["Quality"], "msaa": 4},
+        QualityLevel.ULTRA: {"scale": 1.0, "msaa": 16},
+    }
 
     @property
     def fsr(self) -> bool:
@@ -149,3 +150,10 @@ class RenderSettings(QualitySettings):
             max(1, round(output[0] * self.scale)),
             max(1, round(output[1] * self.scale)),
         )
+
+
+#: The view drawn as it is: at its output's size, no anti-aliasing, no
+#: upscale (no post chain): what a bare
+#: :class:`~world_builder.depth.ReversedDepthCamera` draws (the render
+#: settings' defaults before they had presets).
+NATIVE = RenderSettings(scale=1.0, msaa=0, upscaler=BILINEAR)

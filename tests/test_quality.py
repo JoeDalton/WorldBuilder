@@ -38,6 +38,7 @@ COST_FIELDS = {
         "texture_size",
     ],
     "vegetation": ["mesh_range", "tree_range"],
+    "render": ["scale", "msaa"],
     "atmosphere": ["steps", "vertex_steps"],
     "sky": ["star_fraction", "glow_size"],
     "star": ["detail", "prominence_steps", "corona_steps"],
@@ -156,9 +157,10 @@ def test_high_clouds_are_the_authored_types():
 
 
 def test_lower_presets_drop_terrain_detail():
-    """HIGH drops one level of the finest LOD, MID two, LOW four; ULTRA none."""
+    """HIGH drops one level of the finest LOD, MID three, LOW four; ULTRA
+    none."""
     dropped = [TerrainSettings.preset(level).min_level for level in LEVELS]
-    assert dropped == [4, 2, 1, 0]
+    assert dropped == [4, 3, 1, 0]
 
 
 def test_the_constructor_is_strict():
@@ -213,7 +215,7 @@ def test_world_presets_round_trip(level):
 def test_a_custom_world_round_trips_through_json():
     settings = (
         WorldSettings.preset("mid")
-        .with_value("terrain", "min_level", 3)
+        .with_value("terrain", "min_level", 2)
         .with_value("ocean", "wave_iterations", 20)
         .with_value("clouds", "shell_octaves", "4")
         .with_value("sky", "star_fraction", 0.25)

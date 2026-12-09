@@ -301,7 +301,7 @@ class TerrainSettings(QualitySettings):
             "texture_size": 512,
         },
         QualityLevel.MID: {
-            "min_level": 2,
+            "min_level": 3,
             "split_factor": 1.75,
             "detail_far": 2500.0,
             "anisotropy": 4,

@@ -6,6 +6,7 @@ clouds' bookkeeping. The shaders' output is checked by
 scripts/terrain_shots.py, not here.
 """
 
+import dataclasses
 import math
 from pathlib import Path
 
@@ -23,10 +24,17 @@ from world_builder.depth import (
     ReversedDepthCamera,
 )
 from world_builder.ocean import OceanSettings, aces_tonemap
+from world_builder.post.settings import NATIVE, RenderSettings
 from world_builder.sky import Sky
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
+
+
+def _render(**changes) -> RenderSettings:
+    """Render settings: the view as it is (NATIVE), with *changes*."""
+    return dataclasses.replace(NATIVE, **changes)
+
 
 R = 600e3
 
@@ -746,11 +754,10 @@ def test_the_sea_reflection_follows_the_render_scale(window, sea):
     removal back at the window's. Made again on the first update, before
     the old buffer ever drew, the pass still runs (the sea showed no
     reflection: the old buffer's is_active() is False until opened)."""
-    from world_builder.post import RenderSettings
 
     made, _terrain, camera = sea
     width = made.refl_buffer.get_x_size()
-    depth = ReversedDepthCamera(window, render=RenderSettings(scale=0.5))
+    depth = ReversedDepthCamera(window, render=_render(scale=0.5))
     try:
         made.update(camera)
         assert made.near > 0.0  # 30 m over the water: the pass runs
