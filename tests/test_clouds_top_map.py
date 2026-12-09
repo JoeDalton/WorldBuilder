@@ -1,4 +1,4 @@
-"""The march's cloud-top map (clouds.march.cloud_top_cube; cloud_march.glsl's
+"""The march's cloud-top map (clouds.tops.cloud_top_cube; cloud_march.glsl's
 ``uCloudTops`` and ``emptySkip``): where the march may skip clear sky."""
 
 from __future__ import annotations
@@ -8,10 +8,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from world_builder.clouds.march import (
+from world_builder.clouds.march import cloud_top_skip
+from world_builder.clouds.tops import (
     CLOUD_TOP_SIZE,
     cloud_top_cube,
-    cloud_top_skip,
+    cloud_top_job,
     dilate_cube_max,
     genus_tops,
     pool_cube_max,
@@ -146,3 +147,34 @@ def test_cloud_top_cube_splits_genera_by_band() -> None:
     # Dilated: the neighbours hold it too, and nothing far away does.
     assert np.count_nonzero(cube[..., 0]) == 9
     assert not cube[4, ..., 0].any()
+
+
+def test_the_pool_job_gives_the_march_s_cloud_tops() -> None:
+    """cloud_top_job (the set-up's worker side) as the march made them on
+    its own thread: genus 0's tops from its weather, the others' slab tops
+    where they have coverage."""
+    rng = np.random.default_rng(3)
+    n = 16
+    first = _field(min_top=0.4)
+    weather = np.zeros((6, n, n, 3))
+    weather[..., 0] = rng.random((6, n, n)) > 0.5
+    weather[..., 2] = rng.random((6, n, n))
+    other_slab = (6000.0, 3000.0)
+    covered = rng.random((6, n, n)) > 0.7
+    other = np.stack(
+        [covered.astype(float), np.zeros((6, n, n)), np.zeros((6, n, n))], -1
+    )
+    masks = [0b01, 0b10]
+    expected = cloud_top_cube(
+        [
+            genus_tops(first, weather),
+            genus_tops(
+                SimpleNamespace(slab=other_slab, min_top=1.0, anvil=0.0),
+                other,
+                full=True,
+            ),
+        ],
+        masks,
+    )
+    got = cloud_top_job((first, weather), [(other_slab, covered)], masks)
+    assert np.array_equal(got, expected)

@@ -56,12 +56,10 @@ from __future__ import annotations
 
 import argparse
 import cProfile
-import gc
 import io
 import pstats
 import sys
 import time
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -70,6 +68,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import tools  # noqa: E402
 from demo_world import DEFAULT_WORLD, WorldDemo  # noqa: E402
+from world_builder.perf import SPANS  # noqa: E402
 
 #: The main thread's parts that --trace times: (module, class, method).
 TRACED = (
@@ -100,50 +99,30 @@ _TRACE_NAMES = {
 
 
 class Trace:
-    """Times the :data:`TRACED` parts of every frame, and Python's garbage
+    """Times the :data:`TRACED` parts of every frame, the world's own spans
+    (``world_builder.perf``: terrain, clouds, ...) and Python's garbage
     collections. Install before the demo is built: Panda's tasks keep the
     methods they were given."""
 
     def __init__(self):
-        self.frame: dict[str, float] = defaultdict(float)
         self.frames: list[tuple[float, dict[str, float]]] = []
         self.active = False
+        SPANS.enable()
         for module, cls, method in TRACED:
             owner = getattr(
                 sys.modules.get(module) or __import__(module, fromlist=[cls]), cls
             )
-            self._wrap(
+            SPANS.wrap(
                 owner, method, _TRACE_NAMES.get(f"{cls}.{method}", f"{cls}.{method}")
             )
-        gc.callbacks.append(self._gc)
-        self._gc_start = 0.0
-
-    def _wrap(self, owner, method: str, label: str) -> None:
-        original = getattr(owner, method)
-        frame = self.frame
-
-        def timed(*args, **kwargs):
-            start = time.perf_counter()
-            try:
-                return original(*args, **kwargs)
-            finally:
-                frame[label] += (time.perf_counter() - start) * 1e3
-
-        setattr(owner, method, timed)
-
-    def _gc(self, phase: str, info: dict) -> None:
-        if phase == "start":
-            self._gc_start = time.perf_counter()
-        else:
-            label = f"python: gc gen{info['generation']}"
-            self.frame[label] += (time.perf_counter() - self._gc_start) * 1e3
 
     def begin(self) -> None:
-        self.frame.clear()
+        SPANS.end_frame()
 
     def end(self, total_ms: float) -> None:
+        frame = SPANS.end_frame()
         if self.active:
-            self.frames.append((total_ms, dict(self.frame)))
+            self.frames.append((total_ms, frame))
 
     def report(self) -> None:
         """Print what the slowest 5 % of frames spend beyond median ones."""

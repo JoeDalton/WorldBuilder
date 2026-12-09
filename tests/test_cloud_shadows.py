@@ -493,7 +493,8 @@ def test_clouds_shade_a_bound_node_once_ready_and_the_cpu_alike(showbase):
         points = up * (R + 30.0) + np.array([[0.0, 0.0, 0.0], [3e3, 0.0, 0.0]])
         sun = np.array([0.4, 0.3, 0.866])
         assert np.all(clouds.sun_visibility(points, sun, 8) == 1.0)  # not ready
-        march.update(up * (R + 1000.0))
+        while march.stats.get("pending", 1):  # the set-up runs over frames
+            march.update(up * (R + 1000.0))
         assert clouds.weather is not None
         assert clouds.shadow_layer >= 0  # the deck's layer
         assert ground.get_shader_input("uCloudShadowLayer") == bound  # in place
@@ -559,7 +560,8 @@ def test_a_cloud_shadow_map_is_the_march_from_the_base(window):
     size, steps = 128, 8
     maps = CloudShadowMaps(window.win, clouds, size, to_ram=True)
     try:
-        march.update(TangentFrame.at(20.0, 40.0).up * (R + 1000.0))
+        while march.stats.get("pending", 1):  # the set-up runs over frames
+            march.update(TangentFrame.at(20.0, 40.0).up * (R + 1000.0))
         assert clouds.weather is not None
         # The cloudiest of a few places: a map with cloud in it.
         places = [(lat, lon) for lat in range(-60, 61, 20) for lon in range(0, 360, 30)]

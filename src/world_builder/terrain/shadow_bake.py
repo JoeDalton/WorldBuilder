@@ -24,6 +24,7 @@ last is done.
 from __future__ import annotations
 
 import math
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +53,7 @@ from world_builder.terrain.shadow_map import (
     TOPS_REACH_TEXELS,
     march_limits,
 )
-from world_builder.utils import filled
+from world_builder.utils import filled, run_all
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The most texels a bake draws a frame: the global map's (~0.4 ms a frame
@@ -61,13 +62,21 @@ BAKE_TEXELS = 1 << 19
 LOCAL_BAKE_TEXELS = 1 << 17
 
 
+def _write_floats(tex: Texture, values: np.ndarray) -> None:
+    """Write *values* into a float texture's own RAM image (one copy; a
+    ``tobytes`` and ``set_ram_image`` make two)."""
+    tex.make_ram_image()
+    image = np.frombuffer(memoryview(tex.modify_ram_image()), dtype=np.float32)
+    image[:] = np.asarray(values, dtype=np.float32).reshape(-1)
+
+
 def tops_texture(tops: np.ndarray) -> Texture:
     """The highest ground near each block (:func:`shadow_map.local_tops`)
     as a float cube texture, nearest (a block's own)."""
     size = tops.shape[1]
     tex = Texture("terrain_tops")
     tex.setup_cube_map(size, Texture.T_float, Texture.F_r32)
-    tex.set_ram_image(np.ascontiguousarray(tops, dtype=np.float32).tobytes())
+    _write_floats(tex, tops)
     tex.set_magfilter(SamplerState.FT_nearest)
     tex.set_minfilter(SamplerState.FT_nearest)
     return tex
@@ -76,13 +85,25 @@ def tops_texture(tops: np.ndarray) -> Texture:
 def heights_texture(heights: np.ndarray) -> Texture:
     """The ground's (6, n, n) cube map (:func:`shadow_map._face_heights`' faces) as a
     float cube texture, linearly filtered, for the bake to march over."""
+    return run_all(heights_texture_pages(heights))
+
+
+def heights_texture_pages(heights: np.ndarray) -> Generator[None, None, Texture]:
+    """:func:`heights_texture` a face at a time, written in the texture's own
+    RAM image (a ``yield`` after each; the whole, through a copy of the
+    array, took ~200 ms in one frame at ULTRA's 2048 a face); returns it."""
     size = heights.shape[1]
     tex = Texture("terrain_heights")
     tex.setup_cube_map(size, Texture.T_float, Texture.F_r32)
-    # Pages in face order, rows bottom-up = t up (sky.starfield's layout).
-    tex.set_ram_image(np.ascontiguousarray(heights, dtype=np.float32).tobytes())
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_minfilter(SamplerState.FT_linear)
+    tex.make_ram_image()
+    image = np.frombuffer(memoryview(tex.modify_ram_image()), dtype=np.float32)
+    image = image.reshape(6, size, size)
+    # Pages in face order, rows bottom-up = t up (sky.starfield's layout).
+    for face in range(6):
+        image[face] = heights[face]
+        yield
     return tex
 
 
@@ -267,7 +288,7 @@ def local_heights_texture(heights: np.ndarray) -> Texture:
     size = heights.shape[0]
     tex = Texture("local_terrain_heights")
     tex.setup_2d_texture(size, size, Texture.T_float, Texture.F_r32)
-    tex.set_ram_image(np.ascontiguousarray(heights, dtype=np.float32).tobytes())
+    _write_floats(tex, heights)
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_minfilter(SamplerState.FT_linear)
     tex.set_wrap_u(SamplerState.WM_clamp)

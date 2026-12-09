@@ -74,6 +74,7 @@ quality
 performance
 performance_backlog
 frame_profile
+perf_sweep
 object_lighting
 apidocs/index
 ```

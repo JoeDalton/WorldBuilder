@@ -45,6 +45,26 @@ def test(c):
     c.run("poetry run pytest tests/ -n auto")
 
 
+@task(
+    help={
+        "out": "the result file (default: perf-<host>-<date>.jsonl)",
+        "resume": "carry on in this result file",
+        "quick": "presets only, 3 flights (a few minutes)",
+    }
+)
+def perf_sweep(c, out=None, resume=None, quick=False):
+    """Measure every quality knob, preset by preset, in five flights:
+    ONE result file to bring back (docs/source/perf_sweep.md)."""
+    args = []
+    if resume:
+        args += ["--resume", resume]
+    elif out:
+        args += ["--out", out]
+    if quick:
+        args.append("--quick")
+    c.run("poetry run python scripts/perf_sweep.py " + " ".join(args), pty=True)
+
+
 @task()
 def install(c):
     c.run("poetry install --without dev,test")

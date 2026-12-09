@@ -328,6 +328,7 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world._sun_colour = np.array([2.0, 2.0, 2.0])
     world._space_ambient = np.array([0.1, 0.2, 0.3])
     world.fields = []
+    world._ready, world._quiet_frames, world._ready_callbacks = False, 0, []
     world._field_looks = []
     world.cover = CloudCover()
     world._field_looks = []

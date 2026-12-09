@@ -108,6 +108,9 @@ BOOST = 5.0
 MIN_CLEARANCE = 3.0  # metres the camera stays above the ground
 ORBIT_RADII = 3.0  # HOME and TAB jump this high
 HUD_PERIOD = 0.2  # seconds between HUD refreshes
+#: Frames between two reckonings of the light at the camera, the game's
+#: (SpaceFlight's LIGHT_PERIOD_FRAMES): a benchmark of the demo costs what it does
+LIGHT_PERIOD = 3
 HUD_LINE = 0.048  # the HUD's line spacing (its text's scale 0.04, as one text's)
 #: Where a world with no body starts: this many times a field's extent from
 #: its centre, when it has no corridor to start in.
@@ -249,6 +252,7 @@ class WorldDemo(ShowBase):
             settings=self.settings,
             backend=backend,
             clock=self.game_clock.get_current_time,
+            light_period=LIGHT_PERIOD,
         )
         #: Every body, the star too; the home (the world's)
         self.bodies = list(self.world.world.bodies)
@@ -580,6 +584,8 @@ class WorldDemo(ShowBase):
             if others:
                 lines.append(others)
         lines.append(f"quality: {quality}")
+        if not self.world.world.ready:
+            lines.insert(0, "loading ...")
         exposure = "off"
         if self.world.world.auto_exposure_on:
             exposure = f"x{self.world.world.auto_exposure_factor:.3g}"
@@ -931,11 +937,10 @@ def main() -> None:
         for _ in range(args.frames):
             demo.taskMgr.step()
         # What streams in (ground, rocks, cloud tiles) gets time to arrive.
-        deadline, quiet = time.time() + 180.0, 0
-        while quiet < 30 and time.time() < deadline:
+        deadline = time.time() + 180.0
+        while not demo.world.world.ready and time.time() < deadline:
             demo.taskMgr.step()
             time.sleep(0.02)
-            quiet = 0 if demo.world.world.loading else quiet + 1
         if args.shot:
             demo.win.save_screenshot(Filename.from_os_specific(args.shot))
     finally:

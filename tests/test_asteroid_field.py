@@ -123,6 +123,28 @@ def test_windows_grow_within_the_quota():
     assert np.all(ball.contains(cells[inside]))
 
 
+def test_the_fill_takes_what_a_few_milliseconds_scatter(monkeypatch):
+    """Unbounded, a frame grows the windows by what GROW_MS scatters at the
+    cost per cell measured: a slow machine takes fewer cells a frame."""
+    from world_builder.asteroids import population as population_module
+
+    monkeypatch.setattr(population_module, "MIN_CELLS_PER_FRAME", 1)
+    scatter = Scatter(_small_field())
+    camera = np.array([100.0, -200.0, 50.0])
+    ranges = np.full(len(scatter.classes), 1500.0)
+    pop = Population(scatter)
+    pop.ms_per_cell = population_module.GROW_MS  # a cell a frame, as guessed
+    pop.update(camera, ranges)
+    assert not pop.settled  # one cell per class at most
+    assert pop.ms_per_cell < population_module.GROW_MS  # measured: cheaper
+    frames = 1
+    while not pop.settled:
+        pop.update(camera, ranges)
+        frames += 1
+        assert frames < 1000
+    assert frames > 2
+
+
 def test_a_gradual_fill_holds_the_same_rocks():
     scatter = Scatter(_small_field())
     camera = np.array([100.0, -200.0, 50.0])
@@ -135,9 +157,11 @@ def test_a_gradual_fill_holds_the_same_rocks():
     while not np.array_equal(gradual.limits(), ranges):
         gradual.update(camera, ranges, cells_per_frame=len(scatter.classes) * 30)
         frames += 1
-        # settled (loaded) once each window is within 10 % of its range
+        # settled (loaded) once each window is within 10 % of its range,
+        # grown once it is at it
         assert gradual.settled == bool(np.all(gradual.limits() >= 0.9 * ranges))
-    assert frames > 2
+        assert gradual.grown == bool(np.all(gradual.limits() >= ranges))
+    assert frames > 2 and gradual.grown
     assert sorted(gradual.rocks[gradual.live]["id"]) == sorted(
         whole.rocks[whole.live]["id"]
     )
@@ -268,6 +292,29 @@ def test_a_class_given_no_range_is_let_go_and_comes_back():
     assert np.any(pop.live & (pop.slot_cls == 1))  # the others kept
     pop.update(np.zeros(3), ranges, cells_per_frame=10**9)
     assert int(np.count_nonzero(pop.live & (pop.slot_cls == 0))) == held
+
+
+def test_a_jump_frees_a_class_at_once_and_fills_as_a_new_start():
+    """The camera jumping so far that no cell of a window stays frees its
+    rocks at once (not cell by cell: ~30 ms a class); the windows then fill
+    with the rocks a population started there holds."""
+    scatter = Scatter(_small_field())
+    small = scatter.classes[0]
+    ranges = np.full(len(scatter.classes), 500.0)
+    pop = Population(scatter)
+    start, end = np.array([-1400.0, 0.0, 0.0]), np.array([1400.0, 0.0, 0.0])
+    pop.update(start, ranges, cells_per_frame=10**9)
+    held = int(np.count_nonzero(pop.live & (pop.slot_cls == 0)))
+    _, removed = pop.update(end, ranges, cells_per_frame=10**9)
+    assert held and np.count_nonzero(pop.slot_cls[removed] == 0) == held
+    assert pop._windows[0].home[0] == np.floor(end[0] / small.cell)
+    fresh = Population(scatter)
+    fresh.update(end, ranges, cells_per_frame=10**9)
+
+    def ids(p):
+        return sorted(p.rocks["id"][p.live].tolist())
+
+    assert ids(pop) == ids(fresh)
 
 
 def test_classes_crossed_too_fast_are_let_go_after_a_few_frames():
@@ -568,6 +615,27 @@ def built_field(window):
     yield field, clock
     field.destroy()
     executor.shutdown()
+
+
+def test_a_field_holds_its_budget_from_the_start_and_a_grown_table_keeps_its_rows(
+    built_field,
+):
+    """Its slots are allocated for the held budget when built (each doubling
+    copied the table: ~400 ms in one frame at ULTRA); a table made bigger
+    later keeps the rows written, in the texture's BGRA order."""
+    from world_builder.asteroids.field import _BGRA, initial_capacity
+
+    field, _ = built_field
+    budget = field.settings.held_budget
+    assert field.population.capacity >= initial_capacity(budget) >= budget
+    values = field._table_values.copy()
+    rows = len(values)
+    field._make_table(2 * field.population.capacity)
+    assert np.array_equal(field._table_values[:rows], values)
+    ram = np.frombuffer(bytes(field._table.get_ram_image()), np.float32)
+    ram = ram.reshape(-1, values.shape[1])
+    assert np.array_equal(ram[:rows], values[:, _BGRA])
+    assert not ram[rows:].any()
 
 
 def _look_at_rock(window, field):

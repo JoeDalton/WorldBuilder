@@ -319,8 +319,8 @@ def prominence_view_pose(demo, radii: float | None) -> tuple | None:
 
 
 def settle(demo, timeout: float) -> bool:
-    """Step frames until the world is loaded and nothing is wanted or
-    generating for 10 frames.
+    """Step frames until the world is ready (``World.ready``), then until
+    nothing is wanted or generating for 10 frames.
 
     :param demo: a ``demo_world.WorldDemo``
     :returns: whether that happened before *timeout* seconds
@@ -330,6 +330,8 @@ def settle(demo, timeout: float) -> bool:
     world = demo.world.world
     while time.perf_counter() - start < timeout:
         demo.taskMgr.step()
+        if not world.ready:
+            continue
         busy = (
             world.executor.pending
             or world.loading

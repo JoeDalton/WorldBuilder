@@ -125,7 +125,9 @@ from world_builder.lights import TrackedLights
 from world_builder.objects import ModelLighting
 from world_builder.ocean import Sea
 from world_builder.ocean.lava import LavaLook, LavaSurface
-from world_builder.settings import WorldSettings
+from world_builder.perf.cpu_spans import span
+from world_builder.quality import REBUILD
+from world_builder.settings import SECTIONS, WorldSettings
 from world_builder.shadows import ECLIPSE_SKY_FLOOR, Shadows
 from world_builder.shadows.casters import CasterMap
 from world_builder.sky import Sky
@@ -143,6 +145,7 @@ from world_builder.terrain.planet import (
 from world_builder.terrain.shadow_map import ShadowMap
 from world_builder.terrain.terrain import Terrain
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils import run_all
 
 #: Open space (a world with no body): the view's far distance, metres.
 SPACE_FAR_M = 1.0e6
@@ -171,15 +174,19 @@ SPACE_MODEL_EXPOSURE = 0.9
 #: light; the eclipses and the clouds' shadow; the rings' and the mountains'
 #: shadows, and the lights set.
 LIGHT_STAGES = 3
+#: Frames :attr:`World.loading` must stay False for the world to be
+#: :attr:`World.ready` (it flickers in flight: one quiet frame is not enough).
+READY_FRAMES = 10
 
 
-def _run[T](stages: Generator[None, None, T]) -> T:
-    """:returns: what a staged computation returns, run all at once"""
-    while True:
-        try:
-            next(stages)
-        except StopIteration as done:
-            return done.value
+def _rebuilds(old: WorldSettings, new: WorldSettings) -> bool:
+    """:returns: whether going from *old* to *new* changes a knob that
+    rebuilds a part (:data:`~world_builder.quality.REBUILD`)"""
+    return any(
+        apply == REBUILD
+        for name in SECTIONS
+        for apply in getattr(old, name).changes(getattr(new, name)).values()
+    )
 
 
 # ── looks: what the game decides ─────────────────────────────────────────────
@@ -678,6 +685,7 @@ class World:
         self._light_age = 0
         self._light_key: tuple | None = None
         self._light_job: Generator[None, None, None] | None = None
+        self._light_stage = 0
         # The bodies' centres and radii (they do not move), for
         # _nearest_indices
         self._body_centres: np.ndarray | None = None
@@ -728,6 +736,9 @@ class World:
             frame_clock = ClockObject.get_global_clock()
             clock = frame_clock.get_frame_time
         self._clock = clock
+        self._ready = False
+        self._quiet_frames = 0
+        self._ready_callbacks: list[Callable[[], None]] = []
         #: The auto-exposure (None: none), its factor now
         #: (:attr:`auto_exposure_factor`)
         self.auto_exposure = auto_exposure
@@ -1135,6 +1146,44 @@ class World:
             for body in self._landed
         ) or any(asteroids.loading for asteroids in self.fields)
 
+    @property
+    def ready(self) -> bool:
+        """Whether the world has loaded around the camera: :attr:`loading`
+        has stayed False for :data:`READY_FRAMES` frames in a row (the
+        clouds' set-up, staged over frames, included).
+
+        Latched: once True it stays so while loading flickers in flight,
+        until :meth:`reset_ready` (a settings change that rebuilds a part
+        resets it, :meth:`set_settings`). What a game's loading screen and a
+        benchmark wait for (:meth:`on_ready`)."""
+        return self._ready
+
+    def on_ready(self, callback: Callable[[], None]) -> None:
+        """Call *callback* (once) when the world is next :attr:`ready`; at
+        once if it is now."""
+        if self._ready:
+            callback()
+        else:
+            self._ready_callbacks.append(callback)
+
+    def reset_ready(self) -> None:
+        """Wait for the world to be :attr:`ready` again (after a change
+        that makes it load)."""
+        self._ready = False
+        self._quiet_frames = 0
+
+    def _update_ready(self) -> None:
+        """Per frame: latch :attr:`ready` once loading has stayed off."""
+        if self._ready:
+            return
+        self._quiet_frames = 0 if self.loading else self._quiet_frames + 1
+        if self._quiet_frames < READY_FRAMES:
+            return
+        self._ready = True
+        callbacks, self._ready_callbacks = self._ready_callbacks, []
+        for callback in callbacks:
+            callback()
+
     def camera_render(self) -> np.ndarray:
         """:returns: the camera's position in render, float64 (the origin
         without a camera)"""
@@ -1379,7 +1428,7 @@ class World:
             for what the shaders shade per pixel (the near sea)
         :returns: (direct, ambient), (n, 3) each, linear rgb
         """
-        return _run(self._lights_at_stages(points_world, local))
+        return run_all(self._lights_at_stages(points_world, local))
 
     def _lights_at_stages(
         self, points_world: ArrayLike, local: bool | ArrayLike = True
@@ -1736,7 +1785,11 @@ class World:
             self.sky.set_sun(direction)
 
     def set_settings(self, settings: WorldSettings) -> None:
-        """Change what every part costs (see :meth:`WorldSettings.apply`)."""
+        """Change what every part costs (see :meth:`WorldSettings.apply`).
+        A change of a knob that rebuilds a part (:data:`~world_builder.quality.REBUILD`)
+        makes the world wait to be :attr:`ready` again."""
+        if _rebuilds(self.settings, settings):
+            self.reset_ready()
         self.settings = settings
         parts: list = [self.atmospheres, self.shadows, self.frame_cap]
         if self.sky is not None:
@@ -1997,69 +2050,85 @@ class World:
         forward = self.camera_forward()
 
         for body in self._landed:
-            body.terrain.update(camera, camera_render, camera_forward=forward)
+            with span("terrain"):
+                body.terrain.update(camera, camera_render, camera_forward=forward)
             if body.shadow_map is not None:
-                body.shadow_map.update(camera)  # the local map follows it
+                with span("terrain shadow map"):
+                    body.shadow_map.update(camera)  # the local map follows it
         if views and self.fields:
             cameras = [getattr(self.app, "cam", None), *views]
         else:
             cameras = None  # the app's
-        for asteroids in self.fields:
-            asteroids.update(camera, camera_render, cameras=cameras)
-        self.atmospheres.update(camera)
-        self.shadows.update(camera)
-        self._sun_at_camera(camera)
-        self._expose(camera)
-        if self.sky is not None:
-            if far is None:
-                far = self.far_distance(origin_world)
-            self.sky.update(tuple(camera_render), far)
-        pixel_angle = self._pixel_angle()
-        if self.star_disc is not None:
-            self._place_sun_disc(camera, pixel_angle)
+        with span("asteroids"):
+            for asteroids in self.fields:
+                asteroids.update(camera, camera_render, cameras=cameras)
+        with span("atmosphere"):
+            self.atmospheres.update(camera)
+        with span("shadows"):
+            self.shadows.update(camera)
+        with span("sun and exposure"):
+            self._sun_at_camera(camera)
+            self._expose(camera)
+        with span("sky"):
+            if self.sky is not None:
+                if far is None:
+                    far = self.far_distance(origin_world)
+                self.sky.update(tuple(camera_render), far)
+            pixel_angle = self._pixel_angle()
+            if self.star_disc is not None:
+                self._place_sun_disc(camera, pixel_angle)
         for body in self._landed:
             if pixel_angle is not None and body.terrain.trees is not None:
                 body.terrain.trees.set_pixel_angle(pixel_angle)
             if body.clouds is not None:
-                if pixel_angle is not None:
-                    body.clouds.set_pixel_angle(pixel_angle)
-                body.clouds.update(camera, camera_render)
+                with span("clouds"):
+                    if pixel_angle is not None:
+                        body.clouds.set_pixel_angle(pixel_angle)
+                    body.clouds.update(camera, camera_render)
                 if body.cloud_maps is not None:
-                    steps = self.shadows.settings.cloud_shadow_steps
-                    body.cloud_maps.update(camera, body.sun_direction, steps)
+                    with span("cloud shadow maps"):
+                        steps = self.shadows.settings.cloud_shadow_steps
+                        body.cloud_maps.update(camera, body.sun_direction, steps)
                 if body.cloud_light is not None:
-                    body.cloud_light.update(camera, body.sun_direction)
-        self._order_clouds_and_haze(camera)
-        if self.cover.nodes:
-            self.cover.update(self._cover_inputs(camera))
-            # The seas' reflections draw the surfaces with their own camera
-            # (rebuilt with the sea's settings): no cover there
+                    with span("cloud light volumes"):
+                        body.cloud_light.update(camera, body.sun_direction)
+        with span("cloud order and cover"):
+            self._order_clouds_and_haze(camera)
+            if self.cover.nodes:
+                self.cover.update(self._cover_inputs(camera))
+                # The seas' reflections draw the surfaces with their own
+                # camera (rebuilt with the sea's settings): no cover there
+                for body in self.bodies:
+                    if body.ocean is not None:
+                        refl = body.ocean.refl_cam
+                        if refl.node().get_tag_state_key() != COVER_TAG:
+                            self.cover.off_in(refl)
+        with span("sea and lava"):
             for body in self.bodies:
                 if body.ocean is not None:
-                    refl = body.ocean.refl_cam
-                    if refl.node().get_tag_state_key() != COVER_TAG:
-                        self.cover.off_in(refl)
-        for body in self.bodies:
-            if body.ocean is not None:
-                body.ocean.update(camera)
-            if body.lava is not None:
-                if pixel_angle is not None and body.lava.spatter is not None:
-                    body.lava.spatter.set_pixel_angle(pixel_angle)
-                body.lava.update()
-        self._shimmer(camera)
+                    body.ocean.update(camera)
+                if body.lava is not None:
+                    if pixel_angle is not None and body.lava.spatter is not None:
+                        body.lava.spatter.set_pixel_angle(pixel_angle)
+                    body.lava.update()
+            self._shimmer(camera)
         origin = np.asarray(origin_world, dtype=np.float64)
-        self._place_smooth_collisions(camera, origin)
+        with span("collisions"):
+            self._place_smooth_collisions(camera, origin)
         tracked = origin + self.tracked.positions()
         self._step_lights(camera, tracked)
-        self._shade_models(camera_render, tracked)
-        if self.casters is not None:
-            self.casters.update(
-                self.tracked.casting,
-                self._sun_toward(camera),
-                camera_render,
-                pixel_angle,
-                sun_angular_radius=self.shadows.sun_angular_radius,
-            )
+        with span("models"):
+            self._shade_models(camera_render, tracked)
+        with span("shadow casters"):
+            if self.casters is not None:
+                self.casters.update(
+                    self.tracked.casting,
+                    self._sun_toward(camera),
+                    camera_render,
+                    pixel_angle,
+                    sun_angular_radius=self.shadows.sun_angular_radius,
+                )
+        self._update_ready()
 
     def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
         """The planets' clouds and the fields' haze before their clouds'
@@ -2095,7 +2164,8 @@ class World:
             self._light_key = key
             self._light_job = None
             self._light_age = 0
-            self._light(camera, tracked)
+            with span("lights at once"):
+                self._light(camera, tracked)
             return
         self._light_age += 1
         per_frame = math.ceil(LIGHT_STAGES / self.light_period)
@@ -2104,9 +2174,12 @@ class World:
             if self._light_age < self.light_period - frames + 1:
                 return
             self._light_job = self._light_stages(camera, tracked)
+            self._light_stage = 0
         for _ in range(per_frame):
+            self._light_stage += 1
             try:
-                next(self._light_job)
+                with span(f"lights stage {self._light_stage}"):
+                    next(self._light_job)
             except StopIteration:
                 self._light_job = None
                 self._light_age = 0
@@ -2128,7 +2201,7 @@ class World:
         tracked node's as they are where it is, and each near sea's look as
         the sea under the camera: one :meth:`lights_at` for them all (each
         call costs ~0.3 ms, whatever its points), all at once."""
-        _run(self._light_stages(camera, tracked))
+        run_all(self._light_stages(camera, tracked))
 
     def _light_stages(
         self, camera: np.ndarray, tracked: np.ndarray

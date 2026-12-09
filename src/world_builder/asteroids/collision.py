@@ -161,8 +161,13 @@ class AsteroidCollision:
     def set_prototypes(self, prototypes) -> None:
         """Register each prototype's finest mesh: the triangles collided."""
         for prototype in prototypes:
-            mesh = prototype.meshes[-1]
-            self.native.set_prototype(prototype.key, mesh.quads, mesh.vertices)
+            self.set_prototype(prototype)
+
+    def set_prototype(self, prototype) -> None:
+        """Register one prototype's finest mesh (a few ms each at ULTRA: the
+        field registers one a frame)."""
+        mesh = prototype.meshes[-1]
+        self.native.set_prototype(prototype.key, mesh.quads, mesh.vertices)
 
     def update(
         self,

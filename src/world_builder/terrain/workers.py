@@ -54,6 +54,17 @@ WORKER_MALLOC_ENV = {
     "MALLOC_MMAP_THRESHOLD_": "4194304",
     "MALLOC_TRIM_THRESHOLD_": "67108864",
 }
+#: Single-threaded BLAS and OpenMP in the worker processes (unless already
+#: set): numpy's OpenBLAS starts a thread per CPU in each worker, when numpy
+#: is imported, before :func:`_lower_priority` runs, so at the renderer's
+#: priority; they spin after each call. On four cores, three workers' twelve
+#: threads took the CPU from the main thread: loading frames of 40-50 ms
+#: half of it waiting, ready 43 s after launch (27 s with one thread each).
+WORKER_THREAD_ENV = {
+    "OPENBLAS_NUM_THREADS": "1",
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+}
 
 
 def usable_cpus() -> int:
@@ -152,6 +163,8 @@ class ChunkExecutor:
             if sys.platform.startswith("linux"):
                 for name, value in WORKER_MALLOC_ENV.items():
                     os.environ.setdefault(name, value)
+            for name, value in WORKER_THREAD_ENV.items():
+                os.environ.setdefault(name, value)
             self._pool = ProcessPoolExecutor(
                 max_workers=self.workers,
                 mp_context=multiprocessing.get_context("spawn"),

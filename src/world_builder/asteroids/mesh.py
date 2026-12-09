@@ -16,6 +16,7 @@ the face's equal-angle grid.
 from __future__ import annotations
 
 import functools
+from collections.abc import Generator
 
 import numpy as np
 from panda3d.core import (
@@ -31,6 +32,7 @@ from panda3d.core import (
 )
 
 from world_builder.asteroids.prototype import Prototype, PrototypeMesh, mesh_indices
+from world_builder.utils import run_all
 
 #: Interleaved vertex record of a prototype mesh.
 VERTEX_DTYPE = np.dtype(
@@ -89,18 +91,31 @@ def normal_map_texture(
     """:returns: the prototypes' normal maps as one mipmapped 2D texture
     array, six layers each, in the list's order: the normal in RGB, the ice
     patches' rank in A"""
-    maps = np.concatenate([p.normal_map for p in prototypes])  # (6 k, s, s, 4)
-    count, size = maps.shape[0], maps.shape[1]
+    return run_all(normal_map_texture_pages(prototypes, name))
+
+
+def normal_map_texture_pages(
+    prototypes: list[Prototype], name: str = "rock_normals"
+) -> Generator[None, None, Texture]:
+    """:func:`normal_map_texture` a prototype at a time (a ``yield`` after
+    each: the whole took ~40 ms in one frame); returns the texture."""
+    count = 6 * len(prototypes)
+    size = prototypes[0].normal_map.shape[1]
     tex = Texture(name)
     tex.setup_2d_texture_array(
         size, size, count, Texture.T_unsigned_byte, Texture.F_rgba8
     )
-    # Row 0 of a layer is the face's v = -1 edge: already Panda's bottom row.
-    # Panda keeps RGBA RAM images in BGRA order.
-    tex.set_ram_image(np.ascontiguousarray(maps[..., [2, 1, 0, 3]]).tobytes())
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
     tex.set_minfilter(SamplerState.FT_linear_mipmap_linear)
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_compression(Texture.CM_off)
+    tex.make_ram_image()
+    image = np.frombuffer(memoryview(tex.modify_ram_image()), dtype=np.uint8)
+    image = image.reshape(count, size, size, 4)
+    for k, prototype in enumerate(prototypes):
+        # Row 0 of a layer is the face's v = -1 edge: already Panda's bottom
+        # row. Panda keeps RGBA RAM images in BGRA order.
+        image[6 * k : 6 * k + 6] = prototype.normal_map[..., [2, 1, 0, 3]]
+        yield
     return tex

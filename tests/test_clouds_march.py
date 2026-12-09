@@ -1047,3 +1047,35 @@ def test_the_clouds_take_another_planets_air_not_their_own():
         assert "applyAtmospheres(" not in text
     assert "displayColour((colour * airT + airS) * exposure)" in march
     assert "colour = colour * airT + airS;" in deck
+
+
+def test_the_set_up_is_staged_over_frames_and_matches_the_whole(
+    window, executor, monkeypatch
+):
+    """The march's last set-up (textures, cloud tops, inputs, shaders) runs a
+    few stages a frame (``FINISH_MS``): hidden and pending until the last,
+    then the same textures as made all at once."""
+    from world_builder.clouds import march as march_module
+
+    monkeypatch.setattr(march_module, "FINISH_MS", 0.0)  # a stage a frame
+    staged = _clouds(window, executor)
+    whole = _clouds(window, executor)
+    try:
+        march = staged.volume
+        frames = 0
+        while march.stats.get("pending", 1):
+            assert march.root.is_stashed()
+            march.update((0.0, 0.0, R + 3000.0))
+            window.graphicsEngine.render_frame()
+            frames += 1
+            assert frames < 500
+        assert frames >= 8  # spread over frames, not one
+        assert not march.root.is_stashed()
+        whole.volume._finish()
+        assert set(march._textures) == set(whole.volume._textures)
+        for name, texture in march._textures.items():
+            other = whole.volume._textures[name]
+            assert bytes(texture.get_ram_image()) == bytes(other.get_ram_image()), name
+    finally:
+        staged.remove()
+        whole.remove()

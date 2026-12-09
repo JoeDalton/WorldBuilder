@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import math
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -56,7 +56,7 @@ from panda3d.core import (
 )
 
 from world_builder.asteroids.haze import FieldHaze, mean_projected_cover
-from world_builder.asteroids.mesh import build_geom, normal_map_texture
+from world_builder.asteroids.mesh import build_geom, normal_map_texture_pages
 from world_builder.asteroids.motion import rotate
 from world_builder.asteroids.population import SLOT_FLOATS, Population
 from world_builder.asteroids.promotion import TerrainRocks
@@ -68,6 +68,7 @@ from world_builder.asteroids.spec import FieldSpec, KeepOut
 from world_builder.atmosphere import bind_defaults as bind_atmosphere_defaults
 from world_builder.atmosphere.sky_view import bind_sky_view_defaults
 from world_builder.depth import REFLECTION_CAMERA_MASK, view_size
+from world_builder.perf.cpu_spans import span
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.materials import (
     MaterialSet,
@@ -75,11 +76,24 @@ from world_builder.terrain.materials import (
     make_texture_array,
 )
 from world_builder.terrain.workers import ChunkExecutor
-from world_builder.utils import filled
+from world_builder.utils import Stages, filled
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Texels per row of the instance and index textures (asteroid.vert).
 TABLE_WIDTH = 4096
+#: Slots allocated at first, per rock of the held budget (the windows grow
+#: past it by a frame's cells before they shrink back)
+CAPACITY_MARGIN = 1.15
+
+
+def initial_capacity(held_budget: int) -> int:
+    """:returns: the slots a field allocates when built, for *held_budget*
+    rocks held (at least 1024)"""
+    return max(1024, math.ceil(held_budget * CAPACITY_MARGIN))
+
+
+#: The prototypes' set-up stages a frame runs, at most this long (ms).
+SETUP_MS = 4.0
 #: Size classes the shader holds (its uniform arrays).
 MAX_CLASSES = 16
 #: The epoch of the table's orientations moves every this many seconds.
@@ -188,7 +202,11 @@ class AsteroidField:
         self.scatter = Scatter(spec, tuple(keep_outs))
         if len(self.scatter.classes) > MAX_CLASSES:
             raise ValueError(f"more than {MAX_CLASSES} size classes")
-        self.population = Population(self.scatter)
+        # Room for the rocks the budget holds from the start: grown later,
+        # each doubling copied the table (~400 ms in one frame at ULTRA)
+        self.population = Population(
+            self.scatter, capacity=initial_capacity(self._settings.held_budget)
+        )
         self.far = math.inf if far_m is None else float(far_m)
         self.position = np.asarray(position_m, dtype=np.float64)
         self.orientation = np.asarray(orientation, dtype=np.float64)
@@ -213,6 +231,8 @@ class AsteroidField:
         self._pending: list[np.ndarray] = []
         self._frames_since_upload = UPLOAD_EVERY
         self._prototypes: dict[int, Any] = {}
+        #: The prototypes' textures and meshes being made (a few a frame)
+        self._setup: Stages | None = None
         self._draws: list[tuple[NodePath, Any, int]] = []  # node, offset PTA, count
         self._errors = None
         self._last_visible = None
@@ -429,7 +449,8 @@ class AsteroidField:
             held and solid
         """
         start = time.perf_counter()
-        self._take_prototypes()
+        with span("asteroids prototypes"):
+            self._take_prototypes()
         if cameras is None:
             cameras = [getattr(self.app, "cam", None)]
         cameras = [view for view in cameras if view is not None]
@@ -444,13 +465,14 @@ class AsteroidField:
         skip = beyond and self._out_of_reach
         held = self._held_ranges(camera, ranges)
         if not skip:
-            added, removed = self.population.update(camera, held)
-            if self.population.capacity > len(self._ready):
-                self._make_table(self.population.capacity)
-            self._ready[removed] = False
-            self._held_budget()
-            if len(added):
-                self._pending.append(added)
+            with span("asteroids population"):
+                added, removed = self.population.update(camera, held)
+                if self.population.capacity > len(self._ready):
+                    self._make_table(self.population.capacity)
+                self._ready[removed] = False
+                self._held_budget()
+                if len(added):
+                    self._pending.append(added)
         # The game's time, and the table's epoch.
         now = float(self._clock())
         epoch = math.floor(now / EPOCH_S) * EPOCH_S
@@ -463,7 +485,8 @@ class AsteroidField:
             )
             self._table_values[live] = self.population.table_rows(live, epoch)
             self._write_rows(live)
-        self._upload_table()
+        with span("asteroids table"):
+            self._upload_table()
         frame = self._frame
         frame["uTime"][0] = now - self._epoch
         frame["uPixelsPerRadian"][0] = pixels_per_radian
@@ -478,24 +501,26 @@ class AsteroidField:
         limits = self.population.limits(self.far)
         if skip:
             limits = np.zeros_like(limits)
-        self.haze.update(
-            camera,
-            limits,
-            pixels_per_radian,
-            self._min_pixels,
-        )
+        with span("asteroids haze"):
+            self.haze.update(
+                camera,
+                limits,
+                pixels_per_radian,
+                self._min_pixels,
+            )
         visible_ms = 0.0
         promoted = np.zeros(self.population.capacity, dtype=bool)
         if not skip:
             # Big rocks near the camera drawn as terrain (hidden as instances,
             # solid as terrain)
-            promoted = self.terrain_rocks.update(
-                camera,
-                np.asarray(camera_world, dtype=np.float64),
-                camera_render,
-                now,
-                self._near,
-            )[: self.population.capacity]
+            with span("asteroids terrain rocks"):
+                promoted = self.terrain_rocks.update(
+                    camera,
+                    np.asarray(camera_world, dtype=np.float64),
+                    camera_render,
+                    now,
+                    self._near,
+                )[: self.population.capacity]
             if self._errors is not None and self.collision is not None:
                 self.collision.update(camera, camera_render, now, exclude=promoted)
             if self._errors is not None:
@@ -562,6 +587,7 @@ class AsteroidField:
             self.spec.material.patch_scale_radii,
         )
         self._prototypes = {}
+        self._setup = None
         self._errors = None
         self.full_errors = None
         self.executor.set_spec(job, self._channel, generator=generate_prototype)
@@ -571,6 +597,10 @@ class AsteroidField:
 
     def _take_prototypes(self) -> None:
         if self._errors is not None:
+            return
+        if self._setup is not None:
+            if self._setup.step():
+                self._setup = None
             return
         for prototype in self.executor.collect(self._channel):
             self._prototypes[prototype.key] = prototype
@@ -582,18 +612,46 @@ class AsteroidField:
                 missing = [k for k in range(wanted) if k not in self._prototypes]
                 self.executor.request(missing, self._channel)
             return
+        self._setup = Stages(self._prototype_stages(), "asteroids setup", SETUP_MS)
+        if self._setup.step():
+            self._setup = None
+
+    def _prototype_stages(self) -> Iterator[str]:
+        """The prototypes' textures and meshes, a prototype a stage (it took
+        ~80 ms in one frame); the rocks are drawn once all are made."""
         prototypes = self._prototype_list()
-        self.root.set_shader_input("uRockNormals", normal_map_texture(prototypes))
+        wanted = len(prototypes)
+        pages = normal_map_texture_pages(prototypes)
+        while True:
+            try:
+                next(pages)
+            except StopIteration as done:
+                normals = done.value
+                break
+            yield "normal maps"
+        self.root.set_shader_input("uRockNormals", normals)
+        # Sent to the GPU at this frame's render, not with the first rocks
+        gsg = getattr(self.app, "win", None) and self.app.win.get_gsg()
+        prepared = gsg.get_prepared_objects() if gsg is not None else None
+        if prepared is not None:
+            normals.prepare(prepared)
+            yield Stages.WAIT
         self.full_errors = np.array([p.meshes[-1].error for p in prototypes])
         self.lowest = np.array([p.lowest for p in prototypes])
         self.haze.set_cover(mean_projected_cover(prototypes))
+        yield "errors and haze"
         if self.collision is not None:
-            self.collision.set_prototypes(prototypes)
+            for prototype in prototypes:  # ~125 ms all at once at ULTRA
+                self.collision.set_prototype(prototype)
+                yield "collision"
         levels = len(prototypes[0].meshes)
         for p in prototypes:
             for level, mesh in enumerate(p.meshes):
                 node = GeomNode(f"rock{p.key}_lod{level}")
-                node.add_geom(build_geom(mesh))
+                geom = build_geom(mesh)
+                if prepared is not None:
+                    geom.prepare(prepared)
+                node.add_geom(geom)
                 node.set_bounds(OmniBoundingVolume())
                 node.set_final(True)
                 path = self.root.attach_new_node(node)
@@ -601,6 +659,9 @@ class AsteroidField:
                 path.set_shader_input("uOffset", offset)
                 path.stash()
                 self._draws.append((path, offset, 0))
+            yield "meshes"
+            if prepared is not None:
+                yield Stages.WAIT  # its buffers sent at the frame's render
         self._errors = np.array(
             [[m.error_to_finest for m in p.meshes] for p in prototypes]
         ).reshape(wanted, levels)
@@ -713,7 +774,10 @@ class AsteroidField:
             ready[: len(self._ready)] = self._ready
         self._ready = ready
         self._table = texture
-        texture.set_ram_image(self._table_values[:, _BGRA].tobytes())
+        texture.make_ram_image()
+        if old is not None:  # the rows held (a new table is zeros)
+            ram = np.frombuffer(texture.modify_ram_image(), dtype=np.float32)
+            ram.reshape(-1, SLOT_FLOATS)[: len(old)] = old[:, _BGRA]
         self.root.set_shader_input("uInstances", texture)
 
     def _write_rows(self, slots: np.ndarray) -> None:

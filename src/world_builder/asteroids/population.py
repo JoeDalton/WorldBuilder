@@ -14,10 +14,12 @@ drawn this frame at which level of detail. Pure numpy (the Panda side is
   When the camera crosses a cell, only the cells entering the window are
   scattered, and the rocks of the cells leaving it are freed (found in the
   class's cell index: its slots sorted by cell key). A window grows
-  toward its range at most about :data:`CELLS_PER_FRAME` new cells a frame
-  (over all classes), so a first frame in a ring 20,000 km wide, or a
-  budget's step, is spread over frames; windows that only follow the camera
-  move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
+  toward its range by as many new cells a frame (over all classes) as
+  :data:`GROW_MS` milliseconds scatter, at the cost per cell measured so
+  far (at most :data:`CELLS_PER_FRAME`; a class whose least step is more
+  waits while another grows), so a first frame in a ring 20,000 km wide, or
+  a budget's step, is spread over frames; windows that only follow the
+  camera move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
   cells nest: a big class crossing a cell would move every smaller one on
   that frame), a window :data:`MOVE_LAG_CELLS` cells behind at once.
   :attr:`Population.settled` tells when every window has reached its range.
@@ -36,6 +38,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import math
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,9 +50,15 @@ from world_builder.terrain import noise
 #: A window this near its range counts as settled (its last cells come in
 #: over the next frames, the haze standing in for their rocks meanwhile).
 SETTLED = 0.9
-#: New cells scattered per frame to grow the windows, shared by the classes:
-#: about 7 ms of native scatter.
+#: New cells scattered per frame to grow the windows, shared by the classes,
+#: at most (about 7 ms of native scatter on a Ryzen 5600X)...
 CELLS_PER_FRAME = 30_000
+#: ... and as many as this many milliseconds scatter, at the cost per cell
+#: measured (:attr:`Population.ms_per_cell`): 30,000 took 45-55 ms a frame
+#: with four cores busy loading a world (over 150 ms at ULTRA's ranges)
+GROW_MS = 4.0
+#: The fewest new cells a growing frame takes (the windows still fill)
+MIN_CELLS_PER_FRAME = 500
 #: Windows that only follow the camera (no growth, no jump) moved a frame,
 #: the smallest classes first: the cells nest (each class's twice the last),
 #: so a big class crossing a cell moved every smaller one on that frame too,
@@ -125,6 +134,12 @@ class Population:
         self._keyed = [np.zeros(0, dtype=np.int64) for _ in range(classes)]
         #: whether every window has reached its range
         self.settled = False
+        #: whether every window has reached its whole range (settled is
+        #: 90 % of it: a quarter of the rocks still to come)
+        self.grown = False
+        #: milliseconds a new cell costs (scatter, slots, index), measured
+        #: on the frames that grow the windows (first guess: 7 ms / 30,000)
+        self.ms_per_cell = 7.0 / CELLS_PER_FRAME
 
     # ── slots ─────────────────────────────────────────────────────────────
 
@@ -180,7 +195,7 @@ class Population:
         self,
         camera: np.ndarray,
         ranges: np.ndarray,
-        cells_per_frame: int = CELLS_PER_FRAME,
+        cells_per_frame: int | None = None,
         moves_per_frame: int = MOVES_PER_FRAME,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Move each class's window toward the cells within its range of the
@@ -190,7 +205,8 @@ class Population:
         :param ranges: (classes,) from :meth:`ranges`; 0 releases a class
             (all its rocks freed, no window: the haze stands in)
         :param cells_per_frame: new cells to grow the windows, at most,
-            shared by the classes (moving with the camera is always done)
+            shared by the classes (moving with the camera is always done);
+            None: :data:`GROW_MS` worth, at :attr:`ms_per_cell`
         :param moves_per_frame: windows that only follow the camera moved,
             at most, the smallest classes first (the others wait, at most
             :data:`MOVE_LAG_CELLS` cells behind)
@@ -199,7 +215,15 @@ class Population:
         camera = np.asarray(camera, dtype=np.float64)
         b_lo, b_hi = self.scatter.spec.shape.bounds()
         added, removed = [], []
-        settled = True
+        settled = grown = True
+        start = time.perf_counter()
+        if cells_per_frame is None:
+            cells_per_frame = int(
+                np.clip(
+                    GROW_MS / self.ms_per_cell, MIN_CELLS_PER_FRAME, CELLS_PER_FRAME
+                )
+            )
+        scattered = 0
         left = cells_per_frame  # what a class leaves goes to the next
         moves = 0  # windows that followed the camera this frame
         classes = len(self.scatter.classes)
@@ -209,10 +233,18 @@ class Population:
             last = np.floor(b_hi / c.cell).astype(np.int64)
             old = self._windows[cls]
             target = float(ranges[cls])
-            if target <= 0.0:
-                # Released (a range of 0: the field's fast flight): every
+            home = np.floor(camera / c.cell).astype(np.int64)
+            jumped = (
+                old is not None
+                and float(np.max(np.abs(home - old.home))) * c.cell
+                > old.radius + target + c.cell
+            )
+            if target <= 0.0 or jumped:
+                # Released (a range of 0: the field's fast flight), or the
+                # camera jumped so far no cell of the window stays: every
                 # rock of the class freed from its index at once, no window
-                # (its cells listed as leaving were up to millions)
+                # (its cells listed as leaving were up to millions; ~30 ms a
+                # class freed cell by cell)
                 if old is not None:
                     free = self._keyed[cls]
                     if len(free):
@@ -223,10 +255,12 @@ class Population:
                     self._keys[cls] = np.zeros(0, dtype=np.int64)
                     self._keyed[cls] = np.zeros(0, dtype=np.int64)
                     self._windows[cls] = None
-                continue
-            home = np.floor(camera / c.cell).astype(np.int64)
+                if target <= 0.0:
+                    continue
+                old = None
             window = _toward(old, target, home, c.cell, first, last, quota)
             settled &= window.radius >= SETTLED * target
+            grown &= window.radius >= target
             if window == old:
                 continue  # (its cells counted first cost 1 ms every frame)
             if old is not None and window.radius == old.radius:
@@ -236,7 +270,16 @@ class Population:
                     continue
                 moves += 1
             new = _difference(window, old)  # its length the count
+            growing = old is None or window.radius > old.radius
+            if growing and scattered and len(new) > max(left, 0):
+                # Its least step (a cell's width all round: thousands of
+                # cells for a big window, whatever the quota) is more than
+                # the frame has left, and a class grew already: next frame.
+                # (Every class's step on one frame took 15-30 ms.)
+                settled = grown = False
+                continue
             left -= min(len(new), quota)
+            scattered += len(new)
             self._windows[cls] = window
             # Only a window that lost cells frees rocks
             grew = (
@@ -267,6 +310,14 @@ class Population:
                 self._put(cls, _cell_keys(cells, first, last), slots)
                 added.append(slots)
         self.settled = settled
+        self.grown = grown
+        if scattered >= MIN_CELLS_PER_FRAME:
+            # Slower: at once; faster: by degrees (one quick frame is luck)
+            sample = (time.perf_counter() - start) * 1e3 / scattered
+            if sample > self.ms_per_cell:
+                self.ms_per_cell = sample
+            else:
+                self.ms_per_cell += 0.25 * (sample - self.ms_per_cell)
         empty = np.zeros(0, dtype=np.int64)
         return (
             np.concatenate(added) if added else empty,

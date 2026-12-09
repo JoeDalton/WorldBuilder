@@ -45,6 +45,7 @@ from __future__ import annotations
 import functools
 import math
 import zlib
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -79,6 +80,7 @@ from world_builder.terrain.planet import (
     PlanetSpec,
     scaled_params,
 )
+from world_builder.utils import run_all
 
 #: Texels per face edge of the weather cube map (~3.7 km on a 600 km planet).
 WEATHER_SIZE = 256
@@ -336,37 +338,45 @@ def build_weather_texture(cube: np.ndarray) -> Texture:
     (6, n, n, 3) one with the convective depth too, or (6, n, n, 4) with the
     anvil shelf's shift too (:mod:`genera`) as an RGBA32F one, linearly
     filtered (:func:`sample_cube` is its CPU copy)."""
+    return run_all(weather_texture_pages(cube))
+
+
+def weather_texture_pages(cube: np.ndarray) -> Generator[None, None, Texture]:
+    """:func:`build_weather_texture` a band of rows at a time
+    (:func:`_fill_pages`): yields after each, returns the texture."""
     size = cube.shape[1]
     tex = Texture("cloud_weather")
     if cube.shape[-1] == 2:
         tex.setup_cube_map(size, Texture.T_float, Texture.F_rg32)
     else:
         tex.setup_cube_map(size, Texture.T_float, Texture.F_rgba32)
-        pad = np.zeros(cube.shape[:-1] + (4 - cube.shape[-1],), dtype=np.float32)
-        # Panda keeps an RGBA texture's RAM image as BGRA.
-        cube = np.concatenate([cube, pad], axis=-1)[..., [2, 1, 0, 3]]
-    # Pages in face order, rows bottom-up = t up, as the star field's.
-    tex.set_ram_image(np.ascontiguousarray(cube, dtype=np.float32).tobytes())
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_minfilter(SamplerState.FT_linear)
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
+    # Pages in face order, rows bottom-up = t up, as the star field's.
+    yield from _fill_pages(tex, cube)
     return tex
 
 
 def build_coverage_texture(cube: np.ndarray) -> Texture:
     """A (6, n, n, 4) coverage cube (:func:`genera.coverage_cube`) as an
     RGBA16F cube map, linearly filtered: each channel one genus's coverage."""
+    return run_all(coverage_texture_pages(cube))
+
+
+def coverage_texture_pages(cube: np.ndarray) -> Generator[None, None, Texture]:
+    """:func:`build_coverage_texture` a band of rows at a time
+    (:func:`_fill_pages`): yields after each, returns the texture (a
+    512-texel cube took ~40 ms whole)."""
     size = cube.shape[1]
     tex = Texture("cloud_genus_coverage")
     tex.setup_cube_map(size, Texture.T_float, Texture.F_rgba16)
-    # Panda keeps an RGBA texture's RAM image as BGRA.
-    data = np.ascontiguousarray(cube[..., [2, 1, 0, 3]], dtype=np.float32)
-    tex.set_ram_image(data.tobytes())
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_minfilter(SamplerState.FT_linear)
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
+    yield from _fill_pages(tex, cube)
     return tex
 
 
@@ -378,17 +388,51 @@ def build_high_wind_texture(cube: np.ndarray) -> Texture:
     shader blends four texels in float (``highWindAt``, as
     :func:`sample_cube`). 32 bits: the stream function spans hundreds of
     kilometres, and the fibres need it to metres."""
+    return run_all(high_wind_texture_pages(cube))
+
+
+def high_wind_texture_pages(cube: np.ndarray) -> Generator[None, None, Texture]:
+    """:func:`build_high_wind_texture` a band of rows at a time
+    (:func:`_fill_pages`): yields after each, returns the texture."""
     size = cube.shape[1]
     tex = Texture("cloud_high_wind")
     tex.setup_2d_texture_array(size, size, 6, Texture.T_float, Texture.F_rgba32)
-    # Panda keeps an RGBA texture's RAM image as BGRA.
-    data = np.ascontiguousarray(cube[..., [2, 1, 0, 3]], dtype=np.float32)
-    tex.set_ram_image(data.tobytes())
     tex.set_magfilter(SamplerState.FT_nearest)
     tex.set_minfilter(SamplerState.FT_nearest)
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
+    yield from _fill_pages(tex, cube)
     return tex
+
+
+#: Bytes of texture :func:`_fill_pages` writes between two yields (a face of
+#: a 1024 RGBA32F cube is 16 MB: ~12 ms in one)
+FILL_BAND_BYTES = 2 << 20
+
+
+def _fill_pages(tex: Texture, pages: np.ndarray) -> Generator[None, None, None]:
+    """Write (pages, n, n, c) floats into *tex*'s float RAM image (RG for 2
+    channels, else RGBA: missing channels 0) a band of rows of a page (a
+    cube face, an array layer) at a time, :data:`FILL_BAND_BYTES` or so,
+    yielding after each. Panda keeps an RGBA texture's RAM image as BGRA."""
+    tex.make_ram_image()
+    image = np.frombuffer(memoryview(tex.modify_ram_image()), dtype=np.float32)
+    channels = 2 if pages.shape[-1] == 2 else 4
+    image = image.reshape(pages.shape[:-1] + (channels,))
+    row_bytes = image.shape[2] * channels * 4
+    rows = max(1, FILL_BAND_BYTES // row_bytes)
+    for page in range(pages.shape[0]):
+        for top in range(0, image.shape[1], rows):
+            band = slice(top, top + rows)
+            if channels == 2:
+                image[page, band] = pages[page, band]
+            else:
+                out = image[page, band]
+                out[...] = 0.0
+                for rgba, bgra in ((0, 2), (1, 1), (2, 0), (3, 3)):
+                    if rgba < pages.shape[-1]:
+                        out[..., bgra] = pages[page, band][..., rgba]
+            yield
 
 
 def build_shift_texture(tables: list) -> Texture:
