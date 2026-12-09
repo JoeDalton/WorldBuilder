@@ -49,10 +49,10 @@ def test_native_draws_the_view_as_it_is():
 
 
 def test_each_preset_is_an_fsr_mode_with_msaa():
-    """ULTRA native with 16x, HIGH (the default) ultra quality with 8x, MID
+    """ULTRA native with 8x, HIGH (the default) ultra quality with 8x, MID
     quality with 4x, LOW performance with 2x: FSR 1 upscales them all."""
     expected = {
-        QualityLevel.ULTRA: (1.0, 16),
+        QualityLevel.ULTRA: (1.0, 8),
         QualityLevel.HIGH: (FSR_MODES["Ultra quality"], 8),
         QualityLevel.MID: (FSR_MODES["Quality"], 4),
         QualityLevel.LOW: (FSR_MODES["Performance"], 2),

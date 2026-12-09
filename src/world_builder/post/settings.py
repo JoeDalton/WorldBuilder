@@ -4,7 +4,7 @@ how many pixels the view is drawn at and how it reaches the screen (render
 scale, MSAA, FXAA, the upscaler; :mod:`world_builder.post`).
 
 Levelled like the other sections: each preset draws the view at one of
-AMD's FSR 1 modes with MSAA, upscaled by FSR 1 (ULTRA native with 16x, HIGH
+AMD's FSR 1 modes with MSAA, upscaled by FSR 1 (ULTRA native with 8x, HIGH
 ultra quality with 8x, MID quality with 4x, LOW performance with 2x). FXAA,
 the sharpening and the heat shimmer are choices, kept when a preset is
 picked.
@@ -118,7 +118,7 @@ class RenderSettings(QualitySettings):
     PRESETS: ClassVar = {
         QualityLevel.LOW: {"scale": FSR_MODES["Performance"], "msaa": 2},
         QualityLevel.MID: {"scale": FSR_MODES["Quality"], "msaa": 4},
-        QualityLevel.ULTRA: {"scale": 1.0, "msaa": 16},
+        QualityLevel.ULTRA: {"scale": 1.0},
     }
 
     @property

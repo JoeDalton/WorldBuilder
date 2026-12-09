@@ -253,7 +253,7 @@ the sharpening and the heat shimmer are choices, kept by every preset. See
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
 | `scale` | Render scale | rebuild | 0.33 to 1 | 0.5 (performance) | 0.67 (quality) | 0.77 (ultra quality) | 1 (native) |
-| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | 2x | 4x | 8x | 16x |
+| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | 2x | 4x | 8x | 8x |
 | `fxaa` | FXAA (kept) | rebuild | on / off | off | off | off | off |
 | `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | FSR 1 | FSR 1 | FSR 1 | FSR 1 |
 | `sharpness` | FSR sharpness (kept) | live | 0 to 2 stops | 0.1 | 0.1 | 0.1 | 0.1 |

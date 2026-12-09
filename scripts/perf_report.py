@@ -60,11 +60,12 @@ class Profile:
 
 #: From public benchmarks, a 1070 does ~1.35x a 1060's shading and a 6700K
 #: core ~1.25x an i5-6500's. The 3070's are the 1070's times the ratios the
-#: two-file report measured (MID, median over the flights, 2026-12-09: GPU
-#: 2.89x, CPU 1.82x; first guessed 3x and 1.75x a 1060's).
+#: two-file report measured (MID, median over the flights: GPU 2.89x, CPU
+#: 1.82x on the first build; 2.68x, 1.72x once MID drew at FSR 1's quality
+#: scale, these; first guessed 3x and 1.75x a 1060's).
 PROFILES = {
     "target": Profile("target", 1.0, 1.0),
-    "rtx3070": Profile("rtx3070", 3.9, 2.3),
+    "rtx3070": Profile("rtx3070", 3.6, 2.15),
     "gtx1070": Profile("gtx1070", 1.35, 1.25),
 }
 

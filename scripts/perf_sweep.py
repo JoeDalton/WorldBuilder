@@ -422,8 +422,11 @@ def _settle(recorder: Recorder, timeout: float) -> bool:
         # The asteroid fields full too: past World.loading (90 % of their
         # ranges) a quarter of their rocks still comes in, and a ring flight
         # cost 1.3 ms more by the session's end than right after a launch
+        # (and shrunk: a knob lowering their ranges frees their rocks over
+        # frames)
         filling = any(
             not getattr(getattr(field, "population", None), "grown", True)
+            or getattr(getattr(field, "population", None), "shrinking", False)
             for field in world.fields
         )
         busy = world.executor.pending or world.loading or filling

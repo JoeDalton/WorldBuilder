@@ -815,10 +815,16 @@ def test_the_rocks_held_keep_to_their_budget(showbase):
             field.update(np.zeros(3), cameras=[])
         unbounded = field.population.count
         limits = field.population.limits().copy()
-        field.set_settings(replace(settings, held_budget=unbounded // 3))
-        for _ in range(200):
+        budget = unbounded // 3
+        field.set_settings(replace(settings, held_budget=budget))
+        # Each step as far as the count needs (the ranges' cube): a few
+        # frames, not a 3 % step per shrink (hundreds); never far under it
+        frames = 0
+        while field.population.count > budget or field.population.shrinking:
             field.update(np.zeros(3), cameras=[])
-        assert field.population.count <= unbounded // 3
+            frames += 1
+            assert frames < 60
+        assert field.population.count > 0.4 * budget
         assert field.stats["held_pixels"] > settings.min_pixels
         assert np.all(field.population.limits() <= limits)
     finally:

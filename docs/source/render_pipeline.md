@@ -20,7 +20,7 @@ draws, and the defaults before the section had presets.
 | LOW | 0.5 (performance) | 2x | FSR 1 |
 | MID | 0.67 (quality) | 4x | FSR 1 |
 | HIGH | 0.77 (ultra quality) | 8x | FSR 1 |
-| ULTRA | 1 (native) | 16x | FSR 1 |
+| ULTRA | 1 (native) | 8x | FSR 1 |
 
 | Id | Label | Applies | Range or choices | Default (HIGH) |
 |---|---|---|---|---|
