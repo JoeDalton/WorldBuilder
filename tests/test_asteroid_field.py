@@ -123,6 +123,82 @@ def test_windows_grow_within_the_quota():
     assert np.all(ball.contains(cells[inside]))
 
 
+def test_windows_shrink_within_the_quota_by_thin_steps():
+    """A range lowered (the held budget) frees its shell over frames, within
+    the budget; a wide window's least step is a thin shell, not a cell's
+    width all round (thousands of cells)."""
+    from world_builder.asteroids.population import (
+        MIN_STEP_CELLS,
+        _Ball,
+        _count,
+        _toward,
+    )
+
+    first, last = np.array([-80, -80, -2]), np.array([80, 80, 2])
+    home = np.array([0, 0, 0])
+    window = _Ball(home, 7000.0, 100.0, first, last)
+    frames = 0
+    while window.radius > 5000.0:
+        before = window
+        window = _toward(before, 5000.0, home, 100.0, first, last, 300)
+        frames += 1
+        assert window.radius < before.radius
+        assert _count(before, window) <= 300 or (
+            before.radius - window.radius <= MIN_STEP_CELLS * 100.0
+        )
+    assert window.radius == 5000.0 and frames > 3
+    # growing again by the least step only: far fewer than a cell's width
+    thin = _toward(window, 9000.0, home, 100.0, first, last, 1)
+    whole = _Ball(home, window.radius + 100.0, 100.0, first, last)
+    assert 0 < _count(thin, window) < _count(whole, window) / 4
+
+
+def test_a_window_that_stays_put_steps_within_the_quota():
+    """Not moved, the step is guessed from the balls' sizes: within the
+    budget, toward the range, a least step if nothing fits."""
+    from world_builder.asteroids.population import (
+        MIN_STEP_CELLS,
+        _Ball,
+        _count,
+        _toward,
+    )
+
+    first, last = np.array([-80, -80, -6]), np.array([80, 80, 6])
+    home = np.array([2, -3, 0])
+    for budget in (50, 700, 5000):
+        window = _Ball(home, 900.0, 100.0, first, last)
+        for target in (6000.0, 300.0):
+            steps = 0
+            while window.radius != target:
+                before = window
+                window = _toward(before, target, home, 100.0, first, last, budget)
+                steps += 1
+                moved = abs(window.radius - before.radius)
+                assert moved > 0.0
+                assert (window.radius - before.radius) * (target - before.radius) > 0
+                changed = _count(window, before) + _count(before, window)
+                assert changed <= budget or moved <= MIN_STEP_CELLS * 100.0 + 1e-9
+                assert steps < 2000
+
+
+def test_a_step_over_the_quota_uses_the_frames_cells():
+    """A class's step counts whole against the frame's cells: the next
+    classes wait rather than each stepping on the same frame."""
+    scatter = Scatter(_small_field())
+    camera = np.array([100.0, -200.0, 50.0])
+    ranges = np.full(len(scatter.classes), 1500.0)
+    pop = Population(scatter)
+    budget = 40
+    while not pop.grown:
+        before = [None if w is None else w.radius for w in pop._windows]
+        added, removed = pop.update(camera, ranges, cells_per_frame=budget)
+        after = [None if w is None else w.radius for w in pop._windows]
+        stepped = sum(b != a for b, a in zip(before, after))
+        # one class over the budget, or several within it
+        cells = len(np.unique(pop.cells[added], axis=0)) if len(added) else 0
+        assert stepped <= 1 or cells <= budget
+
+
 def test_the_fill_takes_what_a_few_milliseconds_scatter(monkeypatch):
     """Unbounded, a frame grows the windows by what GROW_MS scatters at the
     cost per cell measured: a slow machine takes fewer cells a frame."""
@@ -180,9 +256,13 @@ def test_the_population_holds_the_rocks_in_range():
     near = scatter.rocks_near(camera, 1000.0)
     assert set(near["id"].tolist()) <= set(held["id"].tolist())
     # moving away frees the cells left behind and fills new ones (the
-    # windows that only follow the camera one a frame: a few frames)
+    # windows that only follow the camera one a frame, those that start
+    # again regrown within the frame's budget: a few frames)
     camera2 = np.array([2500.0, 0.0, 0.0])
     moves = [pop.update(camera2, ranges) for _ in range(len(scatter.classes))]
+    while not pop.grown:
+        moves.append(pop.update(camera2, ranges))
+        assert len(moves) < 100
     added2 = np.concatenate([a for a, _ in moves])
     removed2 = np.concatenate([r for _, r in moves])
     assert len(added2) and len(removed2)

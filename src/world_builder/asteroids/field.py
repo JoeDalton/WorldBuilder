@@ -740,7 +740,11 @@ class AsteroidField:
         (their limits shrink: the rocks past them fade into the haze)."""
         budget, held = self._settings.held_budget, self.population.count
         if held > budget:
-            self._held_pixels *= HELD_STEP
+            # A step at a time: the windows shrink over frames (their rocks
+            # held meanwhile), so stepping on every frame over the budget
+            # shrank them far past it, then grew them back
+            if not self.population.shrinking:
+                self._held_pixels *= HELD_STEP
         elif held < 0.8 * budget and self._held_pixels > self._settings.min_pixels:
             self._held_pixels = max(
                 self._settings.min_pixels, self._held_pixels / HELD_STEP

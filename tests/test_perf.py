@@ -356,8 +356,15 @@ def test_the_report_ranks_the_knobs_and_judges_the_presets(tmp_path):
     assert change["mean"]["gpu"] == pytest.approx(-1.0)
     text = perf_report.report([run], [perf_report.PROFILES["rtx3070"]])
     assert "## Presets" in text and "## Levers" in text and "## Loading" in text
-    # 5.5 ms of GPU budget on a 3070: MID's 5.5 p95 holds, as LOW's 3.3
-    assert "✗" not in text
+    # 4.3 ms of GPU budget on a 3070 (16.7 / 3.9): MID's 5.5 p95 fails,
+    # LOW's 3.3 holds
+    rows = {
+        line.split("|")[1].strip(): line
+        for line in text.splitlines()
+        if line.startswith("| mid | ring") or line.startswith("| low | ring")
+    }
+    assert rows["mid"].rstrip().endswith("✗ GPU |")
+    assert rows["low"].rstrip().endswith("✓ |")
 
 
 def test_a_knob_is_compared_with_the_controls_round_it(tmp_path):

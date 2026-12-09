@@ -358,15 +358,33 @@ def test_the_billows_share_the_columns_noise_in_one_evaluation():
 
 
 def test_the_resolve_leaves_clear_sky_alone():
-    # The resolve returns early where the 3 x 3 samples around and the history
-    # hold no cloud: after the taps (the four nearest alone flipped a cloud's
-    # edge between this and the full resolve as the offset moved), before the
-    # history's reprojection and the clamp.
+    # The resolve returns early where the samples of its window around and the
+    # history hold no cloud: over the whole window (the four nearest alone
+    # flipped a cloud's edge between this and the full resolve as the offset
+    # moved), on the samples' alpha alone, before their distances, the depth
+    # weights, the history's reprojection and the clamp (most of the pass's
+    # cost on clear pixels).
     text = (SHADER.parent / "cloud_resolve.frag").read_text()
     main = text[text.index("void main") :]
-    clear = main.index("if (mean.a <= 0.0 && uHistoryValid != 0)")
+    clear = main.index("if (anyCloud <= 0.0")
     assert "return;" in main[clear : clear + 500]
-    assert main.index("tapKm") < clear < main.index("vec4 sigma")
+    assert main.index("dot(d, d) < STATS_REACH * STATS_REACH") < clear
+    assert clear < main.index("sceneDistance(pixel)") < main.index("tapKm")
+    assert clear < main.index("vec4 sigma")
+
+
+def test_the_resolve_depth_weight_has_no_transcendental():
+    # exp(-6 |ln(a / b)|) is (min / max)^6: the same weight, 12 exp and log a
+    # pixel fewer.
+    text = (SHADER.parent / "cloud_resolve.frag").read_text()
+    body = text[text.index("float depthWeight") :]
+    body = body[: body.index("\n}\n")]
+    assert "exp(" not in body and "log(" not in body
+    for a, b in ((1.0, 1.1), (5.0, 3.5), (0.05, 2.0), (1e9, 30.0)):
+        a, b = max(a, 0.1), max(b, 0.1)
+        assert (min(a, b) / max(a, b)) ** 6 == pytest.approx(
+            math.exp(-6.0 * abs(math.log(a / b)))
+        )
 
 
 def test_the_history_distance_keeps_within_the_fresh_samples():

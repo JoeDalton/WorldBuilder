@@ -58,12 +58,13 @@ class Profile:
         return TARGET_MS / self.cpu_speed
 
 
-#: First guesses, from public benchmarks: a 3070 does ~3x a 1060's shading,
-#: a 5600X core ~1.75x an i5-6500's; a 1070 ~1.35x, a 6700K core ~1.25x.
-#: The two-file report measures the 3070 / 1070 ratio.
+#: From public benchmarks, a 1070 does ~1.35x a 1060's shading and a 6700K
+#: core ~1.25x an i5-6500's. The 3070's are the 1070's times the ratios the
+#: two-file report measured (MID, median over the flights, 2026-12-09: GPU
+#: 2.89x, CPU 1.82x; first guessed 3x and 1.75x a 1060's).
 PROFILES = {
     "target": Profile("target", 1.0, 1.0),
-    "rtx3070": Profile("rtx3070", 3.0, 1.75),
+    "rtx3070": Profile("rtx3070", 3.9, 2.3),
     "gtx1070": Profile("gtx1070", 1.35, 1.25),
 }
 
@@ -98,12 +99,19 @@ class Run:
     def loads(self) -> list[dict]:
         return [r for r in self.records if r.get("kind") == "load"]
 
-    def baseline(self, level: str, env: str) -> dict | None:
-        """:returns: the preset's flight (its first: not a control)"""
-        for r in self.flights():
-            if r["level"] == level and r["knob"] is None and r["env"] == env:
-                return r
-        return None
+    def typical(self, level: str, env: str) -> dict | None:
+        """:returns: the preset's typical flight: its median by wall time
+        (a preset flown again as a control drifts: the first is not the
+        typical one)"""
+        same = [
+            r
+            for r in self.flights()
+            if r["level"] == level and r["knob"] is None and r["env"] == env
+        ]
+        if not same:
+            return None
+        same.sort(key=lambda r: series(r, "wall") or 0.0)
+        return same[len(same) // 2]
 
     def controls(self, record: dict) -> list[dict]:
         """:returns: what a knob's flight is compared with: the preset's
@@ -224,15 +232,11 @@ def section_header(run: Run, profile: Profile) -> list[str]:
 
 def section_presets(run: Run, profile: Profile) -> list[str]:
     rows = []
-    groups: dict[tuple, list[dict]] = defaultdict(list)
-    for r in run.flights():
-        if r["knob"] is None:
-            groups[r["level"], r["env"]].append(r)
-    for group in groups.values():
-        # The preset flown again as a control: its median flight (the
-        # session drifts: the first is not the typical one)
-        group.sort(key=lambda r: series(r, "wall") or 0.0)
-        r = group[len(group) // 2]
+    keys = dict.fromkeys(
+        (r["level"], r["env"]) for r in run.flights() if r["knob"] is None
+    )
+    for level, env in keys:
+        r = run.typical(level, env)
         rows.append(
             [
                 r["level"],
@@ -320,15 +324,17 @@ def section_loads(run: Run, profile: Profile) -> list[str]:
 
 
 def section_breakdown(run: Run, level: str = "mid") -> list[str]:
-    envs = [
-        r["env"] for r in run.flights() if r["level"] == level and r["knob"] is None
-    ]
+    envs = list(
+        dict.fromkeys(
+            r["env"] for r in run.flights() if r["level"] == level and r["knob"] is None
+        )
+    )
     if not envs:
         return []
     spans: dict[str, dict[str, float]] = defaultdict(dict)
     passes: dict[str, dict[str, float]] = defaultdict(dict)
     for env in envs:
-        r = run.baseline(level, env)
+        r = run.typical(level, env)
         for name, s in (r["summary"].get("spans") or {}).items():
             spans[name][env] = s["mean"]
         for name, s in (r["summary"].get("passes") or {}).items():
@@ -491,7 +497,7 @@ def section_spikes(run: Run, level: str = "mid") -> list[str]:
     causes: dict[str, list[float]] = defaultdict(list)
     rows = []
     for env in sorted({r["env"] for r in run.flights()}):
-        r = run.baseline(level, env)
+        r = run.typical(level, env)
         if r is None:
             continue
         spikes = r["summary"].get("spikes") or {}
@@ -529,10 +535,12 @@ def section_compare(a: Run, b: Run, pa: Profile, pb: Profile) -> list[str]:
     gpu_ratios, cpu_ratios = [], []
     rows = []
     passes: dict[str, list[float]] = defaultdict(list)
-    for r in b.flights():
-        if r["knob"] is not None or r["level"] != "mid":
-            continue
-        ref = a.baseline("mid", r["env"])
+    envs = dict.fromkeys(
+        r["env"] for r in b.flights() if r["knob"] is None and r["level"] == "mid"
+    )
+    for env in envs:
+        r = b.typical("mid", env)
+        ref = a.typical("mid", env)
         if ref is None:
             continue
         g = (gpu_ms(r) or 0) / (gpu_ms(ref) or float("nan"))

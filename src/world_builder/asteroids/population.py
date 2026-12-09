@@ -17,8 +17,11 @@ drawn this frame at which level of detail. Pure numpy (the Panda side is
   toward its range by as many new cells a frame (over all classes) as
   :data:`GROW_MS` milliseconds scatter, at the cost per cell measured so
   far (at most :data:`CELLS_PER_FRAME`; a class whose least step is more
-  waits while another grows), so a first frame in a ring 20,000 km wide, or
-  a budget's step, is spread over frames; windows that only follow the
+  waits while another grows, and goes first the next frame), so a first
+  frame in a ring 20,000 km wide, or a budget's step, is spread over frames.
+  A window lowered (the held budget) shrinks the same way, its cells freed
+  within the frame's, before any window grows; its least step either way is
+  a shell :data:`MIN_STEP_CELLS` of a cell thick. Windows that only follow the
   camera move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
   cells nest: a big class crossing a cell would move every smaller one on
   that frame), a window :data:`MOVE_LAG_CELLS` cells behind at once.
@@ -59,6 +62,10 @@ CELLS_PER_FRAME = 30_000
 GROW_MS = 4.0
 #: The fewest new cells a growing frame takes (the windows still fill)
 MIN_CELLS_PER_FRAME = 500
+#: The least step a window grows or shrinks by, in its cells' widths: a
+#: shell this thin (a whole cell's width was thousands of cells for a wide
+#: window: 2,000-10,000 at ULTRA's ranges, 15-65 ms a frame on a 6700K)
+MIN_STEP_CELLS = 0.125
 #: Windows that only follow the camera (no growth, no jump) moved a frame,
 #: the smallest classes first: the cells nest (each class's twice the last),
 #: so a big class crossing a cell moved every smaller one on that frame too,
@@ -137,6 +144,13 @@ class Population:
         #: whether every window has reached its whole range (settled is
         #: 90 % of it: a quarter of the rocks still to come)
         self.grown = False
+        #: whether some window is still wider than its range (shrunk over
+        #: frames, within the frame's cells: its rocks still held)
+        self.shrinking = False
+        #: the class whose step waited first last frame: it steps this frame
+        #: whatever the others took (or the smaller classes, changing every
+        #: frame, kept a big one waiting for good)
+        self._waiting: int | None = None
         #: milliseconds a new cell costs (scatter, slots, index), measured
         #: on the frames that grow the windows (first guess: 7 ms / 30,000)
         self.ms_per_cell = 7.0 / CELLS_PER_FRAME
@@ -216,6 +230,8 @@ class Population:
         b_lo, b_hi = self.scatter.spec.shape.bounds()
         added, removed = [], []
         settled = grown = True
+        shrinking = False
+        waiting = None
         start = time.perf_counter()
         if cells_per_frame is None:
             cells_per_frame = int(
@@ -261,6 +277,7 @@ class Population:
             window = _toward(old, target, home, c.cell, first, last, quota)
             settled &= window.radius >= SETTLED * target
             grown &= window.radius >= target
+            shrinking |= window.radius > target
             if window == old:
                 continue  # (its cells counted first cost 1 ms every frame)
             if old is not None and window.radius == old.radius:
@@ -270,26 +287,43 @@ class Population:
                     continue
                 moves += 1
             new = _difference(window, old)  # its length the count
-            growing = old is None or window.radius > old.radius
-            if growing and scattered and len(new) > max(left, 0):
-                # Its least step (a cell's width all round: thousands of
-                # cells for a big window, whatever the quota) is more than
-                # the frame has left, and a class grew already: next frame.
-                # (Every class's step on one frame took 15-30 ms.)
-                settled = grown = False
-                continue
-            left -= min(len(new), quota)
-            scattered += len(new)
-            self._windows[cls] = window
-            # Only a window that lost cells frees rocks
+            # Only a window that lost cells frees rocks: the cells leaving,
+            # those of the old window not in the new
             grew = (
                 old is not None
                 and np.array_equal(old.home, window.home)
                 and window.radius >= old.radius
             )
-            if old is not None and not grew:
-                # The cells leaving: those of the old window not in the new
-                gone = _difference(old, window)
+            gone = _difference(old, window) if old is not None and not grew else None
+            # Cells handled: scattered in, or freed (a range lowered by the
+            # held budget shrank a window at once: a shell of thousands of
+            # cells freed, 55-65 ms a frame at ULTRA)
+            cost = len(new) + (0 if gone is None else len(gone))
+            resized = old is None or window.radius != old.radius
+            if self.shrinking and (old is None or window.radius > old.radius):
+                # Some window shrinks: its rocks freed first, before any
+                # grows (the rocks of both held at once outgrew the slots:
+                # every array copied, 100-150 ms a frame at ULTRA)
+                settled = grown = False
+                continue
+            if resized and scattered and cost > max(left, 0) and cls != self._waiting:
+                # Its least step is more than the frame has left, and a class
+                # changed already: next frame. (Every class's step on one
+                # frame took 15-30 ms.)
+                if old is None or window.radius > old.radius:
+                    settled = grown = False
+                else:
+                    shrinking = True
+                if waiting is None:
+                    waiting = cls
+                continue
+            # Its whole step, not the quota alone: a step over the quota
+            # left room for the next classes' (3,500 cells and 16 ms a
+            # frame against a quota of 800)
+            left -= cost
+            scattered += cost
+            self._windows[cls] = window
+            if gone is not None:
                 free = self._take(cls, _cell_keys(gone, first, last))
                 if len(free):
                     self.live[free] = False
@@ -311,6 +345,8 @@ class Population:
                 added.append(slots)
         self.settled = settled
         self.grown = grown
+        self.shrinking = shrinking
+        self._waiting = waiting
         if scattered >= MIN_CELLS_PER_FRAME:
             # Slower: at once; faster: by degrees (one quick frame is luck)
             sample = (time.perf_counter() - start) * 1e3 / scattered
@@ -677,25 +713,73 @@ def _toward(
     budget: int,
 ) -> _Ball:
     """The window this frame: around the camera's cell (*home*), as wide as
-    *old* was (no wider than *target*, the range), grown toward *target*
-    while its new cells stay within *budget* (beyond those of the move
-    itself), by a cell's width at least. Starts again from the camera's cell
-    where it jumped farther than *old*'s radius (the camera's cell may lie
-    outside the field: above a ring)."""
+    *old* was, grown or shrunk toward *target* (the range) while its cells
+    coming in or leaving stay within *budget* (beyond those of the move
+    itself), by :data:`MIN_STEP_CELLS` at least. Starts again from the
+    camera's cell where it jumped farther than *old*'s radius (the camera's
+    cell may lie outside the field: above a ring)."""
     radius = 0.0
     if old is not None:
         jump = float(np.max(np.abs(home - old.home))) * cell
         if jump <= old.radius:
-            radius = min(old.radius, target)
+            radius = old.radius
     moved = _Ball(home, radius, cell, first, last)
-    if radius >= target:
+    if radius == target:
         return moved
+    least = MIN_STEP_CELLS * cell
+    if old is None or np.array_equal(old.home, home):
+        # Not moved: the balls nest, so the cells in or out are differences
+        # of their sizes (cached: the window's own and its target's are
+        # known from the frames before). The step is guessed from the
+        # shell's area and narrowed: a count or two a frame (twelve, each
+        # over every row of a wide window, took most of the growth's time)
+        key = (tuple(home.tolist()), cell, tuple(first.tolist()), tuple(last.tolist()))
+        base = _size(*key, radius) if old is not None else 0
+        far = target
+        for _ in range(8):
+            changed = abs(_size(*key, far) - base)
+            if changed <= budget:
+                return _Ball(home, far, cell, first, last)
+            if abs(far - radius) <= least:
+                break
+            # Cells about even over the radius squared (a ring's disc; a
+            # sphere's shell over-guessed, then narrowed)
+            share = 0.9 * budget / changed
+            r2 = radius * radius + share * (far * far - radius * radius)
+            guess = math.sqrt(max(r2, 0.0))
+            if abs(guess - radius) < least:
+                guess = radius + math.copysign(least, target - radius)
+            far = guess
+        return _Ball(home, far, cell, first, last)
+    steps = [target]
+    while abs(steps[-1] - radius) > least:
+        steps.append(radius + 0.5 * (steps[-1] - radius))
+    if radius > target:
+        # Shrunk by the cells leaving (*old*'s not in the window)
+        allowed = max(budget, _count(old, moved))
+        for shrunk in steps:
+            window = _Ball(home, shrunk, cell, first, last)
+            if _count(old, window) <= allowed:
+                return window
+        return window
     allowed = max(budget, _count(moved, old))
-    grown = target
-    while True:
+    for grown in steps:
         window = _Ball(home, grown, cell, first, last)
         if _count(window, old) <= allowed:
             return window
-        if grown - radius <= cell:  # a cell's width at least
-            return window
-        grown = radius + 0.5 * (grown - radius)
+    return window
+
+
+@functools.lru_cache(maxsize=512)
+def _size(
+    home: tuple[int, ...],
+    cell: float,
+    first: tuple[int, ...],
+    last: tuple[int, ...],
+    radius: float,
+) -> int:
+    """:returns: how many cells the ball of *radius* around *home* holds
+    (:class:`_Ball`), cached (a window's size is asked again frame after
+    frame as it grows)"""
+    ball = _Ball(np.array(home), radius, cell, np.array(first), np.array(last))
+    return _count(ball, None)

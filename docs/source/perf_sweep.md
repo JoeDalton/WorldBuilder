@@ -26,8 +26,8 @@ main-thread CPU a frame.
    nvidia-smi --query-gpu=name,pstate,clocks.gr --format=csv
    ```
 
-3. Run the sweep. It takes about an hour and a half, unattended (80 minutes
-   on the RTX 3070 machine):
+3. Run the sweep. It takes two to two and a half hours, unattended (80
+   minutes on the RTX 3070 machine, 2 h 20 on the GTX 1070 one):
 
    ```bash
    invoke perf-sweep
