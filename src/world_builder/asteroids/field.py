@@ -128,11 +128,14 @@ _LODS = {16: (2, 4, 8, 16), 32: (2, 4, 8, 16, 32), 64: (2, 4, 8, 16, 32, 64)}
 _BGRA = (np.arange(4)[:, None] * 4 + np.array([2, 1, 0, 3])).ravel()
 
 
+_AXES = np.eye(3)
+
+
 def _rotation(quat: ArrayLike) -> np.ndarray:
     """:returns: the 3x3 matrix of a unit quaternion (w, x, y, z)"""
     q = np.asarray(quat, dtype=np.float64)
     q = q / np.linalg.norm(q)
-    return np.stack([rotate(q, axis) for axis in np.eye(3)], axis=1)
+    return rotate(q, _AXES).T  # each axis turned: the columns
 
 
 class AsteroidField:
@@ -234,8 +237,14 @@ class AsteroidField:
         #: The prototypes' textures and meshes being made (a few a frame)
         self._setup: Stages | None = None
         self._draws: list[tuple[NodePath, Any, int]] = []  # node, offset PTA, count
+        #: the last frame's counts and first rows, per group (None: none yet)
+        self._drawn_groups: tuple[np.ndarray, np.ndarray] | None = None
         self._errors = None
         self._last_visible = None
+        #: Count the rocks in range each frame (``stats["in_range"]``, None
+        #: otherwise): every rock that may be in range tested, those out of
+        #: view too (asteroid_bench.py)
+        self.count_in_range = False
         # The last update found the camera out of the field's reach with no
         # rock held: the next ones skip the population while it stays so.
         self._out_of_reach = False
@@ -509,7 +518,7 @@ class AsteroidField:
                 self._min_pixels,
             )
         visible_ms = 0.0
-        promoted = np.zeros(self.population.capacity, dtype=bool)
+        promoted = None
         if not skip:
             # Big rocks near the camera drawn as terrain (hidden as instances,
             # solid as terrain)
@@ -537,10 +546,12 @@ class AsteroidField:
                     self._min_pixels,
                     self._settings.lod_error_px,
                     self._errors,
-                    self._ready[: self.population.capacity] & ~promoted,
+                    self._ready,
                     far=self.far,
                     near_radius=self._settings.terrain_min_radius,
                     near_factor=self.terrain_rocks.near_factor(),
+                    hidden=promoted,
+                    count_range=self.count_in_range,
                 )
                 self._near = visible.near
                 self._draw(visible)
@@ -559,7 +570,7 @@ class AsteroidField:
             else self._last_visible.in_range,
             "min_pixels": self._min_pixels,
             "held_pixels": max(self._min_pixels, self._held_pixels),
-            "terrain_rocks": int(np.count_nonzero(promoted)),
+            "terrain_rocks": 0 if promoted is None else int(np.count_nonzero(promoted)),
             "released": int(np.count_nonzero(self._released)),
             "pace": self._pace,
             "visible_ms": visible_ms,
@@ -673,6 +684,7 @@ class AsteroidField:
         for path, _, _ in self._draws:
             path.remove_node()
         self._draws = []
+        self._drawn_groups = None
 
     # ── per frame ─────────────────────────────────────────────────────────
 
@@ -699,11 +711,20 @@ class AsteroidField:
         if count > self._index_capacity:
             self._make_index(max(count, 2 * self._index_capacity))
         if count:
-            self._index_values[:count] = visible.slots
-            self._index.set_ram_image(self._index_values.tobytes())
-        offsets = np.concatenate(([0], np.cumsum(visible.counts)[:-1]))
-        for i, (path, offset, shown) in enumerate(self._draws):
-            n = int(visible.counts[i])
+            # Only the rows drawn written, in place (the rest as they were)
+            ram = np.frombuffer(self._index.modify_ram_image(), dtype=np.float32)
+            ram[:count] = visible.slots
+        counts = np.asarray(visible.counts)
+        offsets = np.concatenate(([0], np.cumsum(counts)[:-1]))
+        last = self._drawn_groups
+        if last is None or len(last[0]) != len(counts):
+            groups = range(len(self._draws))
+        else:  # only the groups whose count or first row changed
+            groups = np.flatnonzero((counts != last[0]) | (offsets != last[1])).tolist()
+        self._drawn_groups = (counts, offsets)
+        for i in groups:
+            path, offset, shown = self._draws[i]
+            n = int(counts[i])
             offset[0] = int(offsets[i])
             if n == shown:
                 continue
@@ -816,8 +837,9 @@ class AsteroidField:
         _nearest(texture)
         self._index = texture
         self._index_capacity = rows * TABLE_WIDTH
-        self._index_values = np.zeros(self._index_capacity, dtype=np.float32)
-        texture.set_ram_image(self._index_values.tobytes())
+        texture.set_ram_image(
+            np.zeros(self._index_capacity, dtype=np.float32).tobytes()
+        )
         self.root.set_shader_input("uIndex", texture)
 
     # ── inputs ────────────────────────────────────────────────────────────

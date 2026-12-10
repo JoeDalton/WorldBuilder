@@ -259,17 +259,26 @@ def sample_cube_smooth(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
     face, row, column = directions_to_texels(dirs.reshape(-1, 3), size)
     y, x = row - 0.5, column - 0.5
     y0, x0 = np.floor(y).astype(np.int64), np.floor(x).astype(np.int64)
-    wy, wx = _bspline_weights(y - y0), _bspline_weights(x - x0)
-    value = 0.0
-    for j in range(4):
-        rows = np.clip(y0 - 1 + j, 0, size - 1)
-        for i in range(4):
-            columns = np.clip(x0 - 1 + i, 0, size - 1)
-            w = wy[:, j] * wx[:, i]
-            if cube.ndim == 4:
-                w = w[:, None]
-            value = value + w * cube[face, rows, columns]
-    return np.asarray(value).reshape(shape + cube.shape[3:])
+    wy, wx = _bspline_weights(np.stack((y - y0, x - x0)))
+    # The 4 x 4 texels at once (clamped to the face), each tap's weight the
+    # product of its row's and its column's; summed tap by tap in the same
+    # order (rows, then columns), so the same sums to the last bit
+    rows = np.clip(y0[:, None] + _TAPS, 0, size - 1)
+    columns = np.clip(x0[:, None] + _TAPS, 0, size - 1)
+    taps = cube[face[:, None, None], rows[:, :, None], columns[:, None, :]]
+    weights = wy[:, :, None] * wx[:, None, :]
+    if cube.ndim == 4:
+        weights = weights[..., None]
+    terms = (weights * taps).reshape((len(face), 16) + cube.shape[3:])
+    # 0 + t0 + t1 + ... one after the other (accumulate is sequential; a sum
+    # would add pairwise, not to the same last bit)
+    terms = np.concatenate((np.zeros_like(terms[:, :1]), terms), axis=1)
+    value = np.add.accumulate(terms, axis=1)[:, -1]
+    return value.reshape(shape + cube.shape[3:])
+
+
+#: The B-spline's taps about a texel: one before, it, two after
+_TAPS = np.arange(-1, 3)
 
 
 def _padded_bilinear(cube: np.ndarray, face, row, column) -> np.ndarray:

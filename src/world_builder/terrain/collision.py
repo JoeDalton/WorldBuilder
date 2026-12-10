@@ -98,6 +98,9 @@ class TerrainCollision:
         self.include_ocean = include_ocean
         self._samples = samples
         self._registered: set[tuple] = set()
+        #: the drawn chunks last gathered: (their keys as a set, the keys,
+        #: centres and reaches), None while some were not stored
+        self._drawn: tuple | None = None
         self.native = self._make_native()
         self.native.set_swell(terrain.swell)
         self._root = terrain.root.get_parent().attach_new_node("terrain-collision")
@@ -141,23 +144,32 @@ class TerrainCollision:
         """
         grid = self.terrain.grid
         # One pass over the drawn chunks in numpy (a norm per chunk was most
-        # of a terrain selection's time with ~250 chunks drawn).
-        keys, centres, reach = [], [], []
-        sizes: dict[int, float] = {}
-        for key in drawn:
-            chunk = store.get(key)
-            if chunk is None:
-                continue
-            level = key[0]
-            if level not in sizes:
-                sizes[level] = 0.75 * grid.chunk_size(level)  # centre to corner
-            keys.append(key)
-            centres.append(chunk.centre)
-            reach.append(sizes[level])
+        # of a terrain selection's time with ~250 chunks drawn); their
+        # centres and reaches kept while the same chunks are drawn, all of
+        # them stored (a pass gathering them took 0.2 ms flying fast).
+        cached = getattr(self, "_drawn", None)
+        if cached is not None and drawn == cached[0]:
+            keys, centres, reach = cached[1:]
+        else:
+            keys, centre_list, reach_list = [], [], []
+            sizes: dict[int, float] = {}
+            for key in drawn:
+                chunk = store.get(key)
+                if chunk is None:
+                    continue
+                level = key[0]
+                if level not in sizes:
+                    sizes[level] = 0.75 * grid.chunk_size(level)  # centre to corner
+                keys.append(key)
+                centre_list.append(chunk.centre)
+                reach_list.append(sizes[level])
+            centres, reach = np.asarray(centre_list), np.asarray(reach_list)
+            complete = len(keys) == len(drawn)
+            self._drawn = (frozenset(drawn), keys, centres, reach) if complete else None
         wanted = set()
         if keys:
-            gaps = np.linalg.norm(np.asarray(centres) - camera, axis=1)
-            near = gaps - np.asarray(reach) < self.max_distance
+            gaps = np.linalg.norm(centres - camera, axis=1)
+            near = gaps - reach < self.max_distance
             wanted = {key for key, keep in zip(keys, near, strict=True) if keep}
         for key in self._registered - wanted:
             self.native.remove_chunk(key)
@@ -173,6 +185,7 @@ class TerrainCollision:
         self.native = self._make_native()
         self.native.attach(node, self._samples)
         self._registered = set()
+        self._drawn = None
         self.native.set_swell(self.terrain.swell)
 
     def set_swell(self, swell) -> None:
@@ -194,3 +207,4 @@ class TerrainCollision:
         self._root.remove_node()
         self.native.close()
         self._registered = set()
+        self._drawn = None

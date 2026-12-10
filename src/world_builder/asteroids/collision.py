@@ -49,6 +49,8 @@ from world_builder.asteroids.population import (
     _Ball,
     _difference,
     _toward,
+    home_cell,
+    unchanged,
 )
 from world_builder.asteroids.scatter import ROCK_DTYPE
 from world_builder.asteroids.shape import ice_patches, ice_weight
@@ -151,6 +153,7 @@ class AsteroidCollision:
         self._free: list[int] = []
         self._windows: list[_Ball | None] = [None] * len(classes)
         self._excluded: tuple = ()  # the population slots drawn as terrain
+        self._exclude: np.ndarray | None = None  # ... as the field gave them
         self._origin = None
         self._time = 0.0
 
@@ -186,7 +189,20 @@ class AsteroidCollision:
         """
         field = self._field()
         changed = self._move_windows(field, camera)
-        promoted = () if exclude is None else tuple(np.flatnonzero(exclude).tolist())
+        # The slots drawn as terrain listed only when they changed (a pass
+        # over every slot a frame)
+        same = (
+            np.array_equal(exclude, self._exclude)
+            if exclude is not None and self._exclude is not None
+            else exclude is None and self._exclude is None
+        )
+        if same:
+            promoted = self._excluded
+        else:
+            self._exclude = None if exclude is None else exclude.copy()
+            promoted = (
+                () if exclude is None else tuple(np.flatnonzero(exclude).tolist())
+            )
         if changed or promoted != self._excluded:
             self._excluded = promoted
             wanted = self._held.copy()
@@ -227,13 +243,16 @@ class AsteroidCollision:
         left = CELLS_PER_FRAME
         moves = 0
         for cls, c in enumerate(classes):
-            quota = max(1, left // (len(classes) - cls))
-            first = np.floor(b_lo / c.cell).astype(np.int64)
-            last = np.floor(b_hi / c.cell).astype(np.int64)
-            home = np.floor(camera / c.cell).astype(np.int64)
             old = self._windows[cls]
             # A cell more: a window waiting a frame (below) is a cell behind
             reach = self.max_distance + c.hi + c.cell
+            key = home_cell(camera, c.cell)
+            if unchanged(old, reach, key):
+                continue
+            quota = max(1, left // (len(classes) - cls))
+            first = np.floor(b_lo / c.cell).astype(np.int64)
+            last = np.floor(b_hi / c.cell).astype(np.int64)
+            home = np.array(key, dtype=np.int64)
             window = _toward(old, reach, home, c.cell, first, last, quota)
             if window == old:
                 continue  # (counting its cells cost 0.8 ms a frame for nothing)

@@ -3129,6 +3129,50 @@ flow's, two of height), two more and four value noises for the heaviest
 scale (the repeat breakers). Making the volume takes 0.21 s once a
 process, measuring a look (`MagmaInputs`) 0.4 s once a look.
 
+## 47. The world's main-thread work (#92, 2026-12-09)
+
+A game built on WorldBuilder spends its own frame on the CPU, so the world's
+main-thread work was cut without changing a pixel. Each change was checked
+the same way:
+
+- **pictures:** `scripts/scene_shots.py`, the sweep's five flights at LOW,
+  MID and ULTRA. These are stills at each flight's start, plus MID flown a
+  frame at a time. `compare_shots.py` then compares them with the build
+  before. Every still is identical. Flights also match, apart from at most a
+  few tens of pixels by at most 5 steps on the forest and skim flights; two
+  runs of the same build differ by that much too.
+- **CPU:** `perf_sweep.py --no-knobs --levels mid`, read as the world's
+  top-level spans summed. On the RTX 3070, the thread's CPU time follows the
+  GPU's wait.
+
+Panda's own frame was read with `scripts/pstats_frames.py`. Its draw is
+1.9 ms, of which 0.9 ms is setting state (textures and shader inputs, about
+190 a frame); the cull is 0.4 ms. The terrain's chunks already share five
+states, so nothing was left there to take without touching pixels.
+
+The world's spans, MID, RTX 3070 / 5600X, ms a frame:
+
+| flight | before | after | where |
+|---|---|---|---|
+| ring | 3.64 | 2.41 | asteroids 1.96 → 0.75 |
+| forest | 2.02 | 1.96 | sun visibility 0.10 → 0.07, terrain 0.27 → 0.25 |
+| high | 1.85 | 1.81 | |
+| skim | 2.84 | 2.44 | sun visibility 0.58 → 0.27, terrain 0.43 → 0.35 |
+| volcano | 2.07 | 1.95 | sun visibility 0.18 → 0.10 |
+
+- **The asteroids' visible pass** (`native/visible.c`) walks each class by
+  blocks of 8³ cells. It skips a block whose box proves none of its rocks is
+  drawn or near. It used to test every slot: 140,000 at MID, 0.2 % of them
+  in view.
+- **The clouds' sun visibility** comes from the weather cube's smooth read,
+  whose 16 taps are now gathered at once and summed in the same order.
+- **The terrain's collision and trees** reuse their lists while the chunks
+  drawn stay the same.
+
+What is left is spread over about twenty spans of 0.02 to 0.55 ms. The
+largest is the clouds' update (0.55 ms), and within it the lightning,
+motion and swirl work each takes under 0.1 ms.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

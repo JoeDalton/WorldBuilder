@@ -164,7 +164,7 @@ void main() {
                 }
             }
         }
-        vec2 clearAt;
+        vec2 clearAt = vec2(0.0);
         vec3 clearDir = rayDir((vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
         if (anyCloud <= 0.0 && reproject(clearDir, 0.0, clearAt)
             && texture(uHistory, clearAt / vec2(textureSize(uHistory, 0))).a <= 0.0) {

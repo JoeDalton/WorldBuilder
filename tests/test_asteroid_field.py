@@ -319,6 +319,47 @@ def test_the_cell_index_follows_every_window_move():
                 assert np.all(window.contains(pop.cells[live]))
 
 
+def test_the_block_index_frees_slots_as_the_row_index_did(monkeypatch):
+    """The cell index runs block by block (the native visible pass passes
+    over a block at once), but the slots of the cells leaving are freed in
+    the order the row-major index freed them: a new rock takes the slot it
+    took before, so the table and the draws are the same. Through steps,
+    jumps, a growing and a shrinking range, a released class: the same
+    slots filled and freed, frame after frame."""
+    from world_builder.asteroids import population as module
+
+    def fly(pop):
+        rng = np.random.default_rng(7)
+        camera = np.zeros(3)
+        ranges = np.full(len(pop.scatter.classes), 1200.0)
+        frames = []
+        for step in range(50):
+            if step % 13 == 12:
+                camera = rng.uniform(-2000.0, 2000.0, 3)  # a jump
+            else:
+                camera = camera + rng.normal(0.0, 200.0, 3)
+            if step == 20:
+                ranges = ranges * 1.5
+            if step == 30:
+                ranges = ranges * 0.5
+            if step == 40:
+                ranges[0] = 0.0  # released
+            added, removed = pop.update(camera, ranges, cells_per_frame=10**9)
+            frames.append((added.copy(), removed.copy()))
+        return frames, pop.live.copy(), pop.rocks.copy()
+
+    scatter = Scatter(_small_field())
+    new = fly(Population(scatter, capacity=16))
+    monkeypatch.setattr(module, "_cell_keys", module._row_keys)
+    old = fly(Population(scatter, capacity=16))
+    assert sum(len(removed) for _, removed in old[0]) > 100
+    for (a_add, a_rem), (b_add, b_rem) in zip(new[0], old[0]):
+        np.testing.assert_array_equal(a_add, b_add)
+        np.testing.assert_array_equal(a_rem, b_rem)
+    np.testing.assert_array_equal(new[1], old[1])
+    np.testing.assert_array_equal(new[2], old[2])
+
+
 def test_windows_following_the_camera_move_one_a_frame():
     """The cells nest (each class's twice the last), so a big class crossing
     a cell moved every smaller one on that frame: their scatter and freeing
@@ -541,13 +582,25 @@ def test_the_native_visible_pass_is_numpys():
         )
         args = (camera, planes, PPR, 1.5, 0.4 + 0.3 * frame, errors, ready, 2200.0)
         near = {"near_radius": 100.0, "near_factor": 8.0}
-        a = pops[0].visible(*args, native=True, **near)
-        b = pops[1].visible(*args, native=False, **near)
+        hidden = rng.uniform(size=pops[0].capacity) < 0.05
+        # (the native pass without the count passes over the blocks of
+        # cells out of every view: the same rocks drawn)
+        lod = pops[0].lod.copy()
+        c = pops[0].visible(
+            *args, native=True, hidden=hidden, count_range=False, **near
+        )
+        pops[0].lod[:] = lod
+        a = pops[0].visible(*args, native=True, hidden=hidden, **near)
+        b = pops[1].visible(*args, native=False, hidden=hidden, **near)
         np.testing.assert_array_equal(a.near, b.near)
         np.testing.assert_array_equal(a.slots, b.slots)
         np.testing.assert_array_equal(a.counts, b.counts)
         assert a.in_range == b.in_range > 0
         np.testing.assert_array_equal(pops[0].lod, pops[1].lod)
+        np.testing.assert_array_equal(c.slots, a.slots)
+        np.testing.assert_array_equal(c.counts, a.counts)
+        np.testing.assert_array_equal(c.near, a.near)
+        assert c.in_range is None
 
 
 def test_nearer_rocks_get_finer_levels_with_hysteresis():
