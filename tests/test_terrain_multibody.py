@@ -100,6 +100,31 @@ def test_round_robin_serves_every_channel(counted, planet_spec, moon_spec):
     assert order.index("moon") <= 3, "the moon waited behind the whole planet"
 
 
+def test_a_closed_channel_gives_its_slots_back(counted, planet_spec, moon_spec):
+    # A channel nobody collects any more (a released rock's terrain): its
+    # finished tasks counted in flight until collected, and the pool
+    # submitted its other keys as slots freed. Every slot ended up held:
+    # the planets' terrains stalled for good.
+    executor = ChunkExecutor(backend="thread", workers=2, max_inflight=2)
+    executor.set_spec(moon_spec, "rock")
+    executor.set_spec(planet_spec, "planet")
+    executor.request([(9, 1, i, 0) for i in range(6)], "rock")
+    wait_until(
+        lambda: all(f.done() for f in executor._channels["rock"].pending.values()),
+        10.0,
+        "the rock's chunks never finished",
+    )
+    executor.close("rock")
+    assert executor.pending_for("rock") == 0
+    planet_keys = [(9, 0, i, 0) for i in range(3)]
+    executor.request(planet_keys, "planet")
+    done = _drain(executor, ("planet",), len(planet_keys))
+    assert sorted(c.key for c in done["planet"]) == planet_keys
+    # and the closed channel's other keys were never submitted
+    assert sum(name == moon_spec.name for name, _ in counted) == 2
+    executor.shutdown()
+
+
 def test_a_spec_change_on_one_channel_keeps_the_other(planet_spec, moon_spec):
     executor = ChunkExecutor(backend="inline", inline_budget=4)
     executor.set_spec(planet_spec, "planet")

@@ -908,7 +908,17 @@ class Terrain:
         self.disable_collision()
         if self._owns_executor:
             self.executor.shutdown()
+        else:
+            self.stop_loading()
         self.root.remove_node()
+
+    def stop_loading(self) -> None:
+        """Drop the chunks still asked for, before the terrain stops being
+        updated (a rock's, released to its pool): its work leaves the shared
+        pool (:meth:`ChunkExecutor.close`), whose slots it would otherwise
+        hold for good. What is stored and drawn stays; :meth:`set_spec`
+        loads again."""
+        self.executor.close(self._channel)
 
     # ── internals ──────────────────────────────────────────────────────────────
 

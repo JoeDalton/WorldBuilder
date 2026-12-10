@@ -292,6 +292,9 @@ class TerrainRocks:
         p = self._rocks.pop(slot)
         self._hide(p)
         p.terrain.disable_collision()
+        # Idle in the pool, it is no longer updated: nothing would collect
+        # its chunks, which held the shared pool's slots (planets stalled)
+        p.terrain.stop_loading()
 
     def _solid(self, terrain: Terrain, solid: bool) -> None:
         """The terrain's collision, solid or not. Made as the terrain starts

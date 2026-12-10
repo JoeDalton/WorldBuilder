@@ -275,6 +275,21 @@ class ChunkExecutor:
             self._fill()
         return done
 
+    def close(self, channel: str) -> None:
+        """Forget a channel nobody collects any more (an idle or destroyed
+        terrain): its queued tasks cancelled, its results and wanted keys
+        dropped, its slots given to the other channels. Left open, its
+        finished tasks would count in flight for good (they leave only
+        when collected) and its other keys would take the slots freed:
+        every other channel stalled. :meth:`set_spec` opens it again.
+        """
+        ch = self._channels.pop(channel, None)
+        if ch is None:
+            return
+        for future in ch.pending.values():
+            future.cancel()  # a running one finishes, its result dropped
+        self._fill()
+
     def submit_once(self, fn: Callable, *args) -> Future:
         """Run ``fn(*args)`` once in the pool, outside the channels (one-off
         work such as the clouds' set-up; not counted in flight). The inline
