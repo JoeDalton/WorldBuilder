@@ -28,6 +28,7 @@ from __future__ import annotations
 import multiprocessing
 import os
 import sys
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -40,6 +41,11 @@ from world_builder.terrain.planet import PlanetSpec
 DEFAULT_CHANNEL = "default"
 
 
+#: A finished task nobody collects is dropped after this long, seconds
+#: (counted from when the pool first sees it finished): its owner is gone
+#: or no longer updated, and its result (~205 KB a chunk) would be held for
+#: good. A live terrain collects every frame.
+UNCOLLECTED_S = 30.0
 #: Fewest workers a pool runs, whatever the machine or the caller asks.
 MIN_WORKERS = 1
 #: Niceness added to worker processes: background generation yields the CPU
@@ -127,6 +133,13 @@ class _Channel:
     wanted: dict[Key, None] = field(default_factory=dict)
     pending: dict[Key, Future] = field(default_factory=dict)
     done: list[ChunkData] = field(default_factory=list)
+    #: When each finished, uncollected task was first seen finished.
+    finished: dict[Key, float] = field(default_factory=dict)
+
+    def in_flight(self) -> int:
+        """Its tasks queued or running (finished ones wait to be collected,
+        taking no worker)."""
+        return sum(not future.done() for future in self.pending.values())
 
 
 class ChunkExecutor:
@@ -183,6 +196,7 @@ class ChunkExecutor:
             raise ValueError(f"unknown backend {backend!r}")
         self._channels: dict[str, _Channel] = {}
         self._last_version = 0
+        self._clock = time.monotonic  # (a test's to set)
 
     @property
     def version(self) -> int:
@@ -232,6 +246,7 @@ class ChunkExecutor:
         ch.pending.clear()
         ch.done.clear()
         ch.wanted.clear()
+        ch.finished.clear()
         return ch.version
 
     def request(self, wanted: list[Key], channel: str = DEFAULT_CHANNEL) -> None:
@@ -266,6 +281,7 @@ class ChunkExecutor:
             if future.done():
                 del ch.pending[key]
                 ch.wanted.pop(key, None)
+                ch.finished.pop(key, None)
                 freed = True
                 if not future.cancelled():
                     ch.done.append(future.result())
@@ -316,23 +332,46 @@ class ChunkExecutor:
     def _fill(self) -> None:
         """Top the shared queue up: each free slot goes to the channel with
         the fewest tasks in flight, so slots freed one at a time do not all
-        go to whichever planet comes first."""
+        go to whichever planet comes first.
+
+        Only tasks queued or running count: a finished one takes no worker
+        until it is collected. When every finished task counted, a channel
+        nobody collected (a released rock's terrain) held the slots for good
+        and every planet stalled. Those nobody collects are dropped after
+        :data:`UNCOLLECTED_S`.
+        """
         if self._pool is None:
             return
-        total = self.pending
+        self._expire()
+        flying = {id(ch): ch.in_flight() for ch in self._channels.values()}
+        total = sum(flying.values())
         queues = {
             id(ch): (ch, _unsent(ch))
             for ch in self._channels.values()
             if ch.spec is not None and ch.wanted
         }
         while queues and total < self.max_inflight:
-            ch, keys = min(queues.values(), key=lambda entry: len(entry[0].pending))
+            ch, keys = min(queues.values(), key=lambda entry: flying[id(entry[0])])
             key = next(keys, None)
             if key is None:
                 del queues[id(ch)]
                 continue
             ch.pending[key] = self._pool.submit(ch.run(), ch.spec, key, ch.version)
+            flying[id(ch)] += 1
             total += 1
+
+    def _expire(self) -> None:
+        """Drop the finished tasks nobody collected for :data:`UNCOLLECTED_S`
+        (and their keys from the wanted lists, or they would be made again)."""
+        now = self._clock()
+        for ch in self._channels.values():
+            for key, future in list(ch.pending.items()):
+                if not future.done():
+                    continue
+                if now - ch.finished.setdefault(key, now) >= UNCOLLECTED_S:
+                    del ch.pending[key]
+                    del ch.finished[key]
+                    ch.wanted.pop(key, None)
 
 
 def _unsent(ch: _Channel):
