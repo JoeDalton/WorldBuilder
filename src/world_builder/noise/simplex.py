@@ -15,6 +15,11 @@ numpy pays ~150 operations per octave, so :func:`fbm` and :func:`ridged` sum
 their octaves in the native library (:mod:`world_builder.noise.native`) when
 it is built: about 5x faster, the same noise (sums differ from numpy's in the
 last bits). Without it the numpy code below runs.
+
+Not to be merged with :mod:`world_builder.noise.value`'s value noise: that
+one is a different noise (blobby, grid-aligned), not a copy of this one.
+Every landform, the stars and the weather are tuned on simplex's look, and
+the native library mirrors this code (``noise.c``) octave for octave.
 """
 
 from __future__ import annotations

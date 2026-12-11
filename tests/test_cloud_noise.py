@@ -32,7 +32,6 @@ from world_builder.clouds.noise import (
     DensityField,
     _turned,
     density_on_sphere,
-    fbm,
     fbm_sigma,
     field_offset,
     henyey_greenstein,
@@ -43,6 +42,7 @@ from world_builder.clouds.noise import (
     sphere_column_peaks,
     threshold_from_peaks,
     threshold_lift,
+    volume_fbm,
     with_threshold,
 )
 from world_builder.noise.volumes import (
@@ -359,7 +359,7 @@ def test_fbm_spans_the_threshold_window(volume):
     spec = _resolve(volume, DensityField(noise_scale=(0.002,) * 3))
     rng = np.random.default_rng(0)
     points = rng.uniform([-20000, -20000, 1000], [20000, 20000, 1600], (50_000, 3))
-    values = fbm(volume, points * np.asarray(spec.noise_scale), spec)
+    values = volume_fbm(volume, points * np.asarray(spec.noise_scale), spec)
     lo, hi = spec.threshold
     assert values.min() < lo < hi < values.max()
     # And a sane fraction of the sky is cloud: a cumulus deck, not overcast.
@@ -477,7 +477,7 @@ def test_the_cloud_top_follows_the_field(volume):
     # Field strength per column, taken low in the slab where nothing is eroded.
     low = np.stack([gx, gy, np.full(gx.shape, base + 0.15 * thickness)], axis=-1)
     coords = _on_sphere(low) * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
-    strength = fbm(volume, coords, spec)[cloudy]
+    strength = volume_fbm(volume, coords, spec)[cloudy]
 
     # A strong column towers, a weak one stops short. The correlation measures
     # about 0.45 over the planet rather than near 1, and that is expected rather

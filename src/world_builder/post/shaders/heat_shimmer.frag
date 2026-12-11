@@ -30,6 +30,11 @@ float heatAt(vec2 uv) {
     return 1.0 - texture(sceneTex, uv * texScale).a;
 }
 
+// The air's push along one axis: value noise in [-1, 1).
+float eddy(vec2 p) {
+    return valueNoise2D(p) * 2.0 - 1.0;
+}
+
 void main() {
     float heat = heatAt(texcoord);
     float step_ = uHeat.z / float(RISE_TAPS);
@@ -43,8 +48,8 @@ void main() {
         vec2 pixel = texcoord * texScale / rcpFrame;   // the pixel's position
         float cell = max(CELL_PER_STRENGTH * uHeat.x, 1.0);
         vec2 p = pixel / cell - vec2(0.0, uHeat.w * uHeat.y);
-        vec2 n = vec2(shimmerNoise(p), shimmerNoise(p + vec2(17.3, 5.1)))
-               + 0.5 * vec2(shimmerNoise(2.03 * p + 31.7), shimmerNoise(2.03 * p + 7.9));
+        vec2 n = vec2(eddy(p), eddy(p + vec2(17.3, 5.1)))
+               + 0.5 * vec2(eddy(2.03 * p + 31.7), eddy(2.03 * p + 7.9));
         uv += n * (uHeat.x / 1.5) * heat * rcpFrame / texScale;
     }
     p3d_FragColour = vec4(texture(sceneTex, uv * texScale).rgb, 1.0);

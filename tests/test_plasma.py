@@ -10,7 +10,8 @@ import numpy as np
 import pytest
 from panda3d.core import NodePath
 
-from world_builder.noise.perlin import bolt_fbm, bolt_hash, bolt_noise_1d
+from world_builder.noise.hashing import hash_float
+from world_builder.noise.perlin import bolt_fbm, bolt_noise_1d
 from world_builder.plasma import (
     SHADER_PATH,
     BoltShape,
@@ -28,11 +29,11 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "world_builder"
 
 
 def test_hash_in_unit_interval_and_stable():
-    p = np.linspace(-500.0, 500.0, 2001)
-    h = bolt_hash(p)
+    p = np.repeat(np.linspace(-500.0, 500.0, 2001)[:, None], 3, axis=1)
+    h = hash_float(p)
     assert h.dtype == np.float32
     assert np.all((h >= 0.0) & (h < 1.0))
-    np.testing.assert_array_equal(h, bolt_hash(p))
+    np.testing.assert_array_equal(h, hash_float(p))
     # Not constant
     assert h.std() > 0.2
 
@@ -153,8 +154,10 @@ def test_shader_sources():
     assert "#ifndef PLASMA_BOLT_GLSL" in glsl
     assert '#pragma include "noise_1d.glsl"' in glsl
     glsl += (SHADER_PATH / "noise_1d.glsl").read_text()
+    assert '#pragma include "hash_float.glsl"' in glsl
+    glsl += (SHADER_PATH / "hash_float.glsl").read_text()
     for name in (
-        "boltHash",
+        "hashFloat",
         "boltNoise1D",
         "boltFbm",
         "boltGlow",

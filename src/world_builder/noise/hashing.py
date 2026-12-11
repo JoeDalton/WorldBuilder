@@ -7,13 +7,16 @@ The 64-bit hashes of the terrain's noise and the asteroids' scatter (the
 twins of ``terrain/native``'s and ``scatter.c``'s): splitmix64's finaliser,
 the lattice hash, a seed spread over 64 bits.
 
+The shaders' float hash (``hash_float.glsl``'s twin).
+
+A float key hash (the lightning's slots), on the same splitmix64.
+
 The swell's 32-bit lattice hash (``swell.h``'s and ``swell.glsl``'s twin).
 """
 
 from __future__ import annotations
 
 import functools
-import math
 
 import numpy as np
 from numpy.typing import ArrayLike
@@ -21,12 +24,13 @@ from numpy.typing import ArrayLike
 __all__ = [
     "cell_hash",
     "hash01",
+    "hash_float",
+    "key_hash",
     "lattice_hash",
     "mix64",
     "mix_seed",
     "pcg3d",
     "pcg3d_xyz",
-    "sin_hash",
     "unit24",
     "unit53",
     "swell_lattice",
@@ -74,6 +78,17 @@ def hash01(cell: ArrayLike, seed: int) -> np.ndarray:
     with np.errstate(over="ignore"):
         v = c + (offset % np.uint64(2**32)).astype(_U32)
     return unit24(pcg3d(v))
+
+
+def hash_float(p3: ArrayLike) -> np.ndarray:
+    """``hashFloat`` (``shaders/hash_float.glsl``, Dave Hoskins' hash13):
+    (..., 3) float points to (...) numbers in [0, 1), float32 as the GPU's
+    (the bolts' gradients, :mod:`world_builder.noise.perlin`)."""
+    p3 = np.asarray(p3, dtype=np.float32) * np.float32(0.1031)
+    p3 = p3 - np.floor(p3)
+    p3 = p3 + np.sum(p3 * (p3[..., [1, 2, 0]] + np.float32(19.19)), -1)[..., None]
+    h = (p3[..., 0] + p3[..., 1]) * p3[..., 2]
+    return (h - np.floor(h)).astype(np.float32)
 
 
 # ── 64-bit hashes ─────────────────────────────────────────────────────────────
@@ -128,7 +143,13 @@ def mix_seed(seed: int) -> np.uint64:
 
 def swell_lattice(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
     """The swell's lattice hash (``swell.h``'s ``wb_swell_lattice``), in
-    uint32 arithmetic (wraps as C's does): [0, 1) per integer cell."""
+    uint32 arithmetic (wraps as C's does): [0, 1) per integer cell.
+
+    Do not merge alone with :func:`pcg3d`: this, ``swell.h`` and
+    ``noise_swell.glsl``'s ``swellLattice`` must give the same bits (the
+    water drawn, and the water the CPU floats and collides with). Swapping
+    the hash means changing the three together, rebuilding the native
+    library and raising its ABI (``noise.native._NATIVE_ABI``)."""
     with np.errstate(over="ignore"):
         h = (
             (x.astype(np.int32).view(np.uint32) * np.uint32(0x8DA6B343))
@@ -145,21 +166,26 @@ def swell_lattice(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
 
 def cell_hash(cells: np.ndarray, seed: np.uint64) -> np.ndarray:
     """A cell's 64-bit hash (``cell_hash`` in scatter.c): splitmix64 chained
-    over its three indices. Not the noise's lattice hash, whose xor of
+    over its three indices.
+
+    Do not merge with :func:`lattice_hash`: the lattice hash's xor of
     products collides on small coordinates (cells (-1, 1, 0) and (1, -1, 0)
-    share one), which would repeat whole cells of rocks."""
+    share one), harmless under a noise's blend, but here it would repeat
+    whole cells of rocks. Both are bit-twinned in C, so either change also
+    changes the native library."""
     with np.errstate(over="ignore"):
         h = mix64(seed + cells[:, 0].astype(np.int64).view(np.uint64))
         h = mix64(h + cells[:, 1].astype(np.int64).view(np.uint64))
         return mix64(h + cells[:, 2].astype(np.int64).view(np.uint64))
 
 
-def sin_hash(*keys: float) -> float:
-    """A number in [0, 1) for *keys* (the lightning's slots), the classic
-    sin-fract hash chained over them: stable across runs (not Python's
-    salted hash)."""
-    x = 0.0
-    for k in keys:
-        x = math.sin(x * 12.9898 + float(k) * 78.233 + 37.719) * 43758.5453
-        x -= math.floor(x)
-    return x
+def key_hash(*keys: float) -> float:
+    """A number in [0, 1) for *keys* (the lightning's slots): :func:`mix64`
+    chained over each key's float64 bits, as :func:`cell_hash` over a cell's
+    indices. Stable across runs (not Python's salted hash); ``1`` and ``1.0``
+    hash alike."""
+    bits = np.array(keys, dtype=np.float64).view(np.uint64)
+    h = np.array([0x5EED], dtype=np.uint64)
+    for b in bits:
+        h = mix64(h + b)
+    return float(unit53(h)[0])

@@ -3,8 +3,12 @@ Tileable 3-D noise volumes, built once on the CPU and drawn from textures,
 and their CPU samplers (the twins of the GPU's trilinear, repeat-wrapped
 reads): the clouds' value noise (:func:`value_noise_volume`, the density's
 octaves), curl noise (:func:`curl_noise_volume`, the billows' bend) and
-Worley cells (:func:`worley_volume`, the recipe genera's), and the magma's
-RGBA volume read (:func:`sample_rgba_volume`).
+Worley cells (:func:`worley_volume`, the recipe genera's), and one
+:func:`sample_volume` for every volume (the clouds', the magma's RGBA).
+
+Each is the only copy of its kind. The value volume is not
+:mod:`world_builder.noise.value`'s noise, on purpose (see
+:func:`value_noise_volume`).
 """
 
 from __future__ import annotations
@@ -14,6 +18,8 @@ from numpy.typing import ArrayLike
 from panda3d.core import SamplerState, Texture
 
 from world_builder.noise.native import native_library
+from world_builder.noise.value import lattice_blend
+from world_builder.utils.maths import smoothstep01
 
 # Volume resolution, and the random lattice it is upsampled from. NOISE_SIZE must be
 # a multiple of NOISE_LATTICE so the result tiles.
@@ -33,7 +39,7 @@ def _axis_weights(size: int, lattice: int) -> tuple[np.ndarray, np.ndarray, np.n
     frac = coord - np.floor(coord)
     # Smoothstep keeps the field C1 across lattice cells: a narrow threshold window
     # would show every crease of a plain linear upsample.
-    return i0, (i0 + 1) % lattice, (frac * frac * (3.0 - 2.0 * frac)).astype(np.float32)
+    return i0, (i0 + 1) % lattice, smoothstep01(frac).astype(np.float32)
 
 
 def value_noise_volume(
@@ -43,6 +49,15 @@ def value_noise_volume(
 
     Value noise, as the reference shader uses: the lattice's blobbiness is what the
     low octaves carry the formations with.
+
+    Not :func:`world_builder.noise.value.value_noise`, on purpose: this one
+    wraps its lattice (the texture repeats), draws it from ``rng``, blends
+    with smoothstep and stretches the result to the full [0, 1] for its 8-bit
+    upload. Built on ``value_noise`` (pcg, quintic) every cloud would change
+    shape (the deck, the march, the shadows, the light volume, the CPU's
+    placement and the curl volume drawn from this), and the calibrations
+    measured on it (column peaks, fbm sigma, shadows) would move: a look
+    change, not a refactor. It costs nothing per frame either way.
 
     :returns: (size, size, size) float32, indexed [z, y, x]
     """
@@ -134,41 +149,41 @@ def build_noise_texture(volume: np.ndarray) -> Texture:
     return texture
 
 
-def sample_volume(volume: np.ndarray, coords: np.ndarray) -> np.ndarray:
-    """Sample *volume* as ``texture(cloudNoise, coord / NOISE_SIZE)`` does:
-    trilinear and repeat-wrapped, including hardware linear's half-texel offset
-    (coordinate u addresses texel centre u*size - 0.5). Getting that wrong shifts
-    every octave by half its texel (250 m for the lowest cumulus octave), moving
-    placement off the drawn cloud.
+def sample_volume(volume: np.ndarray, coords: ArrayLike) -> np.ndarray:
+    """Sample *volume* as ``texture(sampler3D, coords / size)`` does (linear,
+    repeat-wrapped, no mipmaps): trilinear, including hardware linear's
+    half-texel offset (coordinate u addresses texel centre u*size - 0.5).
+    Getting that wrong shifts every octave by half its texel (250 m for the
+    lowest cumulus octave), moving placement off the drawn cloud. An
+    unsigned-byte volume reads as the GPU's normalised bytes, in [0, 1].
 
-    :param volume: (n, n, n) float array indexed [z, y, x]
-    :param coords: (..., 3) sample positions in noise coords
+    :param volume: (n, n, n[, channels]) indexed [z, y, x]: the clouds'
+        float32 noise, the Worley cells, the magma's RGBA bytes
+    :param coords: (..., 3) sample positions in texels (x, y, z)
+    :returns: (...[, channels])
     """
     native = native_library()
-    if native is not None and volume.dtype == np.float32:
+    if native is not None and volume.dtype == np.float32 and volume.ndim == 3:
         return native.volume_fbm(volume, coords, _ONE, _ONE, _ZERO, 1, 0.0)
     size = volume.shape[0]
-    coords = np.asarray(coords, dtype=np.float64)
-    texel = coords - 0.5
+    texel = np.asarray(coords, dtype=np.float64) - 0.5
     base = np.floor(texel)
-    frac = texel - base
+    t = texel - base
+    if volume.ndim == 4:
+        t = t[..., None, :]
     i0 = base.astype(np.int64) % size
     i1 = (i0 + 1) % size
-    x0, y0, z0 = i0[..., 0], i0[..., 1], i0[..., 2]
-    x1, y1, z1 = i1[..., 0], i1[..., 1], i1[..., 2]
-    tx, ty, tz = frac[..., 0], frac[..., 1], frac[..., 2]
+    as_bytes = volume.dtype == np.uint8
 
-    c000, c100 = volume[z0, y0, x0], volume[z0, y0, x1]
-    c010, c110 = volume[z0, y1, x0], volume[z0, y1, x1]
-    c001, c101 = volume[z1, y0, x0], volume[z1, y0, x1]
-    c011, c111 = volume[z1, y1, x0], volume[z1, y1, x1]
-    c00 = c000 + (c100 - c000) * tx
-    c01 = c010 + (c110 - c010) * tx
-    c10 = c001 + (c101 - c001) * tx
-    c11 = c011 + (c111 - c011) * tx
-    c0 = c00 + (c01 - c00) * ty
-    c1 = c10 + (c11 - c10) * ty
-    return c0 + (c1 - c0) * tz
+    def corner(dx, dy, dz):
+        x = (i1 if dx else i0)[..., 0]
+        y = (i1 if dy else i0)[..., 1]
+        z = (i1 if dz else i0)[..., 2]
+        texels = volume[z, y, x]
+        return texels.astype(np.float64) if as_bytes else texels
+
+    value = lattice_blend(corner, (t[..., 0], t[..., 1], t[..., 2]))
+    return value / 255.0 if as_bytes else value
 
 
 #: The Worley volume's texels per side and cells per side (8 texels a cell),
@@ -253,31 +268,3 @@ def sample_cell_edges(cells: np.ndarray, at: np.ndarray) -> np.ndarray:
     per = size / WORLEY_CELLS
     edges = np.ascontiguousarray(cells[..., 1] - cells[..., 0], dtype=np.float32)
     return sample_volume(edges, np.asarray(at, dtype=np.float64) * per)
-
-
-def sample_rgba_volume(volume: np.ndarray, coords: ArrayLike) -> np.ndarray:
-    """An RGBA volume (the magma's, (n, n, n, 4)) as
-    ``texture(sampler3D, coords / size)`` (linear, repeat, no
-    mipmaps): *coords* (..., 3) in texels (x, y, z), texel i's centre at
-    i + 0.5.
-
-    :returns: (..., 4) in [0, 1]
-    """
-    size = volume.shape[0]
-    c = np.asarray(coords, dtype=np.float64) - 0.5
-    base = np.floor(c)
-    t = c - base
-    i0 = base.astype(np.int64) % size
-    i1 = (i0 + 1) % size
-    out = 0.0
-    for dz in (0, 1):
-        z = i1[..., 2] if dz else i0[..., 2]
-        wz = t[..., 2] if dz else 1.0 - t[..., 2]
-        for dy in (0, 1):
-            y = i1[..., 1] if dy else i0[..., 1]
-            wy = t[..., 1] if dy else 1.0 - t[..., 1]
-            for dx in (0, 1):
-                x = i1[..., 0] if dx else i0[..., 0]
-                wx = t[..., 0] if dx else 1.0 - t[..., 0]
-                out = out + (wz * wy * wx)[..., None] * volume[z, y, x]
-    return out / 255.0

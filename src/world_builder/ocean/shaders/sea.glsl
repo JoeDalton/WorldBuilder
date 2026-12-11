@@ -90,9 +90,10 @@ uniform float     uFoamStrength;
 #define NOISE_SCALE       0.01
 #define NOISE_STRENGTH    0.75
 // Means of fields that are averaged once sub-pixel (measured over the fields):
-// |swell gradient|^2 (independent of iSwellScale), and fbmNoise.
+// |swell gradient|^2 (independent of iSwellScale), and seaFbm (its hash
+// is uniform: 0.4999 over any span of the chart).
 #define SWELL_SLOPE_MS    0.1458
-#define NOISE_MEAN        0.532
+#define NOISE_MEAN        0.5
 // Foam: its break-up noise's scale (1 / metres), and the lines' mean coverage
 // (smoothstep(0.55, 0.95, 0.5 + 0.5 sin) over a period), what they fade to
 // once sub-pixel.
@@ -123,8 +124,14 @@ uniform float     uFoamStrength;
 #define FAR_SCHLICK_GAIN  0.53
 #define FRESNEL_LUT_SIZE  32.0
 
-// The streaks' and the foam's noise: noise_2d.glsl's seaFbm.
+// The streaks' and the foam's noise: two octaves of noise_2d.glsl's value
+// noise, in [0, 1).
 #pragma include "../../shaders/noise_2d.glsl"
+
+float seaFbm(vec2 p) {
+    return valueNoise2D(p) * 0.6
+         + valueNoise2D(p * 2.1 + vec2(5.3, 1.7)) * 0.4;
+}
 
 // ---------------------------------------------------------------------------
 // Waves

@@ -160,17 +160,17 @@ def test_cloud_volume_fbm_is_bit_identical(native, volume, monkeypatch):
         m.setattr(volumes, "native_library", lambda: None)
         expected["sample"] = volumes.sample_volume(volume, coords)
         for octaves in (2, 3, 4):
-            expected[octaves] = clouds_noise.fbm(volume, coords, field, octaves)
-        expected["mean0"] = clouds_noise.fbm(volume, coords, field, 2, 0.0)
+            expected[octaves] = clouds_noise.volume_fbm(volume, coords, field, octaves)
+        expected["mean0"] = clouds_noise.volume_fbm(volume, coords, field, 2, 0.0)
     np.testing.assert_array_equal(
         volumes.sample_volume(volume, coords), expected["sample"]
     )
     for octaves in (2, 3, 4):
         np.testing.assert_array_equal(
-            clouds_noise.fbm(volume, coords, field, octaves), expected[octaves]
+            clouds_noise.volume_fbm(volume, coords, field, octaves), expected[octaves]
         )
     np.testing.assert_array_equal(
-        clouds_noise.fbm(volume, coords, field, 2, 0.0), expected["mean0"]
+        clouds_noise.volume_fbm(volume, coords, field, 2, 0.0), expected["mean0"]
     )
 
 

@@ -1,7 +1,7 @@
 """
 1-D Perlin (gradient) noise: the plasma bolts' channel wiggle, the twins of
-``shaders/noise_1d.glsl``'s ``boltHash``, ``boltNoise1D`` and ``boltFbm``
-(float32, as the GPU's).
+``shaders/noise_1d.glsl``'s ``boltNoise1D`` and ``boltFbm`` (float32, as
+the GPU's), on :func:`~world_builder.noise.hashing.hash_float`.
 """
 
 from __future__ import annotations
@@ -9,19 +9,15 @@ from __future__ import annotations
 import numpy as np
 from numpy.typing import ArrayLike
 
-__all__ = ["bolt_fbm", "bolt_hash", "bolt_noise_1d"]
+from world_builder.noise.hashing import hash_float
+from world_builder.noise.value import quintic_fade
+
+__all__ = ["bolt_fbm", "bolt_noise_1d"]
 
 
-def _fract(x: np.ndarray) -> np.ndarray:
-    return x - np.floor(x)
-
-
-def bolt_hash(p: ArrayLike) -> np.ndarray:
-    """``boltHash``: numbers in [0, 1), float32 as the GPU's."""
-    p = np.asarray(p, dtype=np.float32)
-    p3 = _fract(p[..., None] * np.float32(0.1031) * np.ones(3, np.float32))
-    p3 = p3 + np.sum(p3 * (p3[..., [1, 2, 0]] + np.float32(19.19)), -1)[..., None]
-    return _fract((p3[..., 0] + p3[..., 1]) * p3[..., 2]).astype(np.float32)
+def _hash(i: np.ndarray) -> np.ndarray:
+    """``hashFloat(vec3(i))``: the gradient's sign of lattice point *i*."""
+    return hash_float(np.stack([i, i, i], axis=-1))
 
 
 def bolt_noise_1d(p: ArrayLike) -> np.ndarray:
@@ -29,9 +25,9 @@ def bolt_noise_1d(p: ArrayLike) -> np.ndarray:
     p = np.asarray(p, dtype=np.float32)
     i = np.floor(p)
     f = p - i
-    w = f * f * f * (f * (6.0 * f - 15.0) + 10.0)
-    even0 = (np.float32(1e4) * bolt_hash(i)).astype(np.int64) & 1
-    even1 = (np.float32(1e4) * bolt_hash(i + np.float32(1.0))).astype(np.int64) & 1
+    w = quintic_fade(f)
+    even0 = (np.float32(1e4) * _hash(i)).astype(np.int64) & 1
+    even1 = (np.float32(1e4) * _hash(i + np.float32(1.0))).astype(np.int64) & 1
     g0 = np.where(even0 == 0, f, -f)
     g1 = np.where(even1 == 0, f - 1.0, 1.0 - f)
     return ((g0 + (g1 - g0) * w) * 2.0).astype(np.float32)

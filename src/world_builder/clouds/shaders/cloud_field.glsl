@@ -307,7 +307,7 @@ const float CELL_SCALE = 0.25;
 const vec3 CELL_OFFSET = vec3(0.13, 0.59, 0.37);
 
 // The two finest octaves; one not evaluated counts as its mean, so dropping
-// it keeps the coverage (noise.fbm's octaves).
+// it keeps the coverage (noise.volume_fbm's octaves).
 float highOctaves(Field f, vec3 coord) {
     float third = f.octaves >= 3
         ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3)

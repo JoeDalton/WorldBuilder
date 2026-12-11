@@ -21,13 +21,13 @@ from numpy.typing import ArrayLike
 from world_builder import magma
 from world_builder.magma import MagmaInputs
 from world_builder.noise.hashing import hash01, pcg3d
-from world_builder.noise.value import fbm, value_noise
+from world_builder.noise.value import value_fbm, value_noise
 from world_builder.utils.maths import smoothstep64
 
 __all__ = [
     "chromosphere",
     "SPOT_FREQUENCY",
-    "fbm",
+    "value_fbm",
     "hash01",
     "pcg3d",
     "relief",
@@ -135,7 +135,7 @@ def surface(
     threshold, faculae_gain, cover = spots
     band = spot_band(p)
     if cover > 0.0:
-        n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
+        n = value_fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
         penumbra_at = threshold + PENUMBRA_FROM
         penumbra = smoothstep64(penumbra_at, penumbra_at + PENUMBRA_EDGE, n) * band
         umbra_at = threshold + UMBRA_FROM
@@ -174,7 +174,7 @@ def spot_threshold(cover: float, seed: int, samples: int = 20000) -> float:
     if cover <= 0.0:
         return 2.0  # past any fbm: none
     p = _band_points(samples, seed)
-    n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
+    n = value_fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
     return float(np.quantile(n, 1.0 - min(cover, 1.0)))
 
 

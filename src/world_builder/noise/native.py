@@ -165,7 +165,7 @@ class _NativeNoise:
         evaluated: int,
         octave_mean: float,
     ) -> np.ndarray:
-        """``clouds.noise.fbm``: see ``wb_volume_fbm`` in noise.c.
+        """``clouds.noise.volume_fbm``: see ``wb_volume_fbm`` in noise.c.
 
         :param volume: (n, n, n) float32, indexed [z, y, x]
         :param coords: (..., 3) noise coords

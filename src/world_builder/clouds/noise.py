@@ -428,7 +428,7 @@ def field_offset(seed: int) -> tuple[float, float, float]:
 # ── The field, evaluated on the CPU exactly as the shader evaluates it ─────────
 
 
-def fbm(
+def volume_fbm(
     volume: np.ndarray,
     coords: np.ndarray,
     spec: DensityField,
@@ -437,6 +437,11 @@ def fbm(
 ) -> np.ndarray:
     """The four-octave fbm of the shader (cloud_field.glsl's two coarse
     octaves and ``highOctaves``).
+
+    Not :func:`world_builder.noise.value.value_fbm`: this one reads the
+    texture volume trilinearly (as the GPU does), with the field's own
+    octave scales, weights and offsets, and its finer octaves can count as
+    their mean; the native ``wb_volume_fbm`` is its twin.
 
     :param volume: the noise octave, indexed [z, y, x]
     :param coords: (..., 3) noise coords (world * noise_scale + offset)
@@ -588,14 +593,14 @@ def anvil_fbm(
     octaves: int,
     weight: ArrayLike,
 ) -> np.ndarray:
-    """:func:`fbm` with its fine octaves faded to their means by *weight*
+    """:func:`volume_fbm` with its fine octaves faded to their means by *weight*
     (:func:`anvil_weight`): the two coarse octaves, plus (1 - weight) of
     what the fine ones add about their mean."""
     weight = np.asarray(weight)
     if not np.any(weight > 0.0):
-        return fbm(volume, coords, spec, octaves)
+        return volume_fbm(volume, coords, spec, octaves)
     mean = float(volume.mean())
-    full = fbm(volume, coords, spec, octaves, mean)
+    full = volume_fbm(volume, coords, spec, octaves, mean)
     return full + weight * (anvil_coarse(volume, coords, spec, mean) - full)
 
 
@@ -606,14 +611,14 @@ def anvil_coarse(
     field's frequency, the fine ones their mean (*octave_mean*; 0 for a
     march's bare two-octave sum)."""
     low = np.asarray(coords) * ANVIL_SCALE + np.asarray(ANVIL_OFFSET)
-    return fbm(volume, low, spec, 2, octave_mean)
+    return volume_fbm(volume, low, spec, 2, octave_mean)
 
 
 def march_pairs(volume: np.ndarray, coords: np.ndarray, spec: DensityField) -> tuple:
     """A march's two-octave sums (the fine octaves 0): the field's, and the
     anvil's (:func:`anvil_coarse`; the field's again without an anvil).
     :func:`mix_pairs` blends them by the anvil's weight."""
-    pair = fbm(volume, coords, spec, octaves=2, octave_mean=0.0)
+    pair = volume_fbm(volume, coords, spec, octaves=2, octave_mean=0.0)
     if not spec.anvil:
         return pair, pair
     return pair, anvil_coarse(volume, coords, spec, 0.0)
@@ -761,7 +766,7 @@ def sphere_column_peaks(
     missed and the coverage comes out low.
 
     :param radius: sea-level radius, metres
-    :param octaves: octaves evaluated (see :func:`fbm`)
+    :param octaves: octaves evaluated (see :func:`volume_fbm`)
     :param depth: a convective field's depth, the same everywhere: the levels
         span its local top, as many more as it is taller than at depth 0 (so
         they still resolve the finest octave)
@@ -877,7 +882,7 @@ def pack_layer_params(
     :param fade_out: (lo, hi) it fades out over, None = never (the deck; the
         air hazes it)
     :param octaves: octaves evaluated (the rest count as *octave_mean*; see
-        :func:`fbm`)
+        :func:`volume_fbm`)
     :returns: a (LAYER_VEC4S, 4) float32 array
     :raises ValueError: for an unresolved field, or gains with no valid phase
     """
@@ -1515,7 +1520,7 @@ def density_on_sphere(
     :param spec: a resolved field (a shell's: :meth:`sphere.OctaveBand.field_of`)
     :param points: (..., 3) planet-frame positions, metres
     :param radius: sea-level radius, metres
-    :param octaves: octaves evaluated (the shell's; see :func:`fbm`)
+    :param octaves: octaves evaluated (the shell's; see :func:`volume_fbm`)
     :param early_out: evaluate as the shader does, stopping where the octaves
         still to come cannot reach the threshold (the same result, which a
         test checks; on the CPU only slower)
@@ -2175,7 +2180,7 @@ def deck_light_table(
     heights = np.array([0.3, 0.7])
     layers = up[:, None, :] * (radius + base + heights * thickness)[None, :, None]
     coords = field_coords(layers, spec)
-    view_raw = fbm(volume, coords, spec, octaves, octave_mean)
+    view_raw = volume_fbm(volume, coords, spec, octaves, octave_mean)
     mid = up * (radius + base + 0.5 * thickness)
     mu = np.linspace(DECK_LIGHT_COS_MIN, 1.0, cosines)
     sun = (

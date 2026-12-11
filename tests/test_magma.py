@@ -17,7 +17,7 @@ from world_builder.magma import (
     blackbody_table,
     magma_volume,
 )
-from world_builder.noise.volumes import sample_rgba_volume
+from world_builder.noise.volumes import sample_volume
 
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 
@@ -87,12 +87,12 @@ def test_the_volume_tiles_and_its_gradient_is_the_height_s():
 
 def test_sampling_wraps_and_interpolates():
     v = magma_volume(size=32, low_cut=4.0)
-    a = sample_rgba_volume(v, [[0.5, 0.5, 0.5]])
-    b = sample_rgba_volume(v, [[32.5, 0.5, -31.5]])
+    a = sample_volume(v, [[0.5, 0.5, 0.5]])
+    b = sample_volume(v, [[32.5, 0.5, -31.5]])
     np.testing.assert_allclose(a, b)
     # a texel's centre is the texel; half way between two, their mean
     np.testing.assert_allclose(a[0], v[0, 0, 0] / 255.0)
-    mid = sample_rgba_volume(v, [[1.0, 0.5, 0.5]])[0]
+    mid = sample_volume(v, [[1.0, 0.5, 0.5]])[0]
     np.testing.assert_allclose(mid, (v[0, 0, 0] / 255.0 + v[0, 0, 1] / 255.0) / 2)
 
 

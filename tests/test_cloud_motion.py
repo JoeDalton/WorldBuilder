@@ -166,7 +166,7 @@ def test_a_cloud_moves_with_the_wind_on_the_cpu():
     """The CPU density of a moved field at the carried point is the static
     field's at the point (no morph or boil: the rigid wind alone)."""
     from world_builder.clouds.field_setup import _noise
-    from world_builder.clouds.noise import fbm
+    from world_builder.clouds.noise import volume_fbm
 
     volume = _noise(7)
     wind = Winds(10.0, 90.0, 25.0, 90.0, boil=0.0, morph=0.0)
@@ -176,11 +176,11 @@ def test_a_cloud_moves_with_the_wind_on_the_cpu():
         + np.linspace(-5e3, 5e3, 50)[:, None] * FRAME.east
     )
     q = np.array([now.carried(then, x) for x in p])
-    a = fbm(volume, field_coords(p, then.moved(FIELD, None)), FIELD)
-    b = fbm(volume, field_coords(q, now.moved(FIELD, None)), FIELD)
+    a = volume_fbm(volume, field_coords(p, then.moved(FIELD, None)), FIELD)
+    b = volume_fbm(volume, field_coords(q, now.moved(FIELD, None)), FIELD)
     assert np.allclose(a, b, atol=1e-5)
     # ... and it did move: the static field differs at the carried points
-    assert np.abs(b - fbm(volume, field_coords(q, FIELD), FIELD)).max() > 0.01
+    assert np.abs(b - volume_fbm(volume, field_coords(q, FIELD), FIELD)).max() > 0.01
 
 
 def test_shadow_defaults_rows_match_the_motion():

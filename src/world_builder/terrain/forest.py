@@ -51,7 +51,7 @@ import numpy as np
 
 from world_builder.datafiles import TREES_PATH
 from world_builder.noise.hashing import pcg3d_xyz, unit24
-from world_builder.noise.value import value_noise_uv
+from world_builder.noise.value import value_noise
 from world_builder.terrain.biomes import DESERT, FOREST, GRASS, ROCK, SNOW
 from world_builder.terrain.cubesphere import QUADS, UV_PERIOD, VERTS
 from world_builder.utils.maths import bilinear, smoothstep
@@ -309,6 +309,14 @@ def _clump_factor(clump01: np.ndarray, clumped: np.ndarray) -> np.ndarray:
     )
 
 
+def _clump_noise(u: np.ndarray, v: np.ndarray, face: int, seed: int) -> np.ndarray:
+    """The groves' value noise in [0, 1] on a lattice of CLUMP_SCALE uv
+    metres (u, v: global uv metres on cube face *face*), its own per face
+    and seed."""
+    p = np.stack([u, v], axis=-1) / CLUMP_SCALE
+    return value_noise(p, 977 + 16 * face + 4096 * seed)
+
+
 def _clump01(noise: np.ndarray) -> np.ndarray:
     return np.clip((noise - 0.25) / 0.5, 0.0, 1.0)
 
@@ -320,7 +328,7 @@ def clump_means() -> np.ndarray:
     rng = np.random.default_rng(5)
     u = rng.uniform(0.0, 1e6, 200_000)
     v = rng.uniform(0.0, 1e6, 200_000)
-    noise = value_noise_uv(u, v, CLUMP_SCALE, 0, 0)
+    noise = _clump_noise(u, v, 0, 0)
     clumped = np.array([g.clumped for g in SPECIES])
     return _clump_factor(_clump01(noise), clumped).mean(axis=0)
 
@@ -630,12 +638,8 @@ def place(
         u, v, gu, gv, inside = u[near], v[near], gu[near], gv[near], inside[near]
         # Groves and clearings.
         clump = _clump01(
-            value_noise_uv(
-                u + period[0] * UV_PERIOD,
-                v + period[1] * UV_PERIOD,
-                CLUMP_SCALE,
-                face,
-                seed,
+            _clump_noise(
+                u + period[0] * UV_PERIOD, v + period[1] * UV_PERIOD, face, seed
             )
         )
         grown, group = _choose(s, bilinear(pg, gv, gu), clump, grid)
