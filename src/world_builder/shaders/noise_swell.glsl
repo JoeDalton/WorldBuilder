@@ -3,7 +3,8 @@
 // bits: terrain/native/swell.h and world_builder.noise.value.swell_noise.
 // Its hash is not hash_noise.glsl's pcg3d, on purpose: the three copies must
 // change together (with the native library's ABI), or the water drawn and
-// the water the CPU floats things on part ways.
+// the water the CPU floats things on part ways. Merging it into pcg3d was
+// considered and dropped: see world_builder.noise.hashing.swell_lattice.
 // Include with #pragma include (guarded: once per shader).
 
 #ifndef NOISE_SWELL_GLSL

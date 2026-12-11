@@ -93,7 +93,8 @@ like:
   field's own fbm (`fbm_sigma`), so it means the same for every type and
   survives a change of octave weights. A narrow window is the entire source of
   the crisp cauliflower edge.
-- **`value_noise_volume`** and **`build_noise_texture`** generate the single
+- **`value_noise_volume`** and **`build_noise_texture`** (in
+  `world_builder.noise.volumes`) generate the single
   tileable octave the shader taps four times, as a `sampler3D`. It is not a
   baked fbm: the octaves are sampled at 1/2/7/16 with independent offsets,
   baking would freeze their relative phase, and resolving the 16x octave
@@ -512,7 +513,7 @@ the hurricanes' stencil, `weather._storm_stencil`): its edges, a texel or
 two wide, would otherwise step along the texels. The weather cube is read
 through a cubic B-spline over its texels (`cloud_field.glsl`'s
 `cubeBSpline`, four bilinear fetches in the face's plane; on the CPU
-`weather.sample_cube_smooth`) wherever the march, the deck, the shadows and
+`utils.cube_map.sample_cube_smooth`) wherever the march, the deck, the shadows and
 the lightning read it: a 6 km cumulonimbus on 1.85 km texels was a diamond
 from above, its contours are round. A genus is read where its coverage or
 its anvil's spread is over 0 (`weatherHolds`), so the anvil's shelf,
@@ -1016,7 +1017,7 @@ regular parallel bands; each part below breaks them.
 **The upper wind on the GPU** (`highWind`, `genera.high_wind_cube`): an
 RGBA32F cube 128 texels a face (7.4 km on a 600 km planet), stored as a
 2D texture array of its six faces and blended in float by the shader
-(`highWindAt`, as `weather.sample_cube`), not as a cube map: a cube map's
+(`highWindAt`, as `utils.cube_map.sample_cube`), not as a cube map: a cube map's
 hardware filter weighs its texels in 8 bits, which stepped the stream
 function by 1/256 of a texel (about 30 m) and drew the fibres as stairs
 up close. It holds the
@@ -1290,7 +1291,7 @@ cloud). Here each pixel steps along its own ray:
   found, and the visits' jitter no longer averaged out the contours where
   the grid met a cloud's surface (bands across a tower's face, strongest
   behind a thin veil). Each sample
-  is jittered within its step by a **blue noise** (`blue_noise`, a 64 x 64
+  is jittered within its step by a **blue noise** (`noise.spectral.blue_noise`, a 64 x 64
   tileable void-and-cluster texture) read at the *march's* pixel, shifted by
   which pixel of its block this frame traces (R2) and moved on by the golden
   ratio at each **visit** of the pixel (`visit_of`), not each frame: traced

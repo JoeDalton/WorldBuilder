@@ -57,7 +57,7 @@ uniform float uStepGrowth;       // a step's length per metre of distance, farth
 uniform float uLayerFar[MAX_MARCH_LAYERS];
 uniform int   uGenusMask;        // the genera drawn, a bit each, the high genera's past MAX_GENERA (set_genus_visible)
 uniform int   uLayerCount;       // a genus's detail levels (its bands, then its far one)
-uniform sampler2D uBlueNoise;    // march.blue_noise, 64 x 64, the steps' jitter
+uniform sampler2D uBlueNoise;    // noise.spectral.blue_noise, 64 x 64, the steps' jitter
 uniform int   uFrame;            // this pixel's visits: moves its steps' jitter (march.visit_of)
 // The edges' billows (what the billboards' sprites carried): a fine billowy
 // noise, uDetailScale times the field's first octave, moving the threshold
@@ -272,8 +272,8 @@ const float CC_FILL_GAIN = 2.0;
 uniform sampler2DArray highWind;
 
 // The upper wind at direction d: its face's four texels around d blended
-// in float (weather.sample_cube, its CPU copy: the same faces as
-// sky.starfield.cube_directions, clamped at a face's edge).
+// in float (utils.cube_map.sample_cube, its CPU copy: the same faces as
+// utils.cube_map.cube_directions, clamped at a face's edge).
 vec4 highWindAt(vec3 d) {
     vec3 a = abs(d);
     int face;

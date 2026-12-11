@@ -45,4 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - The lightning's strikes use `hashing.key_hash` (splitmix64 over the keys' bits), which replaces the sin-fract `sin_hash`.
     - The shaders' float hash is now one function, `hashFloat` in `shaders/hash_float.glsl` (twin `hashing.hash_float`, which replaces `bolt_hash`). The bolts give the same bits.
     - `noise_2d.glsl`'s `valueNoise2D` replaces the sea's (`seaHash`/`seaNoise`) and the heat shimmer's (`shimmerHash`/`shimmerNoise`) copies. The sea's `NOISE_MEAN` is now 0.5, the new noise's mean.
+  - Dropped: the swell's own lattice hash moving to pcg3d. Its GPU, C and numpy copies would all have to change at once, with a native rebuild and ABI bump, to save one hash; the reasons are documented on `swell_lattice`.
+  - Dropped: building the clouds' 64³ value volume from `value_noise`. It would change every cloud's shape and calibration to save one function. The reasons are documented on `value_noise_volume`.
+  - `tests/test_noise.py` covers the shared pieces: the blend, the fade, the 2-D slice, the key hash, the float hash and `valueNoise2D` read back from the GPU, the sea's `NOISE_MEAN`, the one sampler, and the two kept-apart hashes. Stale references to moved names were updated in the C, GLSL and docs comments.
   - The copies kept apart on purpose are documented in the code: `world_builder.noise`'s docstring, `cell_hash`, `swell_lattice`, `noise_swell.glsl`, `value_noise_volume`, `volume_fbm` and `simplex`.

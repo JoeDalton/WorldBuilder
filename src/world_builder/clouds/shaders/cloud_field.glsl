@@ -1,6 +1,6 @@
 // The cloud density field and the sun march through it, shared by the
 // march (cloud_march.glsl), its bakes and the deck (cloud.frag). Include
-// with #pragma include. noise.py mirrors the density on the CPU (fbm,
+// with #pragma include. clouds/noise.py mirrors the density on the CPU (volume_fbm,
 // density_on_sphere), and the sun march (sun_optical_depth_on_sphere), which the far deck's lighting table is
 // averaged from (deck_light_table).
 uniform sampler3D cloudNoise;    // one tileable octave of value noise, R8
@@ -359,7 +359,7 @@ float heightOf(vec3 p) {
 }
 
 // A cube map at direction p (any length) through a cubic B-spline over its
-// texels (weather.sample_cube_smooth), not bilinear: a small feature's
+// texels (utils.cube_map.sample_cube_smooth), not bilinear: a small feature's
 // contours (a cumulonimbus's 6 km disc on 1.85 km texels) round, not
 // diamonds along the texels. Four bilinear fetches (the B-spline's 4 x 4
 // texels in pairs: Sigg and Hadwiger, GPU Gems 2, ch. 20), in the plane of

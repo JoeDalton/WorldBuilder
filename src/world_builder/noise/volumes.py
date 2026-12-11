@@ -59,6 +59,13 @@ def value_noise_volume(
     measured on it (column peaks, fbm sigma, shadows) would move: a look
     change, not a refactor. It costs nothing per frame either way.
 
+    Considered and dropped (2026-12): the merge saves one small function
+    but is a hassle out of proportion. The lattice would have to wrap
+    every 16 cells to keep the texture tiling, the [0, 1] stretch be
+    redone for the 8-bit upload, every cloud genus re-checked by eye, and
+    the golden values tied to this volume re-derived. Do not reopen it as
+    a cleanup; only as part of a deliberate cloud look change.
+
     :returns: (size, size, size) float32, indexed [z, y, x]
     """
     if size % lattice != 0:

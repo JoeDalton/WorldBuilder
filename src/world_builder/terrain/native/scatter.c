@@ -218,7 +218,7 @@ static int32_t cell_count(const WbScatter *s, int32_t cls, uint64_t h) {
   return n;
 }
 
-/* scatter._cell_hash: splitmix64 chained over the cell's indices (not the
+/* noise.hashing.cell_hash: splitmix64 chained over the cell's indices (not the
  * noise's lattice hash, which collides on small coordinates). */
 static uint64_t cell_hash(const WbScatter *s, int32_t cls, const int64_t *cell) {
   uint64_t h = wb_mix64(s->class_seed[cls] + (uint64_t)cell[0]);

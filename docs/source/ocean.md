@@ -185,7 +185,7 @@ and no look gets the far look only.
   inverse decodes the brightest channel per channel (grey maps to grey) and
   the hue from the display's ratios, mixes as the encoder does, then corrects
   once by the colour encoded again: a few percent at worst
-  (`ocean.display_inverse` on the CPU).
+  (`utils.display.display_inverse` on the CPU).
 - **Its limit.** The mirror is a plane: far reflections drift by the planet's
   curvature (about 80 m at 10 km on a 600 km planet), where the normal is
   already flattened toward a mirror. A sphere-correct reflection would be

@@ -35,13 +35,17 @@ what is drawn, or break a twin):
   ``noise_swell.glsl``, ``terrain/native/swell.h``): three copies of one
   noise that must agree bit for bit (the drawn water and the CPU's floating
   and collisions). Its own 32-bit hash could be pcg3d, but only by changing
-  all three at once, rebuilding the native library and raising its ABI.
+  all three at once (and writing pcg3d in C), rebuilding the native library
+  and raising its ABI. Considered and dropped as a hassle for one hash
+  saved (see :func:`~.hashing.swell_lattice`).
 - **The clouds' volume** (:func:`~.volumes.value_noise_volume`): a 64^3
   texture from a 16^3 ``rng`` grid, smoothstep-blended and stretched to
   [0, 1] for its 8-bit upload, not :func:`~.value.value_noise` (pcg, quintic,
   unnormalised). Its numbers are every cloud's shape and the calibrations
   measured on it; the native ``wb_volume_fbm`` and
-  ``clouds.noise.volume_fbm`` read it.
+  ``clouds.noise.volume_fbm`` read it. The merge was considered and
+  dropped as a hassle for one function saved (tiling, re-normalising,
+  re-checking every cloud, re-deriving its golden values).
 - **Integer pcg3d** (``hash_noise.glsl``) **vs the float hash**
   (``hash_float.glsl``): pcg3d is exact at any cell and twinned in numpy;
   the float hash loses its fraction past about 1e4 and is kept for the

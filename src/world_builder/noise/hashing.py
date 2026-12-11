@@ -149,7 +149,15 @@ def swell_lattice(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
     ``noise_swell.glsl``'s ``swellLattice`` must give the same bits (the
     water drawn, and the water the CPU floats and collides with). Swapping
     the hash means changing the three together, rebuilding the native
-    library and raising its ABI (``noise.native._NATIVE_ABI``)."""
+    library and raising its ABI (``noise.native._NATIVE_ABI``).
+
+    Considered and dropped (2026-12): the merge saves one small hash but is
+    a hassle out of proportion. pcg3d has no C copy yet (one would be
+    written into ``swell.h``), the three copies must land together, and a
+    stale native build would float things on other waves than the ones
+    drawn. Frame cost is no reason either way (the GPU runs it per sea
+    vertex, 32 hashes each; the CPU at a few points a frame). Do not reopen
+    it as a cleanup; only if the swell's pattern is to change anyway."""
     with np.errstate(over="ignore"):
         h = (
             (x.astype(np.int32).view(np.uint32) * np.uint32(0x8DA6B343))

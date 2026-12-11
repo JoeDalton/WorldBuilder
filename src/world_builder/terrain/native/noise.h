@@ -27,7 +27,7 @@ static inline uint64_t wb_lattice_hash(int64_t i, int64_t j, int64_t k,
   return wb_mix64(h);
 }
 
-/* noise.fbm's weighted sum of octaves at one point, before its
+/* noise.simplex.fbm's weighted sum of octaves at one point, before its
  * normalisation (wb_fbm per point). frames: (octaves, 12); seeds: mixed. */
 double wb_fbm_point(const double *p, int32_t octaves, const double *frames,
                     const uint64_t *seeds, const double *weights);
