@@ -34,8 +34,8 @@ the pixels it covers, and nothing while none is struck.
   edge does not show. A channel thinner than a pixel and a half is drawn
   that wide, as bright; the ribbon is at least `min_pixels` (6) wide.
 - **Shaders**: `shaders/plasma_bolt.glsl` holds the maths, pure functions
-  (`boltHash`, `boltNoise1D`, `boltFbm`, `boltGlow`, `boltGlowWithin`,
-  `flashGlow`, `plasmaColour`), with NumPy twins in `plasma.py`.
+  (`hashFloat` from `hash_float.glsl`, `boltNoise1D`, `boltFbm`, `boltGlow`, `boltGlowWithin`,
+  `flashGlow`, `plasmaColour`), with NumPy twins in `plasma.py` and `world_builder.noise`.
   `plasma_bolt.vert` widens the ribbon to face the camera;
   `plasma_bolt.frag` cuts it at the leader's tip, shades it, applies the
   exposure and the tonemap (`displayColour`) and adds it to the view.

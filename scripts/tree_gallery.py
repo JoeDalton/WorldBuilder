@@ -35,8 +35,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 import tools  # noqa: E402
 from demo_world import WorldDemo  # noqa: E402
 from world_builder.datafiles import tree_assets  # noqa: E402
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon  # noqa: E402
 from world_builder.terrain.planet import Planet  # noqa: E402
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon  # noqa: E402
 
 #: The world: the tiny planet alone (no clouds), the gallery's ground.
 WORLD = tools.WORLDS_PATH / "tiny_world.yaml"

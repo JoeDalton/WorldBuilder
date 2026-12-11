@@ -50,11 +50,11 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from world_builder.noise.native import native_library
+from world_builder.noise.simplex import fbm, ridged, warp
 from world_builder.terrain import landforms
 from world_builder.terrain.biomes import BIOMES, aridity
-from world_builder.terrain.chart import dirs_from_latlon, latlon
 from world_builder.terrain.cubesphere import face_dirs, grid_for
-from world_builder.terrain.noise import fbm, native_library, ridged, smoothstep, warp
 from world_builder.terrain.plates import PlateFields, make_plates, plate_fields
 from world_builder.terrain.rivers import (
     Liquids,
@@ -65,6 +65,8 @@ from world_builder.terrain.rivers import (
 )
 from world_builder.terrain.strata import Strata, make_strata
 from world_builder.terrain.volcanoes import DETAIL_GAIN, volcano_relief
+from world_builder.utils.chart import dirs_from_latlon, latlon
+from world_builder.utils.maths import smoothstep
 
 #: Default terrain planet radius, metres (a small, Kerbin-like world).
 TERRAIN_RADIUS_M = 600e3

@@ -23,6 +23,7 @@ from panda3d.core import (
 )
 
 from world_builder.terrain.cubesphere import face_dirs
+from world_builder.utils.panda import ensure_cull_bin, load_shader
 
 _SHADERS = Path(__file__).parent / "shaders"
 
@@ -38,10 +39,8 @@ DECK_QUADS = 48
 
 
 def _ensure_bin():
-    manager = CullBinManager.get_global_ptr()
-    if manager.find_bin(DECK_BIN) == -1:
-        # In a fixed order: two decks (a genus's) are ordered by their caller.
-        manager.add_bin(DECK_BIN, CullBinManager.BT_fixed, _DECK_BIN_SORT)
+    # In a fixed order: two decks (a genus's) are ordered by their caller.
+    ensure_cull_bin(DECK_BIN, CullBinManager.BT_fixed, _DECK_BIN_SORT)
 
 
 def deck_mesh(
@@ -109,8 +108,4 @@ def deck_nodes(
 def deck_shader() -> Shader:
     """The deck's shader: its vertex stage (``cloud_deck.vert``) and the
     clouds' fragment stage (``cloud.frag``)."""
-    return Shader.load(
-        Shader.SL_GLSL,
-        vertex=_SHADERS / "cloud_deck.vert",
-        fragment=_SHADERS / "cloud.frag",
-    )
+    return load_shader(_SHADERS, "cloud_deck.vert", "cloud.frag")

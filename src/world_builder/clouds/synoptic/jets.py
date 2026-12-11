@@ -26,7 +26,7 @@ from world_builder.clouds.synoptic.scales import (
     SUBTROPICAL_JET_SPEED,
     Scales,
 )
-from world_builder.terrain.chart import latlon
+from world_builder.utils.chart import dirs_from_latlon, latlon
 
 _SEED_JET = 503
 #: The jets' total meander amplitude, degrees, and as a share of the jet
@@ -256,7 +256,9 @@ def system_rows(
         amplitude = swirl * width * radius / _GAUSS_SLOPE * strength
         h = 1.0 if clat >= 0.0 else -1.0
         sign = -h if obj.kind in (Kind.LOW, Kind.CUTOFF) else h
-        rows.append((*_unit(clat, clon), 1.0 / width**2, sign * amplitude))
+        rows.append(
+            (*dirs_from_latlon(clat, clon)[0], 1.0 / width**2, sign * amplitude)
+        )
     return np.array(rows, dtype=np.float64).reshape(-1, 5)
 
 
@@ -288,10 +290,3 @@ def upper_stream(
             offset = dirs - np.array([cx, cy, cz])
             psi += a * np.exp(-np.einsum("ij,ij->i", offset, offset) * k)
     return psi
-
-
-def _unit(lat: float, lon: float) -> np.ndarray:
-    la, lo = math.radians(lat), math.radians(lon)
-    return np.array(
-        [math.cos(la) * math.cos(lo), math.cos(la) * math.sin(lo), math.sin(la)]
-    )

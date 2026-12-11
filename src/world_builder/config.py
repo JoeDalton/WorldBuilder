@@ -58,6 +58,7 @@ from world_builder.terrain.planet import ClimateParams, PlanetSpec
 from world_builder.terrain.rivers import River
 from world_builder.terrain.stamps import DensityPaint, Paint, Stamp
 from world_builder.terrain.volcanoes import Volcano
+from world_builder.utils import type_hints
 
 
 class ConfigError(ValueError):
@@ -451,7 +452,7 @@ def _build_dataclass(cls: type, value: Any, ctx: Context, path: str) -> Any:
                 f"{path}.palette: {palette!r} is not one of {sorted(NEBULA_PALETTES)}"
             )
         value["palette"] = NEBULA_PALETTES[palette]
-    hints = typing.get_type_hints(cls)
+    hints = type_hints(cls)
     known = {f.name: f for f in fields(cls) if f.init}
     for key in sorted(value):
         # In a body, its terrain's sea and climate are the body's (a bare
@@ -584,7 +585,7 @@ def _union_tagged(hint: Any) -> bool:
 def _dump_dataclass(obj: Any, ctx: Context, path: str) -> dict:
     cls = type(obj)
     name = cls.__name__
-    hints = typing.get_type_hints(cls)
+    hints = type_hints(cls)
     out: dict[str, Any] = {}
     for f in fields(cls):
         if not f.init:

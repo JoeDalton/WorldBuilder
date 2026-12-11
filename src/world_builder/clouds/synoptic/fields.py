@@ -23,11 +23,11 @@ from world_builder.clouds.synoptic.scales import Scales
 from world_builder.clouds.synoptic.systems import (
     Kind,
     SynopticObject,
-    _smoothstep,
     intensity,
     position,
 )
-from world_builder.terrain.chart import dirs_from_latlon, latlon
+from world_builder.utils.chart import dirs_from_latlon, latlon
+from world_builder.utils.maths import east_north, east_north_many, gauss, smoothstep64
 
 RHO_AIR = 1.2
 #: Surface friction: the turn toward low pressure, and the speed kept.
@@ -101,10 +101,6 @@ def near(dirs: np.ndarray, obj: SynopticObject, t: float, reach: float) -> np.nd
     return np.asarray(dirs) @ centre >= math.cos(min(reach, math.pi))
 
 
-def _gauss(x, x0, sigma):
-    return np.exp(-(((x - x0) / sigma) ** 2))
-
-
 def climatology(lat: np.ndarray, scales: Scales, itcz: float = 0.0) -> np.ndarray:
     """The zonal mean sea-level pressure, hPa: the equatorial trough, the
     subtropical highs, the subpolar lows and the polar highs."""
@@ -112,19 +108,15 @@ def climatology(lat: np.ndarray, scales: Scales, itcz: float = 0.0) -> np.ndarra
     track = 0.5 * (scales.storm_track[0] + scales.storm_track[1])
     return (
         1013.0
-        - 4.0 * _gauss(lat, itcz, 8.0)
-        + 8.0 * _gauss(a, scales.hadley_edge, 8.0)
-        - 10.0 * _gauss(a, track, 10.0)
-        + 4.0 * _gauss(a, 90.0, 10.0)
+        - 4.0 * gauss(lat, itcz, 8.0)
+        + 8.0 * gauss(a, scales.hadley_edge, 8.0)
+        - 10.0 * gauss(a, track, 10.0)
+        + 4.0 * gauss(a, 90.0, 10.0)
     )
 
 
-def frame(centre: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """:returns: (east, north) unit vectors at *centre* (any pair at a pole)"""
-    east = np.cross([0.0, 0.0, 1.0], centre)
-    norm = np.linalg.norm(east)
-    east = east / norm if norm > 1e-9 else np.array([0.0, 1.0, 0.0])
-    return east, np.cross(centre, east)
+#: East at the poles, for the weather's local frames (:func:`east_north`)
+POLE_EAST = (0.0, 1.0, 0.0)
 
 
 def local(dirs: np.ndarray, obj: SynopticObject, t: float, radius: float):
@@ -134,7 +126,7 @@ def local(dirs: np.ndarray, obj: SynopticObject, t: float, radius: float):
     :returns: x_east, y_north, x_along, y_across
     """
     centre = dirs_from_latlon(*position(obj, t))[0]
-    east, north = frame(centre)
+    east, north = east_north(centre, POLE_EAST)
     depth = np.maximum(dirs @ centre, 1e-6)
     x = radius * (dirs @ east) / depth
     y = radius * (dirs @ north) / depth
@@ -174,7 +166,7 @@ def _anomalies(dirs, systems, scales, t, index=None):
             continue
         x, y, xa, ya = local(dirs[idx], obj, t, scales.radius)
         rho = np.hypot(x, y)
-        taper = 1.0 - _smoothstep(
+        taper = 1.0 - smoothstep64(
             (KERNEL_REACH - 1.0) * obj.radius, KERNEL_REACH * obj.radius, rho
         )
         out[idx] += kernel(obj, t, x, y, xa, ya) * taper
@@ -190,13 +182,6 @@ def pressure(dirs: np.ndarray, systems, scales: Scales, t: float) -> np.ndarray:
     dirs = np.asarray(dirs, dtype=np.float64)
     lat, _ = latlon(dirs)
     return climatology(lat, scales) - 1013.0 + _anomalies(dirs, systems, scales, t)
-
-
-def _tangent_basis(dirs):
-    east = np.cross([0.0, 0.0, 1.0], dirs)
-    norm = np.linalg.norm(east, axis=1, keepdims=True)
-    east = np.where(norm > 1e-9, east / np.maximum(norm, 1e-12), [0.0, 1.0, 0.0])
-    return east, np.cross(dirs, east)
 
 
 def _gradient_wind(obj, t, x, y, f, scales):
@@ -227,7 +212,7 @@ def wind(
     dirs = np.asarray(dirs, dtype=np.float64)
     n = len(dirs)
     lat, _ = latlon(dirs)
-    east, north = _tangent_basis(dirs)
+    east, north = east_north_many(dirs, POLE_EAST)
     step = 0.05 * scales.cyclone_radius / scales.radius
     probes = np.concatenate(
         [
@@ -258,7 +243,7 @@ def wind(
             continue
         x, y, _, _ = local(dirs[close], obj, t, scales.radius)
         gu, gv = _gradient_wind(obj, t, x, y, f[close], scales)
-        w = 1.0 - _smoothstep(3.0 * r_max, 4.0 * r_max, np.hypot(x, y))
+        w = 1.0 - smoothstep64(3.0 * r_max, 4.0 * r_max, np.hypot(x, y))
         u[close] = w * gu + (1.0 - w) * u[close]
         v[close] = w * gv + (1.0 - w) * v[close]
 
@@ -266,7 +251,7 @@ def wind(
         turn = np.radians(FRICTION_TURN_DEG) * h
         c, s = np.cos(turn), np.sin(turn)
         u, v = FRICTION_KEEP * (u * c - v * s), FRICTION_KEEP * (u * s + v * c)
-        w = _smoothstep(5.0, 12.0, np.abs(lat))
+        w = smoothstep64(5.0, 12.0, np.abs(lat))
         u = w * u + (1.0 - w) * TRADE_EAST
         v = w * v + (1.0 - w) * (-TRADE_EQUATORWARD * h)
     return np.stack([u, v], axis=-1)

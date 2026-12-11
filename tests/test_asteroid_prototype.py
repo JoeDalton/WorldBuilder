@@ -212,10 +212,11 @@ def test_the_normal_map_carries_the_ice_patches(prototypes):
 def test_ice_patches_cover_the_ice_share():
     """A rock of ice f is ice on the share f of its surface, in patches:
     a few of ice on a rocky one, a few of rock on an icy one."""
-    from world_builder.asteroids.shape import _fibonacci, ice_patches, ice_weight
+    from world_builder.asteroids.shape import ice_patches, ice_weight
+    from world_builder.utils.maths import fibonacci_sphere
 
     patches = ice_patches(3, 1, 0.8)
-    dirs = _fibonacci(20_000)
+    dirs = fibonacci_sphere(20_000)
     rank = patches.rank(dirs)
     for ice in (0.0, 0.1, 0.5, 0.9, 1.0):
         assert ice_weight(rank, ice).mean() == pytest.approx(ice, abs=0.01)

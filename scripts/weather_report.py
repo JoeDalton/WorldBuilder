@@ -54,11 +54,11 @@ from world_builder.clouds.weather import (
     SYNOPTIC_CHANNELS,
     WeatherSpec,
     _sampler,
-    sample_cube,
     synoptic_cube,
 )
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import dirs_from_latlon
+from world_builder.utils.cube_map import sample_cube
 from world_builder.world_file import load_planet
 
 #: The warm front's sequence, far ahead of it to at it.

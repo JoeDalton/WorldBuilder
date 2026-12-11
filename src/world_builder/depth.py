@@ -53,8 +53,9 @@ from panda3d.core import (
     RenderState,
 )
 
-from world_builder.post import NATIVE, PostChain, RenderSettings, target_texture
+from world_builder.post import NATIVE, PostChain, RenderSettings
 from world_builder.utils import filled
+from world_builder.utils.panda import offscreen_buffer, render_target
 
 #: Camera bit of the objects' shadow map's camera
 #: (:class:`world_builder.shadows.casters.CasterMap`): render is hidden from
@@ -415,25 +416,21 @@ class ReversedDepthCamera:
         from panda3d.core import (
             GraphicsOutput,
             GraphicsPipe,
-            WindowProperties,
         )
 
         window = self._window
         props = scene_buffer_props(window.get_fb_properties(), self.render.msaa)
-        self._texture = target_texture("reversed_scene")
+        self._texture = render_target("reversed_scene")
         size = self.render.render_size(self._region_size())
-        buffer = self.app.graphicsEngine.make_output(
-            window.get_pipe(),
+        buffer = offscreen_buffer(
+            window,
             "reversed_scene",
             window.get_sort() + SCENE_SORT,
             props,
-            WindowProperties.size(*size),
+            size,
             GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_resizeable,
-            window.get_gsg(),
-            window,
+            "no float-depth scene buffer could be made",
         )
-        if buffer is None:
-            raise RuntimeError("no float-depth scene buffer could be made")
         buffer.add_render_texture(
             self._texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
         )

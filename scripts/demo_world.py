@@ -99,7 +99,7 @@ from world_builder.post import (  # noqa: E402
 )
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import SECTIONS, WorldSettings  # noqa: E402
-from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
+from world_builder.utils.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.world_file import shipped_start  # noqa: E402
 
 DEFAULT_WORLD = tools.DEFAULT_WORLD

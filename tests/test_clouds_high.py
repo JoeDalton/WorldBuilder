@@ -107,15 +107,14 @@ from world_builder.clouds.synoptic.systems import Kind, intensity, position
 from world_builder.clouds.weather import (
     WeatherSpec,
     cirrus_cover_map,
-    sample_cube,
     stream_function,
     stream_table,
     stream_vortices,
     upper_wind,
 )
-from world_builder.sky.starfield import cube_directions
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon, latlon
 from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon, latlon
+from world_builder.utils.cube_map import cube_directions, sample_cube
 
 R = 600e3
 SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"
@@ -345,8 +344,8 @@ def test_an_eclipse_darkens_the_marched_clouds(window, weather, high):
     from world_builder.clouds.planet import PlanetClouds
     from world_builder.depth import ReversedDepthCamera, planet_far
     from world_builder.shadows import MAX_SHADOW_BODIES
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
 
     over = Feature(0.0, -30e3, 25e3, "cirrus", 0.9)
     spec = GeneraSpec(
@@ -429,8 +428,8 @@ def test_the_high_layer_renders_only_when_covered(window, weather, genus):
     from world_builder.clouds.cloud import CloudSettings
     from world_builder.clouds.planet import PlanetClouds
     from world_builder.depth import ReversedDepthCamera, planet_far
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
 
     over = Feature(0.0, -30e3, 25e3, genus or "cirrus", 0.9)  # over the stratus deck
     spec = GeneraSpec(
@@ -495,8 +494,8 @@ def test_the_march_draws_the_weather_cirrus(window, weather):
     from world_builder.clouds.planet import PlanetClouds
     from world_builder.clouds.weather import cirrus_cover_map
     from world_builder.depth import ReversedDepthCamera, planet_far
-    from world_builder.sky.starfield import cube_directions
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.cube_map import cube_directions
 
     cover = cirrus_cover_map(weather)
     dirs = cube_directions(cover.shape[1]).reshape(-1, 3)
@@ -803,8 +802,8 @@ def test_the_gpu_wind_is_the_upper_wind(wind_spec):
     planet frame, its alpha the stream function; read off the cube as the
     GPU filters it, the direction within a few degrees of the CPU's
     everywhere the wind blows."""
-    from world_builder.clouds.weather import sample_cube
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.utils.chart import TangentFrame
+    from world_builder.utils.cube_map import sample_cube
 
     cube = high_wind_cube(wind_spec, 64)
     assert cube.shape == (6, 64, 64, 4) and cube.dtype == np.float32
@@ -833,7 +832,7 @@ def test_the_gpu_wind_is_the_upper_wind(wind_spec):
 def test_the_wind_turns_over_the_planet(wind_spec):
     """Not one jet axis: the wind's direction varies (around the lows),
     so the streaks curve with it."""
-    from world_builder.sky.starfield import cube_directions
+    from world_builder.utils.cube_map import cube_directions
 
     dirs = cube_directions(16).reshape(-1, 3)
     wind, _ = upper_wind_field(wind_spec, dirs)
@@ -847,7 +846,7 @@ def test_the_wind_turns_over_the_planet(wind_spec):
 
 
 def test_a_spec_s_wind_is_uniform_at_the_focus(weather):
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.utils.chart import TangentFrame
 
     spec = GeneraSpec(weather, focus_deg=(10.0, 20.0), wind=(0.0, 0.8))
     frame = TangentFrame.at(10.0, 20.0)
@@ -862,8 +861,8 @@ def test_the_cirrus_weather_is_the_marchs_only_when_asked(weather):
     compiles the high layer, and the weather's cirrostratus its channel 2
     (genera.WEATHER_GENERA); without it the cirrus has only its features'
     coverage (none in the demo's default)."""
-    from world_builder.clouds.weather import cirrus_cover_map, sample_cube
-    from world_builder.sky.starfield import cube_directions
+    from world_builder.clouds.weather import cirrus_cover_map
+    from world_builder.utils.cube_map import cube_directions, sample_cube
 
     plain = GeneraSpec(weather)
     assert high_genera(plain, covered=True) == []
@@ -1028,7 +1027,7 @@ def test_the_heads_are_fibrous_not_blobs(streak_sample):
     taps' fan splays the fibres there: without it the same points differ."""
     import world_builder.clouds.march as march
     from world_builder.clouds.march import CI_OFFSETS, CI_TUFT, cirrus_flow
-    from world_builder.clouds.noise import sample_volume
+    from world_builder.noise.volumes import sample_volume
 
     volume, q, psi, along, across = streak_sample
     core = (
@@ -1061,7 +1060,7 @@ def test_the_heads_are_fibrous_not_blobs(streak_sample):
 def _eight_bit(cube, dirs):
     """A cube map's hardware filter: sample_cube with its weights rounded
     to 1/256 of a texel (as NVIDIA's linear filter keeps them)."""
-    from world_builder.sky.starfield import directions_to_texels
+    from world_builder.utils.cube_map import directions_to_texels
 
     size = cube.shape[1]
     face, row, column = directions_to_texels(dirs, size)
@@ -1080,11 +1079,11 @@ def test_the_stream_function_is_read_without_steps(wind_spec):
     """Up close the cirrus's fibres stair-stepped: the stream function (the
     across-the-wind coordinate) came through a cube map's hardware filter,
     whose 8-bit weights step it by 1/256 of a 7 km texel. The shader blends
-    the texels in float (highWindAt, as weather.sample_cube): across the
+    the texels in float (highWindAt, as utils.cube_map.sample_cube): across the
     wind in 2 m steps, the stream function changes by speed x 2 m each step
     (within a tenth), where the 8-bit filter holds it, then jumps."""
-    from world_builder.clouds.weather import sample_cube
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.utils.chart import TangentFrame
+    from world_builder.utils.cube_map import sample_cube
 
     cube = high_wind_cube(wind_spec, 128)
     frame = TangentFrame.at(*wind_spec.focus_deg)

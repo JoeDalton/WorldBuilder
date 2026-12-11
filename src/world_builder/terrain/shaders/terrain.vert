@@ -19,7 +19,7 @@ in float liquid;        // the level of a river or lake near it, metres above se
                         // on its banks (far below any ground: none; rivers.DRY)
 
 #pragma include "../../ocean/shaders/swell.glsl"
-#pragma include "cube_faces.glsl"
+#pragma include "../../shaders/cube_faces.glsl"
 #pragma include "forest_table.glsl"
 
 uniform mat4 p3d_ModelViewProjectionMatrix;

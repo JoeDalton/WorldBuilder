@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from world_builder.terrain.chart import BodyChart
+from world_builder.utils.chart import BodyChart
 from world_builder.world_file import (
     SHIPPED_PLANETS,
     WORLDS_PATH,

@@ -26,17 +26,10 @@ import itertools
 
 import numpy as np
 
-from world_builder.terrain.noise import (
-    _hash,
-    _mix_seed,
-    fbm,
-    octave_frame,
-    octave_weight,
-    simplex3,
-    smoothstep,
-    warp,
-)
+from world_builder.noise.hashing import lattice_hash, mix_seed, unit53
+from world_builder.noise.simplex import fbm, octave_frame, octave_weight, simplex3, warp
 from world_builder.terrain.strata import Strata
+from world_builder.utils.maths import smoothstep
 
 _MASK21 = np.uint64((1 << 21) - 1)
 
@@ -189,10 +182,12 @@ def cells(
     """
     u = points / size
     base = np.floor(u).astype(np.int64)
-    mixed = _mix_seed(seed)
+    mixed = mix_seed(seed)
     offsets = np.array(list(itertools.product((-1, 0, 1), repeat=3)), dtype=np.int64)
     cell = base[:, None, :] + offsets[None, :, :]  # (N, 27, 3)
-    h = _hash(cell[..., 0].ravel(), cell[..., 1].ravel(), cell[..., 2].ravel(), mixed)
+    h = lattice_hash(
+        cell[..., 0].ravel(), cell[..., 1].ravel(), cell[..., 2].ravel(), mixed
+    )
     jitter = np.stack(
         [
             ((h >> np.uint64(shift)) & _MASK21).astype(np.float64)
@@ -214,8 +209,9 @@ def cells(
     to_bisector[rows, nearest] = np.inf
     edge = to_bisector.min(axis=1)
     cell1 = cell[rows, nearest]
-    ident = _hash(cell1[:, 0], cell1[:, 1], cell1[:, 2], _mix_seed(seed + 1))
-    ident = (ident >> np.uint64(11)).astype(np.float64) / float(1 << 53)
+    ident = unit53(
+        lattice_hash(cell1[:, 0], cell1[:, 1], cell1[:, 2], mix_seed(seed + 1))
+    )
     return np.sqrt(best1) * size, edge * size, ident
 
 

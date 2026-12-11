@@ -28,10 +28,11 @@ from world_builder.clouds.noise import (
     hp_blend,
     swirl_points,
 )
-from world_builder.clouds.synoptic.fields import _tangent_basis, wind
+from world_builder.clouds.synoptic.fields import POLE_EAST, wind
 from world_builder.clouds.synoptic.presets import Preset, WeatherPin
 from world_builder.clouds.synoptic.state import synoptic_state
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon
+from world_builder.utils.maths import east_north_many
 from world_builder.world_file import WORLDS_PATH, parse_world
 
 STORM = (15.0, 51.0)
@@ -87,7 +88,7 @@ def test_the_low_swirl_is_the_storms_gradient_wind(stormy, swirl):
         u = _grid()[k]
         angle = u * swirl.reach
         ring = _ring(eye, angle)
-        east, north = _tangent_basis(ring)
+        east, north = east_north_many(ring, POLE_EAST)
         w = wind(ring, state.systems, state.scales, state.t, surface=False)
         v = w[:, :1] * east + w[:, 1:] * north
         tangent = np.cross(eye, ring)
@@ -156,7 +157,7 @@ def test_the_coverage_holds_near_the_eye_as_the_clouds_turn(stormy, swirl):
     """The blended field's coverage over the bands, 0 to 2 hours: as the
     static field's (the pattern stays; the clouds flow through it)."""
     from world_builder.clouds.field_setup import _noise
-    from world_builder.clouds.noise import fbm
+    from world_builder.clouds.noise import volume_fbm
 
     volume = _noise(7)
     field = DensityField(noise_scale=(2e-3, 2e-3, 2e-3))
@@ -169,15 +170,16 @@ def test_the_coverage_holds_near_the_eye_as_the_clouds_turn(stormy, swirl):
         np.cos(az)[:, None] * east + np.sin(az)[:, None] * north
     )
     p = d * (stormy.planet.radius_m + 1500.0)
-    mean = float(np.mean(fbm(volume, field_coords(p, field), field)))
-    threshold = float(np.quantile(fbm(volume, field_coords(p, field), field), 0.4))
+    mean = float(np.mean(volume_fbm(volume, field_coords(p, field), field)))
+    values = volume_fbm(volume, field_coords(p, field), field)
+    threshold = float(np.quantile(values, 0.4))
     covers = []
     for t in np.linspace(0.0, 7200.0, 13):
         tau_a, tau_b, w_a, w_b = swirl_phases(t)
-        a = fbm(
+        a = volume_fbm(
             volume, field_coords(p, replace(field, swirl=(tau_a, (swirl.low,)))), field
         )
-        b = fbm(
+        b = volume_fbm(
             volume, field_coords(p, replace(field, swirl=(tau_b, (swirl.low,)))), field
         )
         covers.append(np.mean(hp_blend(a, b, w_a, w_b, mean) > threshold))

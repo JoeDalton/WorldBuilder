@@ -14,13 +14,10 @@ import numpy as np
 import pytest
 from panda3d.core import NodePath
 
-from world_builder.clouds.weather import sample_cube
 from world_builder.shadows import SUN_ANGULAR_RADIUS
-from world_builder.sky.starfield import cube_directions
 from world_builder.terrain.shadow_map import (
     NO_CEILING,
     ShadowMap,
-    _bilinear,
     ceiling_cube,
     chart_nodes,
     global_reach,
@@ -28,20 +25,21 @@ from world_builder.terrain.shadow_map import (
     terrain_visibility,
 )
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils.cube_map import cube_directions, sample_cube
+from world_builder.utils.maths import bilinear
 from world_builder.world_file import load_planet
-
-#: sun.glsl, which shadows.glsl includes (pasted in its place here)
-SUN_GLSL = (
-    Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
-).read_text()
-SUN_INCLUDE = '#pragma include "../../shaders/sun.glsl"'
-
 
 R = 600e3
 SIZE = 512
 #: A flat-topped peak: 3 km high, 6 km in radius, over the direction PEAK.
 PEAK = np.array([0.3, 0.2, 0.93]) / np.linalg.norm([0.3, 0.2, 0.93])
 TOP, WIDE = 3000.0, 6e3
+
+
+#: shadows.glsl, included by its path (its own includes resolve beside it)
+SHADOWS_GLSL = (
+    Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl"
+)
 
 
 def _peak(dirs):
@@ -245,12 +243,7 @@ def test_the_shader_terrain_shadow_is_the_cpus(window, baked):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    source = (
-        (Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl")
-        .read_text()
-        .replace(SUN_INCLUDE, SUN_GLSL)
-        .replace("#pragma once", "")
-    )
+    source = f'#pragma include "{SHADOWS_GLSL}"'
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 in vec3 p3d_Normal;
@@ -313,7 +306,7 @@ LOCAL = 256
 def _ridge_chart():
     """A chart at (20, 30) with a 300 m ridge along its north-south axis, and
     a sun 10 degrees up in the east (the ridge's shadow to the west)."""
-    from world_builder.terrain.chart import AzimuthalEquidistantChart
+    from world_builder.utils.chart import AzimuthalEquidistantChart
 
     chart = AzimuthalEquidistantChart(20.0, 30.0, R)
     nodes = chart_nodes(LOCAL, SPACING)
@@ -336,7 +329,7 @@ def _local_brute(chart, heights, sun, point_xy, near, far):
         q = d[None] * (R + a) + unit[None] * t[:, None]
         r = np.linalg.norm(q, axis=1)
         qx, qy = chart.from_dirs(q / r[:, None])
-        ground = _bilinear(heights, (qy + half) / SPACING, (qx + half) / SPACING)
+        ground = bilinear(heights, (qy + half) / SPACING, (qx + half) / SPACING)
         return np.all(r >= R + ground)
 
     lo, hi = -2000.0, 3000.0
@@ -354,14 +347,14 @@ def test_the_local_bake_is_a_march_toward_the_sun():
     half = 0.5 * (LOCAL - 1) * SPACING
     for west in (300.0, 800.0, 1500.0, 2000.0):
         i, j = np.array([half / SPACING]), np.array([(half - west) / SPACING])
-        baked = _bilinear(out, i, j)[0, 0]
+        baked = bilinear(out, i, j)[0, 0]
         brute = _local_brute(chart, heights, sun, (-west, 0.0), 100.0, 2340.0)
         assert baked == pytest.approx(brute, abs=20.0)
     # The far limit: the ridge farther than it shades nothing locally (the
     # flat ground nearer still counts, below the point: lit).
     short = local_ceiling(heights, chart, SPACING, sun, 100.0, 300.0)
     i, j = np.array([half / SPACING]), np.array([(half - 800.0) / SPACING])
-    assert _bilinear(short, i, j)[0, 0] < 0.0 < _bilinear(out, i, j)[0, 0] - 50.0
+    assert bilinear(short, i, j)[0, 0] < 0.0 < bilinear(out, i, j)[0, 0] - 50.0
 
 
 def test_the_local_bake_has_no_room_with_the_sun_overhead():
@@ -491,12 +484,7 @@ def test_the_shader_local_shadow_is_the_cpus(window):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    source = (
-        (Path(__file__).parents[1] / "src/world_builder/shadows/shaders/shadows.glsl")
-        .read_text()
-        .replace(SUN_INCLUDE, SUN_GLSL)
-        .replace("#pragma once", "")
-    )
+    source = f'#pragma include "{SHADOWS_GLSL}"'
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 in vec3 p3d_Normal;
@@ -762,7 +750,7 @@ def test_the_gpu_maps_twins_are_their_texels_filtered(heights):
     rng = np.random.default_rng(8)
     gy, gx = rng.uniform(0.0, LOCAL - 1.0, (2, 40))
     np.testing.assert_allclose(
-        local._gpu_twin(gy, gx, LOCAL), _bilinear(every, gy, gx), atol=1e-6
+        local._gpu_twin(gy, gx, LOCAL), bilinear(every, gy, gx), atol=1e-6
     )
 
 

@@ -22,7 +22,7 @@ from typing import Protocol
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.terrain import noise
+from world_builder.noise.native import native_library
 
 
 class _HasMass(Protocol):
@@ -57,7 +57,7 @@ class _NativeGravity:
 
 def _native() -> _NativeGravity | None:
     """:returns: the native kernel, or None (numpy runs)"""
-    library = noise.native_library()
+    library = native_library()
     return None if library is None else _NativeGravity(library.lib)
 
 

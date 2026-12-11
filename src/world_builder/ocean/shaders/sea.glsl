@@ -90,9 +90,10 @@ uniform float     uFoamStrength;
 #define NOISE_SCALE       0.01
 #define NOISE_STRENGTH    0.75
 // Means of fields that are averaged once sub-pixel (measured over the fields):
-// |swell gradient|^2 (independent of iSwellScale), and fbmNoise.
+// |swell gradient|^2 (independent of iSwellScale), and seaFbm (its hash
+// is uniform: 0.4999 over any span of the chart).
 #define SWELL_SLOPE_MS    0.1458
-#define NOISE_MEAN        0.532
+#define NOISE_MEAN        0.5
 // Foam: its break-up noise's scale (1 / metres), and the lines' mean coverage
 // (smoothstep(0.55, 0.95, 0.5 + 0.5 sin) over a period), what they fade to
 // once sub-pixel.
@@ -123,28 +124,13 @@ uniform float     uFoamStrength;
 #define FAR_SCHLICK_GAIN  0.53
 #define FRESNEL_LUT_SIZE  32.0
 
-// ---------------------------------------------------------------------------
-// Noise
-// ---------------------------------------------------------------------------
-float hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
-    return fract(p.x * p.y);
-}
+// The streaks' and the foam's noise: two octaves of noise_2d.glsl's value
+// noise, in [0, 1).
+#pragma include "../../shaders/noise_2d.glsl"
 
-float smoothNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(i + vec2(0,0)), hash(i + vec2(1,0)), u.x),
-        mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x),
-        u.y);
-}
-
-float fbmNoise(vec2 p) {
-    return smoothNoise(p) * 0.6
-         + smoothNoise(p * 2.1 + vec2(5.3, 1.7)) * 0.4;
+float seaFbm(vec2 p) {
+    return valueNoise2D(p) * 0.6
+         + valueNoise2D(p * 2.1 + vec2(5.3, 1.7)) * 0.4;
 }
 
 // ---------------------------------------------------------------------------
@@ -268,34 +254,8 @@ float flattenSlope(float s, float t) {
     return t * s / max((1.0 - t) * sqrt(1.0 + s * s) + t, 1e-6);
 }
 
-// aces_inverse (the tonemap's exact inverse) is display.glsl's.
-
-// The inverse of display.glsl's displayColour, which the reflection's clouds
-// and sky are written by (the sky's keeps its hue the same way): display
-// colour back to linear light (after exposure). Per channel (aces_inverse)
-// where the brightest channel decodes below KEEP_HUE_FROM; above, the hue
-// kept, the colour's peak from its brightest channel (grey maps to grey) and
-// its ratios from the display's; between, mixed as the encoder mixes, then
-// one correction by the colour encoded again. Per channel throughout, a lit
-// cloud's slight warmth (display red 0.95 against blue 0.85) came back as a
-// red twice its blue, near 1 where that curve is steep: the clouds'
-// reflection orange at noon. Worst error a few percent (ocean.display_inverse
-// on the CPU).
-vec3 displayInverse(vec3 display) {
-    vec3 linear = aces_inverse(display);
-    float top = max(max(display.r, display.g), display.b);
-    if (top <= 0.0) {
-        return linear;
-    }
-    float peak = aces_inverse(vec3(top)).g;
-    float keep = smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak);
-    if (keep <= 0.0) {
-        return linear;
-    }
-    linear = mix(linear, peak * pow(display / top, vec3(2.2)), keep);
-    vec3 again = displayColour(linear);
-    return linear * pow(max(display, vec3(1e-4)) / max(again, vec3(1e-4)), vec3(2.2));
-}
+// displayInverse (the reflection's display colour back to linear) is
+// display.glsl's.
 
 // ---------------------------------------------------------------------------
 // The sea's colour at a water fragment, in linear light before the
@@ -391,7 +351,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
                                        6.2831853 * NOISE_SCALE * 2.1 * footMax);
     float noise = NOISE_MEAN;
     if (noiseFade > 0.0) {
-        noise = mix(NOISE_MEAN, fbmNoise(wp * NOISE_SCALE + iTime * 0.002), noiseFade);
+        noise = mix(NOISE_MEAN, seaFbm(wp * NOISE_SCALE + iTime * 0.002), noiseFade);
     }
     float calm  = 1.0 - noise * NOISE_STRENGTH;
     N = normalize(mix(vec3(0.0, 0.0, 1.0), N, calm));
@@ -425,7 +385,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
         // (FAR_SCHLICK_GAIN: the table's fit, within ~0.1 for spreads to
         // FAR_SPREAD_MAX); the near water's as it was (farSpread = spread).
         float rough = FAR_SCHLICK_GAIN * (farSpread - spread);
-        fresnel = 0.04 + 0.96 * pow(1.0 - clamp(NdotV + rough, 0.0, 1.0), 5.0);
+        fresnel = schlick(0.04, clamp(NdotV + rough, 0.0, 1.0));
     }
 
     // The reflection: the fragment's footprint on the mirror plane, projected
@@ -473,7 +433,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
             float n = NOISE_MEAN;
             if (fade > 0.0) {
                 n = mix(NOISE_MEAN,
-                        fbmNoise(wp * FOAM_NOISE_SCALE + iTime * 0.3 * iWindDir), fade);
+                        seaFbm(wp * FOAM_NOISE_SCALE + iTime * 0.3 * iWindDir), fade);
             }
             foam *= smoothstep(0.3, 0.7, n);
         }

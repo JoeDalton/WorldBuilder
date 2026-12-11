@@ -54,7 +54,7 @@ def _sphere(n, seed=0):
 
 def test_the_noises_are_in_their_ranges():
     p = np.random.default_rng(2).uniform(-20, 20, size=(5000, 3))
-    for n in (twin.value_noise(p, 3), twin.fbm(p, 3, 3)):
+    for n in (twin.value_noise(p, 3), twin.value_fbm(p, 3, 3)):
         assert n.min() >= 0.0 and n.max() <= 1.0
 
 
@@ -62,7 +62,9 @@ def test_the_spots_cover_their_share_of_the_band():
     for cover in (0.02, 0.1):
         threshold = twin.spot_threshold(cover, 7)
         p = twin._band_points(20000, 99)  # other points of the band
-        n = twin.fbm(p * twin.SPOT_FREQUENCY, 7 + twin.SPOT_SEED, twin.SPOT_OCTAVES)
+        n = twin.value_fbm(
+            p * twin.SPOT_FREQUENCY, 7 + twin.SPOT_SEED, twin.SPOT_OCTAVES
+        )
         assert np.mean(n > threshold) == pytest.approx(cover, rel=0.15)
     assert twin.spot_threshold(0.0, 7) > 1.0  # none
 
@@ -101,7 +103,7 @@ def test_the_shader_s_hash_and_noises_are_the_twins(window, tmp_path):
         p,
     )
     np.testing.assert_allclose(got[:, 0], twin.value_noise(p, 9), atol=2e-5)
-    np.testing.assert_allclose(got[:, 1], twin.fbm(p, 9, 3), atol=2e-5)
+    np.testing.assert_allclose(got[:, 1], twin.value_fbm(p, 9, 3), atol=2e-5)
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,6 @@
 """The weather's maps round a tropical cyclone (evaluated at the genus maps'
 resolution: weather.synoptic_channels) and the seamless climate grid
-(weather.sample_padded_cube)."""
+(utils.cube_map.sample_padded_cube)."""
 
 from __future__ import annotations
 
@@ -15,15 +15,17 @@ from world_builder.clouds.weather import (
     SYNOPTIC_CHANNELS,
     _gridded_climate,
     genus_fields,
-    sample_cube,
-    sample_padded_cube,
     storm_texels,
     synoptic_channels,
     synoptic_cube,
     texel_footprint,
 )
-from world_builder.sky.starfield import padded_cube_directions
-from world_builder.terrain.chart import dirs_from_latlon
+from world_builder.utils.chart import dirs_from_latlon
+from world_builder.utils.cube_map import (
+    padded_cube_directions,
+    sample_cube,
+    sample_padded_cube,
+)
 from world_builder.world_file import WORLDS_PATH, parse_world
 
 #: Open, warm sea on the shipped planet (planet.yaml): a hurricane may live

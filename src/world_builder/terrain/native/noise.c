@@ -1,6 +1,6 @@
-/* Native noise for world_builder.terrain.noise and clouds.noise (issue #20).
+/* Native noise for world_builder.noise (simplex, volumes; issue #20).
  *
- * The same 3D simplex noise as noise.py (hash, gradients, kernel, scale),
+ * The same 3D simplex noise as noise/simplex.py (hash, gradients, kernel, scale),
  * summed over octaves per point, so a chunk's noise is one call per field
  * instead of ~150 numpy operations per octave. Python still chooses the
  * octaves: it passes each one's frame (rotation scaled by the frequency, and
@@ -23,7 +23,7 @@
 #define WB_API __attribute__((visibility("default")))
 #endif
 
-/* Bumped when a signature or a result changes; noise.py checks it. */
+/* Bumped when a signature or a result changes; noise/native.py checks it. */
 #define WB_NOISE_ABI 15
 
 static const double F3 = 1.0 / 3.0;
@@ -102,7 +102,7 @@ double wb_fbm_point(const double *p, int32_t octaves, const double *frames,
   return total;
 }
 
-/* The weighted sum of octaves, as noise.fbm before its normalisation:
+/* The weighted sum of octaves, as noise.simplex.fbm before its normalisation:
  * out = sum of weights[o] * octave o. frames: (octaves, 12); seeds: mixed. */
 WB_API void wb_fbm(const double *points, int64_t n, int32_t octaves,
                    const double *frames, const uint64_t *seeds,
@@ -142,10 +142,11 @@ WB_API void wb_ridged(const double *points, int64_t n, int32_t octaves,
   }
 }
 
-/* The clouds' noise (clouds/noise.py): one tileable octave stored as a
+/* The clouds' noise (noise/volumes.py's value_noise_volume, summed by
+ * clouds/noise.py's volume_fbm): one tileable octave stored as a
  * (size, size, size) float32 volume indexed [z][y][x], sampled as the GPU
  * samples a repeat-wrapped linear 3D texture (sample_volume), summed over
- * octaves as fbm does. The same operations in the same order as numpy:
+ * octaves as volume_fbm does. The same operations in the same order as numpy:
  * corner differences in float32, the blends in float64. */
 static double sample_volume(const float *v, int64_t size, double x, double y,
                             double z) {
@@ -178,7 +179,7 @@ static double sample_volume(const float *v, int64_t size, double x, double y,
   return c0 + (c1 - c0) * tz;
 }
 
-/* clouds.noise.fbm: octave k samples the volume at coords * scales[k] +
+/* clouds.noise.volume_fbm: octave k samples the volume at coords * scales[k] +
  * offsets[k] and adds weights[k] times it; octaves from `evaluated` on add
  * weights[k] * octave_mean instead. coords: (n, 3). */
 WB_API void wb_volume_fbm(const float *volume, int64_t size,

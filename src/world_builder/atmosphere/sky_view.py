@@ -27,22 +27,23 @@ from typing import Any
 
 from panda3d.core import (
     Camera,
-    CardMaker,
-    FrameBufferProperties,
     GraphicsOutput,
     GraphicsPipe,
     NodePath,
-    OmniBoundingVolume,
     OrthographicLens,
     PTA_int,
     SamplerState,
-    Shader,
     Texture,
-    WindowProperties,
 )
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
 from world_builder.utils import filled
+from world_builder.utils.panda import (
+    float_colour_props,
+    fullscreen_card,
+    load_shader,
+    offscreen_buffer,
+)
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The table's directions (sky_view.glsl's SKY_VIEW_SIZE): powers of two,
@@ -100,35 +101,24 @@ class SkyView:
         self.texture.set_minfilter(SamplerState.FT_linear_mipmap_linear)
         self.texture.set_wrap_u(SamplerState.WM_repeat)  # around the azimuth
         self.texture.set_wrap_v(SamplerState.WM_clamp)
-        props = FrameBufferProperties()
-        props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_color(True)
-        engine = output.get_engine()
-        self.buffer = engine.make_output(
-            output.get_pipe(),
+        self.buffer = offscreen_buffer(
+            output,
             "sky_view_bake",
             -400,  # before every camera that reads it
-            props,
-            WindowProperties.size(width, 2 * height),
+            float_colour_props(16, 16, 16, 16),
+            (width, 2 * height),
             # Its own framebuffer: a parasite of a smaller window (the
             # tests' 64 x 64) would be clipped to it.
             GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_refuse_parasite,
-            output.get_gsg(),
-            output,
+            "no offscreen buffer for the sky-view table",
         )
-        if self.buffer is None:
-            raise RuntimeError("no offscreen buffer for the sky-view table")
         self.buffer.add_render_texture(
             self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
         )
         self.buffer.set_clear_color_active(False)
         self.root = NodePath("sky_view_bake")
         self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "sky_view_bake.vert",
-                fragment=SHADER_PATH / "sky_view_bake.frag",
-            )
+            load_shader(SHADER_PATH, "sky_view_bake.vert", "sky_view_bake.frag")
         )
         bind_defaults(self.root)
         from world_builder.shadows import bind_defaults as bind_shadow_defaults
@@ -137,14 +127,7 @@ class SkyView:
         atmospheres.bind(self.root)
         atmospheres.god_ray_root(self.root)  # the sky's shafts too
         self.root.set_shader_input("uSunDir", sun)
-        maker = CardMaker("sky_view")
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-        card = self.root.attach_new_node(maker.generate())
-        card.node().set_bounds(OmniBoundingVolume())
-        card.node().set_final(True)
-        card.set_two_sided(True)
-        card.set_depth_test(False)
-        card.set_depth_write(False)
+        fullscreen_card(self.root, "sky_view")
         camera = self.root.attach_new_node(Camera("sky_view", OrthographicLens()))
         region = self.buffer.make_display_region()
         region.set_camera(camera)

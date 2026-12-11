@@ -195,7 +195,7 @@ def test_a_chunk_carries_the_far_forest_in_its_vertices():
     assert VERTEX_DTYPE.itemsize == 48
     spec = load_planet("tiny").resolved()
     grid = grid_for(spec.radius_m)
-    from world_builder.terrain.chart import dirs_from_latlon
+    from world_builder.utils.chart import dirs_from_latlon
 
     d = np.asarray(dirs_from_latlon(32.0, -147.6)).reshape(1, 3)
     face, i, j, _, _ = grid.locate(d, 2)
@@ -215,9 +215,9 @@ def test_a_chunk_carries_the_far_forest_in_its_vertices():
 
 
 def test_a_density_paint_overrides_the_procedural_density(tmp_path):
-    from world_builder.terrain.chart import AzimuthalEquidistantChart
     from world_builder.terrain.pngio import write_png
     from world_builder.terrain.stamps import DensityPaint, Placement
+    from world_builder.utils.chart import AzimuthalEquidistantChart
 
     mask = np.zeros((64, 64, 4), dtype=np.uint8)
     mask[:, :32, 3] = 255  # the west half painted bare, the rest untouched

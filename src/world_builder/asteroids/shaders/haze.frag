@@ -10,7 +10,7 @@
 // a planet's ground) dims it and adds its own light, as over the moon: a
 // ring's dark side fades into the day sky, its lit side shows through.
 
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"  // and shadows.glsl
 #pragma include "../../atmosphere/shaders/sky_view.glsl"
 #pragma include "../../shaders/depth_convention.glsl"

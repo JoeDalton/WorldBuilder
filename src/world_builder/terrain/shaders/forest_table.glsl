@@ -4,6 +4,8 @@
 // ground) and its fragment stage (the radiance). Include once per shader
 // with #pragma include.
 
+#pragma include "../../shaders/constants.glsl"
+
 uniform int   uVegOn;            // 0: no vegetation (a barren planet, off)
 // The far forest's tables (world_builder.terrain.far_forest).
 uniform sampler3D uForestTable;  // x θv, y θl, z (group 8 + λ) 16 + φ:
@@ -70,7 +72,7 @@ void forestShares(vec4 forest, vec3 up, vec3 V, vec3 L,
     float sinL = sqrt(max(1.0 - muL * muL, 0.0));
     float cosPhi = sinV * sinL > 1e-4 ? (dot(V, L) - muV * muL) / (sinV * sinL) : 1.0;
     vec3 angles = vec3(acos(muV), acos(clamp(muL, 0.0, 1.0)), acos(clamp(cosPhi, -1.0, 1.0)))
-                / vec3(1.5707963, 1.5707963, 3.1415927);
+                / vec3(0.5 * WB_PI, 0.5 * WB_PI, WB_PI);
     float cover = forestCover(forest);
     // Near the transition, the actual trees' cover for the expected one
     // (Γ / A for Λ [§7]).

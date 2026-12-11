@@ -146,6 +146,7 @@ from world_builder.terrain.shadow_map import ShadowMap
 from world_builder.terrain.terrain import Terrain
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.utils import run_all
+from world_builder.utils.maths import east_north
 
 #: Open space (a world with no body): the view's far distance, metres.
 SPACE_FAR_M = 1.0e6
@@ -2286,10 +2287,7 @@ class World:
         light = sun_light + ambient
         if body.ocean_reference is None:
             elevation = math.radians(body.look.ocean.tuned_elevation_deg)
-            east = np.cross([0.0, 0.0, 1.0], up)
-            if np.linalg.norm(east) < 1e-9:  # at a pole: any east
-                east = np.array([1.0, 0.0, 0.0])
-            east /= np.linalg.norm(east)
+            east, _ = east_north(up)
             tuned = math.sin(elevation) * up + math.cos(elevation) * east
             sun = self._sun_colour  # at the reference distance
             if body.atmosphere is not None:

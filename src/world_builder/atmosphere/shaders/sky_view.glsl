@@ -56,13 +56,13 @@ vec2 skyViewUv(int a, vec3 dir, vec3 sunDir) {
     skyViewFrame(a, sunDir, up, east, north);
     float theta = acos(clamp(dot(dir, up), -1.0, 1.0));
     float dip = skyViewDip(a);
-    float horizon = 0.5 * ATMO_PI + dip;  // from the zenith
-    float below = 0.5 * ATMO_PI - dip;    // from the horizon to the nadir
+    float horizon = 0.5 * WB_PI + dip;  // from the zenith
+    float below = 0.5 * WB_PI - dip;    // from the horizon to the nadir
     float v = theta < horizon
             ? 0.5 * (1.0 - sqrt(max(1.0 - theta / horizon, 0.0)))
             : 0.5 + 0.5 * sqrt(clamp((theta - horizon) / max(below, 1e-6), 0.0, 1.0));
     float phi = atan(dot(dir, north), dot(dir, east));
-    float u = 0.5 + 0.5 * sign(phi) * sqrt(abs(phi) / ATMO_PI);
+    float u = 0.5 + 0.5 * sign(phi) * sqrt(abs(phi) / WB_PI);
     return vec2(u, v);
 }
 
@@ -71,8 +71,8 @@ vec3 skyViewDirection(int a, vec2 uv, vec3 sunDir) {
     vec3 up, east, north;
     skyViewFrame(a, sunDir, up, east, north);
     float dip = skyViewDip(a);
-    float horizon = 0.5 * ATMO_PI + dip;
-    float below = 0.5 * ATMO_PI - dip;
+    float horizon = 0.5 * WB_PI + dip;
+    float below = 0.5 * WB_PI - dip;
     float theta;
     if (uv.y < 0.5) {
         float x = 1.0 - 2.0 * uv.y;
@@ -82,7 +82,7 @@ vec3 skyViewDirection(int a, vec2 uv, vec3 sunDir) {
         theta = horizon + below * x * x;
     }
     float s = 2.0 * uv.x - 1.0;
-    float phi = sign(s) * s * s * ATMO_PI;
+    float phi = sign(s) * s * s * WB_PI;
     return cos(theta) * up + sin(theta) * (cos(phi) * east + sin(phi) * north);
 }
 

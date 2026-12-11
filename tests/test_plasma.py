@@ -10,16 +10,15 @@ import numpy as np
 import pytest
 from panda3d.core import NodePath
 
+from world_builder.noise.hashing import hash_float
+from world_builder.noise.perlin import bolt_fbm, bolt_noise_1d
 from world_builder.plasma import (
     SHADER_PATH,
     BoltShape,
     BoltTimeline,
     PlasmaBolts,
     bolt_branches,
-    bolt_fbm,
     bolt_glow,
-    bolt_hash,
-    bolt_noise_1d,
     bolt_polyline,
     flash_glow,
     plasma_colour,
@@ -30,11 +29,11 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "world_builder"
 
 
 def test_hash_in_unit_interval_and_stable():
-    p = np.linspace(-500.0, 500.0, 2001)
-    h = bolt_hash(p)
+    p = np.repeat(np.linspace(-500.0, 500.0, 2001)[:, None], 3, axis=1)
+    h = hash_float(p)
     assert h.dtype == np.float32
     assert np.all((h >= 0.0) & (h < 1.0))
-    np.testing.assert_array_equal(h, bolt_hash(p))
+    np.testing.assert_array_equal(h, hash_float(p))
     # Not constant
     assert h.std() > 0.2
 
@@ -153,8 +152,12 @@ def test_bolts_live_their_timeline():
 def test_shader_sources():
     glsl = (SHADER_PATH / "plasma_bolt.glsl").read_text()
     assert "#ifndef PLASMA_BOLT_GLSL" in glsl
+    assert '#pragma include "noise_1d.glsl"' in glsl
+    glsl += (SHADER_PATH / "noise_1d.glsl").read_text()
+    assert '#pragma include "hash_float.glsl"' in glsl
+    glsl += (SHADER_PATH / "hash_float.glsl").read_text()
     for name in (
-        "boltHash",
+        "hashFloat",
         "boltNoise1D",
         "boltFbm",
         "boltGlow",
@@ -168,7 +171,7 @@ def test_shader_sources():
     for column in ("bolt_along", "bolt_ribbon", "bolt_branch"):
         assert f"in vec{3 if column == 'bolt_along' else 2} {column};" in vert
     # aces_inverse moved to display.glsl (displayAddLight uses it)
-    display = (SRC / "atmosphere" / "shaders" / "display.glsl").read_text()
+    display = (SRC / "shaders" / "display.glsl").read_text()
     sea = (SRC / "ocean" / "shaders" / "sea.glsl").read_text()
     assert "vec3 aces_inverse(vec3 display)" in display
     assert "vec3 aces_inverse(vec3 display)" not in sea

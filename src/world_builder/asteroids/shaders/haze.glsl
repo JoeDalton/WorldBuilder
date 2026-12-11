@@ -8,6 +8,8 @@
 // uFieldRot. Every name here starts with
 // haze (or HAZE_).
 
+#pragma include "../../shaders/constants.glsl"
+
 uniform vec3 uCamField;          // the camera, field frame
 uniform float uPixelsPerRadian;
 uniform float uMinPixels;        // the smallest diameter drawn (the budget's)
@@ -24,13 +26,7 @@ uniform float uHazeStart;        // HazeModel.start this frame
 uniform vec3 uHazeAlbedo;        // linear
 uniform float uFieldSunGain;     // the sun's gain at the field's centre (sun.glsl)
 
-const float HAZE_PI = 3.141592653589793;
 const float HAZE_INF = 1e30;
-
-float hazeSmooth(float t) {
-    t = clamp(t, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
-}
 
 // spec.Box/Sphere/Annulus.profile
 float hazeProfile(vec3 p) {
@@ -39,22 +35,22 @@ float hazeProfile(vec3 p) {
         vec3 h = uShapeSize;
         if (e > 0.0) {
             vec3 d = (h - abs(p)) / e;
-            return hazeSmooth(d.x) * hazeSmooth(d.y) * hazeSmooth(d.z);
+            return smoothstep(0.0, 1.0, d.x) * smoothstep(0.0, 1.0, d.y) * smoothstep(0.0, 1.0, d.z);
         }
         return all(lessThanEqual(abs(p), h)) ? 1.0 : 0.0;
     }
     if (uShape == 1) {
         float d = length(p);
-        return e > 0.0 ? hazeSmooth((uShapeSize.x - d) / e)
+        return e > 0.0 ? smoothstep(0.0, 1.0, (uShapeSize.x - d) / e)
                        : (d <= uShapeSize.x ? 1.0 : 0.0);
     }
     float rho = length(p.xy);
     float inner = uShapeSize.x, outer = uShapeSize.y, h = uShapeSize.z;
-    float vertical = e > 0.0 ? hazeSmooth((h - abs(p.z)) / e)
+    float vertical = e > 0.0 ? smoothstep(0.0, 1.0, (h - abs(p.z)) / e)
                              : (abs(p.z) <= h ? 1.0 : 0.0);
     float re = uEdges.y;
     float radial = re > 0.0
-        ? hazeSmooth((rho - inner) / re) * hazeSmooth((outer - rho) / re)
+        ? smoothstep(0.0, 1.0, (rho - inner) / re) * smoothstep(0.0, 1.0, (outer - rho) / re)
         : (rho >= inner && rho <= outer ? 1.0 : 0.0);
     if (uProfiled == 1) {
         float x = clamp((rho - inner) / (outer - inner), 0.0, 1.0) * 255.0;
@@ -191,7 +187,7 @@ void hazeAir(vec3 dirRender, float dist, vec3 sunDir, out vec3 transmittance,
 vec3 hazeRadianceLit(vec3 dirRender, float sunShare) {
     vec3 L = normalize(uSunDir);
     float phaseAngle = acos(clamp(dot(L, -dirRender), -1.0, 1.0));
-    float lambert = (sin(phaseAngle) + (HAZE_PI - phaseAngle) * cos(phaseAngle)) / HAZE_PI;
+    float lambert = (sin(phaseAngle) + (WB_PI - phaseAngle) * cos(phaseAngle)) / WB_PI;
     vec3 sun = uSunColour * uFieldSunGain;
     return uHazeAlbedo * (sun * ((2.0 / 3.0) * lambert * sunShare) + uAmbient);
 }
@@ -200,5 +196,5 @@ vec3 hazeRadianceLit(vec3 dirRender, float sunShare) {
 // plain encoding).
 vec3 hazeDisplay(vec3 C) {
     C *= uExposure;
-    return uTonemap == 1 ? aces_tonemap(C) : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2));
+    return displayEncode(C, uTonemap);
 }

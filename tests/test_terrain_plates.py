@@ -10,8 +10,8 @@ import pytest
 from scipy import ndimage
 
 from world_builder.terrain import biomes, landforms, strata
-from world_builder.terrain.chart import AzimuthalEquidistantChart
 from world_builder.terrain.plates import Plates, make_plates, plate_fields
+from world_builder.utils.chart import AzimuthalEquidistantChart
 
 R = 600e3
 WIDTH = 80e3

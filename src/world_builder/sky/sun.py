@@ -52,7 +52,6 @@ from panda3d.core import (
     PTA_float,
     PTA_LMatrix4f,
     PTA_LVecBase4f,
-    Shader,
 )
 
 from world_builder.magma import MagmaLook, magma_inputs
@@ -61,6 +60,7 @@ from world_builder.sky import sun_surface
 from world_builder.sky.corona import CoronaLook, shader_inputs
 from world_builder.sky.prominences import ProminenceInputs, ProminenceLook, instances
 from world_builder.utils import filled
+from world_builder.utils.panda import load_shader
 
 if TYPE_CHECKING:
     from world_builder.sky.sky import Sky
@@ -343,13 +343,7 @@ class StarImpostor:
 
         self._sky = sky
         self.node = sky.node.attach_new_node(_cap_mesh())
-        self.node.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "sun.vert",
-                fragment=SHADER_PATH / "sun.frag",
-            )
-        )
+        self.node.set_shader(load_shader(SHADER_PATH, "sun.vert", "sun.frag"))
         self.node.set_bin(SKY_BIN, SUN_DRAW_ORDER)
         # The disc's depth hides the stars behind it, and what is beyond it.
         self.node.set_depth_write(True)

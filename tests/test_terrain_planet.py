@@ -13,12 +13,6 @@ from timing import TIME_SCALE, wait_until
 
 from world_builder.terrain import biomes
 from world_builder.terrain.bench import _best_ms
-from world_builder.terrain.chart import (
-    AzimuthalEquidistantChart,
-    TangentFrame,
-    dirs_from_latlon,
-    latlon,
-)
 from world_builder.terrain.chunkgen import (
     QUADS,
     VERTEX_DTYPE,
@@ -40,6 +34,12 @@ from world_builder.terrain.planet import (
 )
 from world_builder.terrain.quadtree import UNKNOWN_BOUNDS, LodSelector
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils.chart import (
+    AzimuthalEquidistantChart,
+    TangentFrame,
+    dirs_from_latlon,
+    latlon,
+)
 from world_builder.world_file import load_planet
 
 R = 600e3

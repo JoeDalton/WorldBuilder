@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 
 from world_builder.clouds.noise import top_fraction
-from world_builder.sky.starfield import (
+from world_builder.utils.cube_map import (
     CUBE_FACES,
     cube_directions,
     directions_to_texels,

@@ -320,7 +320,7 @@ the sunlight *above any air* and the sky light, both linear.
   sunlight: see [Shadows](shadows.md).
 - **The ground's BRDF.** With `TerrainSettings.pbr` (live, a uniform), land
   is lit by the physically based BRDF the game's models take
-  (`terrain/shaders/pbr_light.glsl`, derived from panda3d-simplepbr's; see
+  (`shaders/pbr_light.glsl`, derived from panda3d-simplepbr's; see
   [Lighting on objects](object_lighting.md)): GGX, Smith-GGX visibility,
   Schlick's Fresnel, a dielectric (metal 0), the biomes' roughness and
   ambient occlusion from their texture sets, and the sky light reflected

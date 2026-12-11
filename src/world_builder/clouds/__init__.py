@@ -28,11 +28,8 @@ from world_builder.clouds.cloud import (
     scale_march,
     with_settings,
 )
-from world_builder.clouds.noise import (
-    CloudOptics,
-    DensityField,
-    build_noise_texture,
-)
+from world_builder.clouds.noise import CloudOptics, DensityField
+from world_builder.noise.volumes import build_noise_texture
 
 __all__ = [
     "CloudType",

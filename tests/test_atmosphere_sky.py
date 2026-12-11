@@ -21,12 +21,11 @@ from world_builder.sky import NEBULA_PALETTES, NebulaStyle, Sky, Starfield
 from world_builder.sky.starfield import (
     STAR_BLUE,
     STAR_RED,
-    cube_directions,
-    directions_to_texels,
     glow_texture,
     make_glow,
     make_stars,
 )
+from world_builder.utils.cube_map import cube_directions, directions_to_texels
 
 R = 600e3
 

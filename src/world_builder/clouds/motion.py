@@ -43,13 +43,11 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.clouds.noise import (
-    NOISE_SIZE,
-    OCTAVE_TURNS,
-    SWIRL_SAMPLES,
-    DensityField,
-)
-from world_builder.terrain.chart import TangentFrame
+from world_builder.clouds.noise import OCTAVE_TURNS, SWIRL_SAMPLES, DensityField
+from world_builder.noise.volumes import NOISE_SIZE
+from world_builder.utils import SUN_TOLERANCE
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.maths import cross_matrix, east_north, smoothstep
 
 #: The boil's rate by genus name, metres a second (how fast the
 #: fine detail rises through the cloud); a key not listed: DEFAULT_BOIL_MPS.
@@ -184,11 +182,7 @@ def _swirl_rings(
     eye: np.ndarray, angles: np.ndarray, azimuths: int = _SWIRL_AZIMUTHS
 ) -> np.ndarray:
     """(len(angles), azimuths, 3) unit directions on rings about *eye*"""
-    east = np.cross([0.0, 0.0, 1.0], eye)
-    if np.linalg.norm(east) < 1e-9:  # an eye at a pole
-        east = np.cross([1.0, 0.0, 0.0], eye)
-    east /= np.linalg.norm(east)
-    north = np.cross(eye, east)
+    east, north = east_north(eye, pole_east=np.cross([1.0, 0.0, 0.0], eye))
     az = np.linspace(0.0, 2.0 * math.pi, azimuths, endpoint=False)
     across = np.cos(az)[:, None] * east + np.sin(az)[:, None] * north
     d = (
@@ -203,7 +197,7 @@ def _gradient_ring_wind(obj: Any, state: Any, dirs: np.ndarray) -> np.ndarray:
     its eye (m/s; negative: clockwise), the Coriolis parameter floored as
     :func:`synoptic.fields.wind`'s."""
     from world_builder.clouds.synoptic.fields import _gradient_wind, local
-    from world_builder.terrain.chart import latlon
+    from world_builder.utils.chart import latlon
 
     scales = state.scales
     lat, _ = latlon(dirs)
@@ -231,7 +225,7 @@ def weather_swirls(weather: Any) -> tuple[Swirl, ...]:
     from world_builder.clouds.synoptic.rules import TC_REACH
     from world_builder.clouds.synoptic.state import synoptic_state
     from world_builder.clouds.synoptic.systems import Kind, intensity, position
-    from world_builder.terrain.chart import dirs_from_latlon
+    from world_builder.utils.chart import dirs_from_latlon
 
     state = synoptic_state(weather)
     storms = [
@@ -272,10 +266,9 @@ def swirl_phases(time_s: float, period: float = SWIRL_PERIOD_S) -> tuple:
     unturned."""
     a = (time_s / period) % 1.0
     b = (time_s / period + 0.5) % 1.0
-    x = np.clip(
-        (abs(2.0 * a - 1.0) - (0.5 - SWIRL_FADE)) / (2.0 * SWIRL_FADE), 0.0, 1.0
+    w_a = 1.0 - float(
+        smoothstep(0.5 - SWIRL_FADE, 0.5 + SWIRL_FADE, abs(2.0 * a - 1.0))
     )
-    w_a = 1.0 - float(x * x * (3.0 - 2.0 * x))
     return ((a - 0.5) * period, (b - 0.5) * period, w_a, 1.0 - w_a)
 
 
@@ -314,14 +307,6 @@ def weather_winds(wind: CloudWind, weather: Any, frame: TangentFrame) -> Winds:
     )
 
 
-def rotation(axis: ArrayLike, angle: float) -> np.ndarray:
-    """:returns: the 3 x 3 rotation by *angle* (radians) about unit *axis*"""
-    a = np.asarray(axis, dtype=np.float64)
-    a = a / np.linalg.norm(a)
-    k = np.array([[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]])
-    return np.eye(3) + math.sin(angle) * k + (1.0 - math.cos(angle)) * (k @ k)
-
-
 def compass(frame: TangentFrame, toward_deg: float) -> np.ndarray:
     """:returns: the unit tangent toward *toward_deg* (clockwise from north)"""
     a = math.radians(toward_deg)
@@ -333,8 +318,7 @@ def _spin_basis(up: tuple, toward: tuple) -> tuple[np.ndarray, np.ndarray]:
     """Rodrigues' K and K @ K about ``up x toward`` (unit): a turn by a is
     ``I + sin(a) K + (1 - cos(a)) K @ K``."""
     a = np.cross(np.asarray(up), np.asarray(toward))
-    a = a / np.linalg.norm(a)
-    k = np.array([[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]])
+    k = cross_matrix(a / np.linalg.norm(a))
     return k, k @ k
 
 
@@ -547,7 +531,7 @@ def genus_motion_rows(
 #: A bake (the light volume, the cloud shadow maps) is made again once the
 #: clouds turned past this since it (radians: the sun's own tolerance, since
 #: the field turning under a fixed sun is the sun turning over the field)...
-SPIN_TOLERANCE = math.radians(0.05)
+SPIN_TOLERANCE = SUN_TOLERANCE
 #: ... or octave 2 drifted this far against the rest (metres: its features
 #: are a kilometre or more), which the bake's turned chart does not follow.
 DRIFT_TOLERANCE = 150.0

@@ -26,7 +26,8 @@ from world_builder.clouds.synoptic.jets import (
     meander_slope,
 )
 from world_builder.clouds.synoptic.scales import Scales
-from world_builder.terrain.chart import dirs_from_latlon
+from world_builder.utils.chart import dirs_from_latlon
+from world_builder.utils.maths import smoothstep64
 
 _SEED_LOW = 601
 _SEED_CUTOFF = 607
@@ -117,11 +118,6 @@ class SynopticObject:
     curve: float = 0.0
 
 
-def _smoothstep(e0: float, e1: float, x):
-    u = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return u * u * (3.0 - 2.0 * u)
-
-
 def stage(obj: SynopticObject, t: float) -> float:
     """:returns: its age as a share of its life, in [0, 1]"""
     return float(np.clip((t - obj.birth) / obj.lifetime, 0.0, 1.0))
@@ -139,7 +135,7 @@ def intensity(obj: SynopticObject, t: float) -> float:
         return 0.0
     s = stage(obj, t)
     return float(
-        _smoothstep(0.0, PEAK_STAGE, s) * (1.0 - _smoothstep(PEAK_STAGE, 1.0, s))
+        smoothstep64(0.0, PEAK_STAGE, s) * (1.0 - smoothstep64(PEAK_STAGE, 1.0, s))
     )
 
 
@@ -406,7 +402,7 @@ def genesis_potential(lat, temperature, humidity, elevation) -> np.ndarray:
     return (
         np.abs(np.sin(np.radians(lat))) ** 1.5
         * np.asarray(humidity) ** 3
-        * _smoothstep(24.0, 28.0, temperature)
+        * smoothstep64(24.0, 28.0, temperature)
         * sea
     )
 

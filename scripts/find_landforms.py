@@ -21,12 +21,12 @@ from dataclasses import replace
 
 import numpy as np
 
-from world_builder.terrain.chart import (
+from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import (
     AzimuthalEquidistantChart,
     dirs_from_latlon,
     latlon,
 )
-from world_builder.terrain.planet import Planet
 from world_builder.world_file import SHIPPED_PLANETS, load_planet
 
 #: Radius of the ring a place's landform weight is averaged over, metres.

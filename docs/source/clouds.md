@@ -93,7 +93,8 @@ like:
   field's own fbm (`fbm_sigma`), so it means the same for every type and
   survives a change of octave weights. A narrow window is the entire source of
   the crisp cauliflower edge.
-- **`value_noise_volume`** and **`build_noise_texture`** generate the single
+- **`value_noise_volume`** and **`build_noise_texture`** (in
+  `world_builder.noise.volumes`) generate the single
   tileable octave the shader taps four times, as a `sampler3D`. It is not a
   baked fbm: the octaves are sampled at 1/2/7/16 with independent offsets,
   baking would freeze their relative phase, and resolving the 16x octave
@@ -196,7 +197,7 @@ rules live in the Python and in `cloud_shading.glsl` (included by the march's
 signature when broken:
 
 - **The display transform** is the sky's (`displayColour`,
-  `atmosphere/shaders/display.glsl`): ACES per channel and display gamma,
+  `shaders/display.glsl`): ACES per channel and display gamma,
   keeping the hue only above white, at the sky's exposure (0.9). With a soft
   knee instead (hue kept at every level, no gamma), the warm excess of lit
   tops seen through a long low path of air showed orange at noon, and hazed
@@ -512,7 +513,7 @@ the hurricanes' stencil, `weather._storm_stencil`): its edges, a texel or
 two wide, would otherwise step along the texels. The weather cube is read
 through a cubic B-spline over its texels (`cloud_field.glsl`'s
 `cubeBSpline`, four bilinear fetches in the face's plane; on the CPU
-`weather.sample_cube_smooth`) wherever the march, the deck, the shadows and
+`utils.cube_map.sample_cube_smooth`) wherever the march, the deck, the shadows and
 the lightning read it: a 6 km cumulonimbus on 1.85 km texels was a diamond
 from above, its contours are round. A genus is read where its coverage or
 its anvil's spread is over 0 (`weatherHolds`), so the anvil's shelf,
@@ -658,7 +659,7 @@ a **recipe genus**: one generic density, `genusRecipeDensity` in `cloud_field.gl
 its `DensityField`'s own: window, noise scale, density):
 
 - **base value**: the field's value fbm and/or Worley cells at
-  `cell_size`, mixed in by `cell_fill`, from `noise.worley_volume` (a
+  `cell_size`, mixed in by `cell_fill`, from `noise.volumes.worley_volume` (a
   tileable F1/F2 volume, 8 cells of 8 texels a side, the `cloudCells`
   texture): `noise_kind` `"worley"` reads `1 - F1` (round blobs about the
   cells' points, which merge into one mass as the coverage rises), `"cells"`
@@ -1016,7 +1017,7 @@ regular parallel bands; each part below breaks them.
 **The upper wind on the GPU** (`highWind`, `genera.high_wind_cube`): an
 RGBA32F cube 128 texels a face (7.4 km on a 600 km planet), stored as a
 2D texture array of its six faces and blended in float by the shader
-(`highWindAt`, as `weather.sample_cube`), not as a cube map: a cube map's
+(`highWindAt`, as `utils.cube_map.sample_cube`), not as a cube map: a cube map's
 hardware filter weighs its texels in 8 bits, which stepped the stream
 function by 1/256 of a texel (about 30 m) and drew the fibres as stairs
 up close. It holds the
@@ -1290,7 +1291,7 @@ cloud). Here each pixel steps along its own ray:
   found, and the visits' jitter no longer averaged out the contours where
   the grid met a cloud's surface (bands across a tower's face, strongest
   behind a thin veil). Each sample
-  is jittered within its step by a **blue noise** (`blue_noise`, a 64 x 64
+  is jittered within its step by a **blue noise** (`noise.spectral.blue_noise`, a 64 x 64
   tileable void-and-cluster texture) read at the *march's* pixel, shifted by
   which pixel of its block this frame traces (R2) and moved on by the golden
   ratio at each **visit** of the pixel (`visit_of`), not each frame: traced
@@ -1387,7 +1388,7 @@ cloud). Here each pixel steps along its own ray:
     as parallel streaks across every cloud. The first layer is also sampled
     through a rotation off the field's axes (`BILLOW_TURN`), which hides the
     value noise's lattice planes. Both layers are then **bent by a curl
-    noise** (`noise.curl_noise_volume`, 32³, the curl of three value-noise
+    noise** (`noise.volumes.curl_noise_volume`, 32³, the curl of three value-noise
     potentials; `CURL_STRENGTH` 2 of the billows' noise units, features about
     two billows across), as EVE-Redux bends its detail noise: wisps and small
     fragments curl into tufts instead of round lumps. Curl noise has no

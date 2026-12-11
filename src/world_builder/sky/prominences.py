@@ -29,6 +29,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.utils import filled
+from world_builder.utils.maths import rotate_about, smoothstep64
 
 __all__ = [
     "PROMINENCE_MAX",
@@ -231,17 +232,6 @@ class Instance:
         )
 
 
-def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
-def _rotate(v: np.ndarray, axis: np.ndarray, angle: float) -> np.ndarray:
-    """Rodrigues: *v* turned by *angle* about the unit *axis*."""
-    c, s = math.cos(angle), math.sin(angle)
-    return v * c + np.cross(axis, v) * s + axis * float(axis @ v) * (1.0 - c)
-
-
 @functools.lru_cache(maxsize=4096)
 def _slot(look: ProminenceLook, slot: int) -> tuple[float, float]:
     """A slot's lifetime and its clock's offset, seconds."""
@@ -289,9 +279,9 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     phase = (time - start) / life
     g = _generation(look, slot, generation)
     envelope = float(
-        _smoothstep(0.0, FADE, phase) * (1.0 - _smoothstep(1.0 - FADE, 1.0, phase))
+        smoothstep64(0.0, FADE, phase) * (1.0 - smoothstep64(1.0 - FADE, 1.0, phase))
     )
-    grow = float(_smoothstep(0.0, GROWTH, phase))
+    grow = float(smoothstep64(0.0, GROWTH, phase))
     height = g["height"] * (0.25 + 0.75 * grow)
     tube = look.tube_radius_ratio * g["height"]
     twist = 0.0
@@ -300,7 +290,7 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
         height += lift
         tube *= 1.0 + lift / g["height"]
         twist = ERUPTION_TWIST * (1.0 - math.exp(-lift / (3.0 * g["height"])))
-        envelope *= 1.0 - float(_smoothstep(ERUPTION_START, ERUPTION_GONE, phase))
+        envelope *= 1.0 - float(smoothstep64(ERUPTION_START, ERUPTION_GONE, phase))
     # The feet: about their middle on the sphere, along a line turned off
     # east-west, half the span each way (exactly on the surface).
     lat, lon = g["latitude"], g["longitude"]
@@ -312,13 +302,13 @@ def _instance(look: ProminenceLook, slot: int, time: float) -> Instance:
     line = math.cos(g["tilt"]) * east + math.sin(g["tilt"]) * north
     turn = np.cross(middle, line)  # the feet turn about it
     half = 0.5 * g["span"]
-    foot_a = _rotate(middle, turn, -half)
-    foot_b = _rotate(middle, turn, half)
+    foot_a = rotate_about(middle, turn, -half)
+    foot_b = rotate_about(middle, turn, half)
     axis = (foot_b - foot_a) / np.linalg.norm(foot_b - foot_a)
     chord_half = 0.5 * float(np.linalg.norm(foot_b - foot_a))
     chord_middle = 0.5 * (foot_a + foot_b)
     # The arc's plane: the chord and the middle's up, leaned about the chord.
-    up = _rotate(middle - float(middle @ axis) * axis, axis, g["lean"])
+    up = rotate_about(middle - float(middle @ axis) * axis, axis, g["lean"])
     up /= np.linalg.norm(up)
     normal = np.cross(axis, up)
     sagitta = 1.0 + height - float(np.linalg.norm(chord_middle))
@@ -402,7 +392,7 @@ def thread_mean() -> float:
     from world_builder.magma import magma_volume
 
     h = magma_volume()[..., 3] / 255.0
-    return float(_smoothstep(THREAD_LO, THREAD_HI, h).mean())
+    return float(smoothstep64(THREAD_LO, THREAD_HI, h).mean())
 
 
 def shader_look(look: ProminenceLook) -> tuple[float, float, float, float]:
@@ -416,10 +406,11 @@ def shader_look(look: ProminenceLook) -> tuple[float, float, float, float]:
 
 
 def _threads(tex: np.ndarray, kept: ArrayLike, look: ProminenceLook) -> np.ndarray:
-    from world_builder.magma import magma_volume, sample_volume
+    from world_builder.magma import magma_volume
+    from world_builder.noise.volumes import sample_volume
 
     h = sample_volume(magma_volume(), tex)[..., 3]
-    thread = _smoothstep(THREAD_LO, THREAD_HI, h)
+    thread = smoothstep64(THREAD_LO, THREAD_HI, h)
     mean = thread_mean()
     t = (mean + (thread - mean) * kept) / mean
     return 1.0 + (t - 1.0) * look.thread_contrast
@@ -449,7 +440,7 @@ def density(
     phi = np.arctan2(x, y)
     across = look.threads_per_tube * THREAD_TEXELS / (2.0 * w)
     along = across / THREAD_ELONGATION
-    kept = _smoothstep(
+    kept = smoothstep64(
         1.5, 4.0, 2.0 * w / look.threads_per_tube / np.maximum(footprint, 1e-9)
     )
     kind = int(k[0] + 0.5)
@@ -458,8 +449,8 @@ def density(
         rho = np.hypot(x, y) - a[3]
         height = np.linalg.norm(q, axis=-1) - 1.0
         inside = (rho < 0.0) & (np.abs(phi) < foot_angle) & (height > 0.0)
-        shape = 1.0 - _smoothstep(0.0, 1.0, (np.abs(d) - 0.5 * wide) / (0.5 * wide))
-        shape = shape * _smoothstep(0.0, 1.0, -rho / (0.2 * f[1]))
+        shape = 1.0 - smoothstep64(0.0, 1.0, (np.abs(d) - 0.5 * wide) / (0.5 * wide))
+        shape = shape * smoothstep64(0.0, 1.0, -rho / (0.2 * f[1]))
         tex = nz[:3] + np.stack(
             [x * across, d * across, height * along + f[0]], axis=-1
         )
@@ -474,7 +465,7 @@ def density(
     on = (u > 0.0) & (u < 1.0)
     rho = np.hypot(x, y) - a[3]
     tube = np.hypot(rho, d)
-    shape = 1.0 - _smoothstep(0.0, 1.0, (tube - 0.5 * wide) / (0.5 * wide))
+    shape = 1.0 - smoothstep64(0.0, 1.0, (tube - 0.5 * wide) / (0.5 * wide))
     s = np.minimum(u, 1.0 - u)
     twist = nz[3] * (u - 0.5)
     cos, sin = np.cos(twist), np.sin(twist)

@@ -6,7 +6,6 @@ against the CPU twin.
 """
 
 import math
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -19,13 +18,6 @@ from world_builder.shadows import (
     bind_defaults,
     disc_coverage,
 )
-
-#: sun.glsl, which shadows.glsl includes (pasted in its place here)
-SUN_GLSL = (
-    Path(__file__).parents[1] / "src/world_builder/shaders/sun.glsl"
-).read_text()
-SUN_INCLUDE = '#pragma include "../../shaders/sun.glsl"'
-
 
 SUN = SUN_ANGULAR_RADIUS
 
@@ -273,12 +265,7 @@ def test_the_shader_eclipse_is_the_cpus(window):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    include = (
-        (SHADER_PATH / "shadows.glsl")
-        .read_text()
-        .replace(SUN_INCLUDE, SUN_GLSL)
-        .replace("#pragma once", "")
-    )
+    include = f'#pragma include "{SHADER_PATH / "shadows.glsl"}"'
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 uniform vec3 uSun;
@@ -437,12 +424,7 @@ def test_the_shader_ring_is_the_cpus(window):
     node.add_geom(geom)
     node.set_bounds(OmniBoundingVolume())
     node.set_final(True)
-    include = (
-        (SHADER_PATH / "shadows.glsl")
-        .read_text()
-        .replace(SUN_INCLUDE, SUN_GLSL)
-        .replace("#pragma once", "")
-    )
+    include = f'#pragma include "{SHADER_PATH / "shadows.glsl"}"'
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 uniform vec3 uSun;

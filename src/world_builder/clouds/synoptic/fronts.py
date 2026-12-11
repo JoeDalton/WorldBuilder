@@ -26,7 +26,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from world_builder.clouds.synoptic.scales import Scales
-from world_builder.clouds.synoptic.systems import SynopticObject, _smoothstep, stage
+from world_builder.clouds.synoptic.systems import SynopticObject, stage
+from world_builder.utils.maths import smoothstep64
 
 #: Points per front.
 SAMPLES = 33
@@ -102,21 +103,21 @@ def _bent_back(start, length: float, bend_at: float, bend: float):
 def fronts_in_radii(obj: SynopticObject, t: float) -> Fronts:
     """:func:`fronts` in units of the low's radius."""
     s = stage(obj, t)
-    grown = float(_smoothstep(0.0, 0.2, s))
+    grown = float(smoothstep64(0.0, 0.2, s))
     if obj.variant == "sk":
         triple = np.array([0.05, 0.0])
         occluded = np.zeros((0, 2))
-        bend = float(_smoothstep(0.3, 0.7, s))
+        bend = float(smoothstep64(0.3, 0.7, s))
         whole = _bent_back(triple, 1.5 * grown + 1.0 * bend, 1.0, 150.0 * _DEG)
         steps = np.cumsum(np.r_[0.0, np.linalg.norm(np.diff(whole, axis=0), axis=1)])
         k = max(int(np.searchsorted(steps, 1.0, side="right")), 2)
         warm, bent = whole[:k], whole[k - 1 :]
         if len(bent) < 2:
             bent = np.zeros((0, 2))
-        fracture = 0.4 * float(_smoothstep(0.3, 0.6, s))
+        fracture = 0.4 * float(smoothstep64(0.3, 0.6, s))
         cold = arc(triple, -90.0 * _DEG, -16.0 * _DEG, 2.5 * grown + fracture, fracture)
     else:
-        wrap = float(_smoothstep(0.35, 0.9, s))
+        wrap = float(smoothstep64(0.35, 0.9, s))
         occluded = arc((0.0, 0.0), -20.0 * _DEG, 60.0 * _DEG, max(1.2 * wrap, 1e-3))
         triple = occluded[-1].copy()
         warm = arc(triple, -10.0 * _DEG, -10.0 * _DEG, 1.5 * grown)

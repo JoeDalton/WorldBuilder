@@ -44,6 +44,7 @@ from world_builder.clouds.genera import (
     GeneraSpec,
     _feature_dirs,
 )
+from world_builder.noise.hashing import key_hash
 from world_builder.plasma import BoltBranch, BoltShape, BoltTimeline, bolt_branches
 
 __all__ = [
@@ -109,7 +110,7 @@ def storm_sites(genera: GeneraSpec, base_m: float, top_m: float) -> list[StormSi
     """
     from world_builder.clouds.synoptic.presets import THUNDERSTORM_RADIUS, Preset
     from world_builder.clouds.synoptic.scales import Scales
-    from world_builder.terrain.chart import dirs_from_latlon
+    from world_builder.utils.chart import dirs_from_latlon
 
     sites: list[StormSite] = []
     radius = genera.weather.planet.radius_m
@@ -202,7 +203,7 @@ class Strike:
 
     def branches(self, shape: BoltShape) -> list[BoltBranch]:
         """Its channels, relative to :attr:`top` (:func:`bolt_branches`)."""
-        seed = int(_hash(*self.key, 9.0) * 2**31)
+        seed = int(key_hash(*self.key, 9.0) * 2**31)
         return bolt_branches(np.zeros(3), self.bottom - self.top, shape, seed)
 
 
@@ -219,16 +220,6 @@ class Flash:
     position: np.ndarray
     size: float
     light: tuple[float, float, float]
-
-
-def _hash(*keys: float) -> float:
-    """A number in [0, 1) for *keys* (a slot's): stable across runs (not
-    Python's salted hash)."""
-    x = 0.0
-    for k in keys:
-        x = math.sin(x * 12.9898 + float(k) * 78.233 + 37.719) * 43758.5453
-        x -= math.floor(x)
-    return x
 
 
 def _tangent_frame(up: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -307,21 +298,23 @@ class LightningScheduler:
     def _make_strike(
         self, site: StormSite, channel: int, slot: int, shift: float
     ) -> Strike | None:
-        if _hash(site.index, channel, slot, 1.0) >= self.rates.strike_chance:
+        if key_hash(site.index, channel, slot, 1.0) >= self.rates.strike_chance:
             return None
         period = self.rates.strike_period
         # Somewhere in the slot (not all on its beat)
-        start = shift + (slot + 0.8 * _hash(site.index, channel, slot, 2.0)) * period
+        start = shift + (slot + 0.8 * key_hash(site.index, channel, slot, 2.0)) * period
         east, north = self._frames[id(site)]
-        angle = 2.0 * math.pi * _hash(site.index, channel, slot, 3.0)
-        reach = 0.6 * site.radius_m * math.sqrt(_hash(site.index, channel, slot, 4.0))
+        angle = 2.0 * math.pi * key_hash(site.index, channel, slot, 3.0)
+        reach = (
+            0.6 * site.radius_m * math.sqrt(key_hash(site.index, channel, slot, 4.0))
+        )
         across = reach * (math.cos(angle) * east + math.sin(angle) * north)
         up = site.centre
         top = up * (self.radius + 0.9 * site.base_m) + across
         # Its foot strays from under its top, up to a third of its height.
         height = 0.9 * site.base_m - self.ground_m
-        lean = 2.0 * math.pi * _hash(site.index, channel, slot, 5.0)
-        stray = height / 3.0 * _hash(site.index, channel, slot, 6.0)
+        lean = 2.0 * math.pi * key_hash(site.index, channel, slot, 5.0)
+        stray = height / 3.0 * key_hash(site.index, channel, slot, 6.0)
         foot_across = across + stray * (math.cos(lean) * east + math.sin(lean) * north)
         foot_dir = up * self.radius + foot_across
         foot_dir /= np.linalg.norm(foot_dir)
@@ -349,9 +342,9 @@ class LightningScheduler:
         out: list[Flash] = []
         for site in self.sites:
             second = math.floor(time_s)
-            if _hash(site.index, second, 7.0) < rates.internal_chance:
+            if key_hash(site.index, second, 7.0) < rates.internal_chance:
                 jump = math.floor(time_s * rates.internal_rate)
-                h = [_hash(site.index, jump, 8.0 + k) for k in range(4)]
+                h = [key_hash(site.index, jump, 8.0 + k) for k in range(4)]
                 east, north = self._frames[id(site)]
                 angle = 2.0 * math.pi * h[0]
                 off = 0.5 * site.radius_m * math.sqrt(h[1])

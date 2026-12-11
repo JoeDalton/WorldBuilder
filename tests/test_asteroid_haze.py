@@ -29,7 +29,7 @@ from world_builder.asteroids.spec import (
     ShapeSpec,
     Sphere,
 )
-from world_builder.ocean.ocean import aces_tonemap
+from world_builder.utils.display import aces_tonemap
 
 
 def test_a_lambert_sphere_is_dark_against_the_sun():

@@ -12,16 +12,16 @@ import pytest
 import world_builder
 from world_builder.terrain import materials
 from world_builder.terrain.biomes import BIOMES, ROCK
-from world_builder.terrain.chart import (
-    AzimuthalEquidistantChart,
-    TangentFrame,
-)
 from world_builder.terrain.chunkgen import VERTS, generate_chunk
 from world_builder.terrain.cubesphere import face_dirs
 from world_builder.terrain.planet import Planet
 from world_builder.terrain.pngio import read_image, write_png
 from world_builder.terrain.query import TerrainQuery
 from world_builder.terrain.stamps import Paint, Placement, Stamp
+from world_builder.utils.chart import (
+    AzimuthalEquidistantChart,
+    TangentFrame,
+)
 from world_builder.world_file import load_planet, parse_world
 
 #: The home planet's reference point: a coast, with a range to the south.

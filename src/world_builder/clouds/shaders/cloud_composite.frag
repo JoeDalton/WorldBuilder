@@ -1,7 +1,7 @@
 #version 330
 
 #pragma include "../../shaders/depth_convention.glsl"
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "cloud_flash.glsl"
 // Lays the raymarch (clouds.march) over the view, premultiplied "over", at
 // the cloud's own depth: the scene's depth test then hides it behind anything
@@ -35,9 +35,7 @@ void main() {
     // (p3d_ProjectionMatrix holds the GSG's 0-1 remap under clip control:
     // its near plane is the convention's too, but at 0 in standard 0-1 depth,
     // which no camera uses.)
-    vec4 near = p3d_ProjectionMatrixInverse * vec4(vNdc, depthNearZ(), 1.0);
-    vec4 far = p3d_ProjectionMatrixInverse * vec4(vNdc, depthFarNdc(), 1.0);
-    vec3 dir = normalize(far.xyz / far.w - near.xyz / near.w);
+    vec3 dir = depthViewRay(p3d_ProjectionMatrixInverse, vNdc);
     vec4 clip = p3d_ProjectionMatrix * vec4(dir * distance, 1.0);
     // Just off the cleared depth, or a cloud at the far plane fails the test.
     float depth = depthOffClear(clamp(depthWindow(clip), 0.0, 1.0));

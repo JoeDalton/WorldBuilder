@@ -1,32 +1,20 @@
-"""Small helpers shared by the ocean, the clouds, the shadows and the
-fields: numbers, filled arrays, work spread over frames."""
+"""Helpers shared by the features (the ocean, the clouds, the sky, the
+terrain, the asteroids...): numbers, filled arrays, work spread over frames.
 
+The submodules hold the rest: :mod:`.maths` (steps, rotations, frames,
+spreads of directions), :mod:`.chart` (latitude, longitude, local maps),
+:mod:`.cube_map` (cube maps' texels and lookups), :mod:`.display` (the
+display transform's CPU twin), :mod:`.panda` (shaders, offscreen buffers,
+fullscreen cards, textures, cull bins)."""
+
+import functools
 import math
 import time
+import typing
 from collections.abc import Generator, Iterator
 from typing import Any
 
 import numpy as np
-
-
-def magnitude(vector: np.ndarray) -> float:
-    """
-    Returns the Euclidean norm (magnitude) of vector: a 2D screen-space
-    vector, a 3D direction/speed, or a quaternion's 4 raw components.
-
-    Plain floats and math.sqrt instead of np.linalg.norm, which is far slower
-    on tiny vectors.
-    """
-    if len(vector) == 3:
-        x, y, z = vector[0], vector[1], vector[2]
-        return math.sqrt(x * x + y * y + z * z)
-    if len(vector) == 2:
-        x, y = vector[0], vector[1]
-        return math.sqrt(x * x + y * y)
-    if len(vector) == 4:
-        x, y, z, w = vector[0], vector[1], vector[2], vector[3]
-        return math.sqrt(x * x + y * y + z * z + w * w)
-    return math.sqrt(float(np.dot(vector, vector)))
 
 
 def clamp(value: float, minimum: float, maximum: float) -> float:
@@ -35,6 +23,15 @@ def clamp(value: float, minimum: float, maximum: float) -> float:
         minimum), maximum))
     """
     return min(max(value, minimum), maximum)
+
+
+@functools.cache
+def type_hints(cls: type) -> dict[str, Any]:
+    """:returns: a class's type hints (``typing.get_type_hints``), resolved
+    once: they never change, and resolving them took ~0.3 ms a settings
+    object (the demo's HUD built 18 a refresh: a 6 ms stutter every 16
+    frames). Shared: do not change the dict."""
+    return typing.get_type_hints(cls)
 
 
 def compute_next_power_of_2(x: float) -> int:

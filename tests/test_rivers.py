@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from world_builder.config import ConfigError, from_config, to_config
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import Planet
 from world_builder.terrain.rivers import (
     DRY,
@@ -23,6 +22,7 @@ from world_builder.terrain.rivers import (
     liquid_surface,
 )
 from world_builder.terrain.volcanoes import VolcanoKind
+from world_builder.utils.chart import dirs_from_latlon
 from world_builder.world_file import load_planet
 
 #: A water river high on the earthlike planet's land at its shipped start
@@ -175,10 +175,10 @@ def test_a_bad_river_says_what(changes, message):
 
 def test_a_river_chunk_packs_the_same_natively(volcanic, monkeypatch):
     """chunk.c packs a river's surface and lifts the box as numpy does."""
-    from world_builder.terrain import noise
+    from world_builder.noise.native import native_library
     from world_builder.terrain.chunkgen import generate_chunk, planet_for
 
-    if noise.native_library() is None:
+    if native_library() is None:
         pytest.skip("the native library is not built")
     spec = volcanic.spec
     planet = planet_for(spec)

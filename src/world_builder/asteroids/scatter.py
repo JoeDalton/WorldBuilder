@@ -51,7 +51,10 @@ from world_builder.asteroids.spec import (
     KeepOut,
     Sphere,
 )
-from world_builder.terrain import noise
+from world_builder.noise import simplex
+from world_builder.noise.hashing import cell_hash, mix64, mix_seed, unit53
+from world_builder.noise.native import native_library
+from world_builder.utils.maths import fibonacci_sphere, smoothstep01
 
 #: Entries of the round chance's table over the radius.
 ROUND_TABLE = 257
@@ -87,9 +90,6 @@ _AXIS_PHI, _AXIS_W, _TUMBLE, _CONE, _RATIO, _AZIMUTH, _PHASE, _Q0 = (
 )
 _GOLDEN = np.uint64(0x9E3779B97F4A7C15)
 _CLASS_STEP = np.uint64(0xD1B54A32D192ED03)
-_MIX_1 = np.uint64(0xBF58476D1CE4E5B9)
-_MIX_2 = np.uint64(0x94D049BB133111EB)
-_UNIT = 2.0**-53
 #: The clumping noise's seed, after the field's.
 _CLUMP_SEED = 1013
 #: The 27 cells around one (itself included).
@@ -99,49 +99,19 @@ _NEIGHBOURS = np.array(
 )
 
 
-def _mix64(h: np.ndarray) -> np.ndarray:
-    """The splitmix64 finaliser (``wb_mix64``), on uint64 arrays."""
-    h = h ^ (h >> np.uint64(30))
-    h = h * _MIX_1
-    h = h ^ (h >> np.uint64(27))
-    h = h * _MIX_2
-    return h ^ (h >> np.uint64(31))
-
-
 def _draw(h: np.ndarray, index: np.ndarray | int) -> np.ndarray:
     """The 64-bit draw number *index* of hash *h*."""
     with np.errstate(over="ignore"):
-        return _mix64(h + np.asarray(index, dtype=np.uint64) * _GOLDEN)
-
-
-def _cell_hash(cells: np.ndarray, seed: np.uint64) -> np.ndarray:
-    """A cell's 64-bit hash (``cell_hash`` in scatter.c): splitmix64 chained
-    over its three indices. Not the noise's lattice hash, whose xor of
-    products collides on small coordinates (cells (-1, 1, 0) and (1, -1, 0)
-    share one), which would repeat whole cells of rocks."""
-    with np.errstate(over="ignore"):
-        h = _mix64(seed + cells[:, 0].astype(np.int64).view(np.uint64))
-        h = _mix64(h + cells[:, 1].astype(np.int64).view(np.uint64))
-        return _mix64(h + cells[:, 2].astype(np.int64).view(np.uint64))
-
-
-def _unit(bits: np.ndarray) -> np.ndarray:
-    """:returns: 64 random bits as a uniform double in [0, 1), exactly"""
-    return (bits >> np.uint64(11)).astype(np.float64) * _UNIT
-
-
-def _smoothstep01(t: np.ndarray) -> np.ndarray:
-    t = np.clip(t, 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+        return mix64(h + np.asarray(index, dtype=np.uint64) * _GOLDEN)
 
 
 @functools.cache
 def fbm_quantile(octaves: int, share: float) -> float:
-    """The value of :func:`noise.fbm` (default lacunarity and gain) that a
+    """The value of :func:`simplex.fbm` (default lacunarity and gain) that a
     share *share* of space lies below, measured over 100,000 points."""
     rng = np.random.default_rng(0xC1A3)
     points = rng.uniform(0.0, 64.0, size=(100_000, 3))
-    values = noise.fbm(points, 1.0, octaves, 0xC1A3)
+    values = simplex.fbm(points, 1.0, octaves, 0xC1A3)
     return float(np.quantile(values, share))
 
 
@@ -203,9 +173,9 @@ class _Tables:
             table[0], table[-1] = c.lo, c.hi
             tables.append(np.clip(np.maximum.accumulate(table), c.lo, c.hi))
         self.size_tables = np.stack(tables)
-        seed = noise._mix_seed(spec.seed)
+        seed = mix_seed(spec.seed)
         with np.errstate(over="ignore"):
-            self.class_seeds = _mix64(
+            self.class_seeds = mix64(
                 seed + np.arange(1, len(classes) + 1, dtype=np.uint64) * _CLASS_STEP
             )
         # Cumulative Poisson probabilities per class, out to where the tail
@@ -229,7 +199,7 @@ class _Tables:
         else:
             if clump.cluster_edge_softness <= 0.0:
                 raise ValueError("clumping softness must be positive")
-            self.clump_plan = noise._fbm_plan(
+            self.clump_plan = simplex.fbm_plan(
                 clump.scale_m, clump.octaves, spec.seed + _CLUMP_SEED, 2.0, 0.5, None
             )
             threshold = fbm_quantile(clump.octaves, 1.0 - clump.coverage)
@@ -281,8 +251,8 @@ class _Tables:
         if self.clump_plan is None:
             return np.ones(len(p))
         c = self.spec.density.clumping
-        v = noise.fbm(p, c.scale_m, c.octaves, self.spec.seed + _CLUMP_SEED)
-        return _smoothstep01((v - self.clump_low) / self.clump_width)
+        v = simplex.fbm(p, c.scale_m, c.octaves, self.spec.seed + _CLUMP_SEED)
+        return smoothstep01((v - self.clump_low) / self.clump_width)
 
     def density(self, p: np.ndarray) -> np.ndarray:
         """:returns: the share of candidates that exist, at field-frame points"""
@@ -318,8 +288,8 @@ def _candidates(tables: _Tables, cls: int, cells: np.ndarray) -> dict[str, np.nd
     exists (thinning and keep-outs), before the hard core."""
     c = tables.classes[cls]
     cells = np.asarray(cells, dtype=np.int64).reshape(-1, 3)
-    h = _cell_hash(cells, tables.class_seeds[cls])
-    counts = np.searchsorted(tables.poisson[cls], _unit(_draw(h, 0)), side="right")
+    h = cell_hash(cells, tables.class_seeds[cls])
+    counts = np.searchsorted(tables.poisson[cls], unit53(_draw(h, 0)), side="right")
     owner = np.repeat(np.arange(len(cells)), counts)
     starts = np.cumsum(counts) - counts
     m = np.arange(len(owner)) - np.repeat(starts, counts)
@@ -327,7 +297,7 @@ def _candidates(tables: _Tables, cls: int, cells: np.ndarray) -> dict[str, np.nd
     base = (1 + m * SLOTS).astype(np.uint64)
 
     def u(slot: int) -> np.ndarray:
-        return _unit(_draw(hh, base + np.uint64(slot)))
+        return unit53(_draw(hh, base + np.uint64(slot)))
 
     centre = np.empty((len(owner), 3))
     for axis in range(3):
@@ -405,7 +375,7 @@ def _attributes(tables: _Tables, cls: int, rocks: dict[str, np.ndarray]) -> np.n
     hh, base = rocks["h"], rocks["base"]
 
     def u(slot: int) -> np.ndarray:
-        return _unit(_draw(hh, base + np.uint64(slot)))
+        return unit53(_draw(hh, base + np.uint64(slot)))
 
     out["id"] = rocks["id"]
     out["cls"] = cls
@@ -603,7 +573,7 @@ class _NativeScatter:
 
 def _native() -> _NativeScatter | None:
     """:returns: the native scatter, or None (numpy runs)"""
-    library = noise.native_library()
+    library = native_library()
     return None if library is None else _NativeScatter(library.lib)
 
 
@@ -799,18 +769,9 @@ class Scatter:
             count = max(
                 8, int(math.ceil(4.0 * math.pi * shell * shell / (step * step)))
             )
-            for direction in _fibonacci_sphere(count):
+            for direction in fibonacci_sphere(count):
                 candidate = point + shell * direction
                 if self.is_clear(candidate, radius):
                     return candidate
             shell += step
         return None
-
-
-def _fibonacci_sphere(n: int) -> np.ndarray:
-    """:returns: (n, 3) unit vectors spread evenly over the sphere"""
-    i = np.arange(n) + 0.5
-    z = 1.0 - 2.0 * i / n
-    r = np.sqrt(np.maximum(0.0, 1.0 - z * z))
-    phi = math.pi * (3.0 - math.sqrt(5.0)) * i
-    return np.stack((r * np.cos(phi), r * np.sin(phi), z), axis=1)

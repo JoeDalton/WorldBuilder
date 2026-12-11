@@ -22,7 +22,7 @@ from enum import Enum
 
 import numpy as np
 
-from world_builder.clouds.synoptic.fields import frame
+from world_builder.clouds.synoptic.fields import POLE_EAST
 from world_builder.clouds.synoptic.fronts import fronts_in_radii
 from world_builder.clouds.synoptic.jets import JetWave, jet_waves, meander_amplitude
 from world_builder.clouds.synoptic.rules import instability
@@ -43,7 +43,8 @@ from world_builder.clouds.synoptic.systems import (
     low_lifetime,
     position,
 )
-from world_builder.terrain.chart import dirs_from_latlon, latlon
+from world_builder.utils.chart import dirs_from_latlon, latlon
+from world_builder.utils.maths import east_north
 
 
 class Preset(Enum):
@@ -158,7 +159,7 @@ def role_point(preset: Preset, obj: SynopticObject, t: float) -> np.ndarray:
 
 def _offset(centre: np.ndarray, metres_east: float, metres_north: float, radius: float):
     """The exponential map: *centre* moved by a tangent offset, metres."""
-    east, north = frame(centre)
+    east, north = east_north(centre, POLE_EAST)
     step = (metres_east * east + metres_north * north) / radius
     angle = float(np.linalg.norm(step))
     if angle < 1e-12:
@@ -171,7 +172,7 @@ def _local_of(
 ):
     """*point*'s gnomonic (along, poleward) coordinates round *centre*, in
     radii *r* (as :func:`fields.local` and :mod:`rules` read them)."""
-    east, north = frame(centre)
+    east, north = east_north(centre, POLE_EAST)
     depth = max(float(point @ centre), 1e-6)
     x = radius * float(point @ east) / depth
     y = radius * float(point @ north) / depth

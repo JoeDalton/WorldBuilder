@@ -254,9 +254,9 @@ def test_the_lava_shader_compiles(window):
     from timing import unbudgeted
 
     from world_builder.ocean.lava import LavaSurface
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.terrain import Terrain, TerrainSettings, _shader
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
     from world_builder.world_file import load_planet
 
     spec = load_planet("volcanic").resolved()
@@ -338,7 +338,7 @@ def test_the_far_lava_shows_the_near_lava_s_mean_colour():
     screen emits the same on average, near and far, blue included (the hot
     cracks' white)."""
     from world_builder import magma
-    from world_builder.ocean.ocean import aces_tonemap
+    from world_builder.utils.display import aces_tonemap
 
     data = load_yaml(WORLDS_PATH / "volcanic.yaml")
     look = parse_world({"bodies": [_body(lava=data["lava"])]}).bodies[0].lava

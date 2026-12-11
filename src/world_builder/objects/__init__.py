@@ -5,7 +5,7 @@ part G of the shadows' plan), not by Panda3D's fixed-function lighting.
 ``model_main.glsl`` takes the model's colour (its texture, vertex colour,
 colour scale and material's base colour) in linear light, lights it, as the
 terrain lights its ground (``object_light.glsl``) or physically based
-(``terrain/shaders/pbr_light.glsl``, see below), by:
+(``shaders/pbr_light.glsl``, see below), by:
 
 - the sunlight at each pixel (``model_light.glsl``'s ``modelSunlight``):
   through its body's air, in every world shadow (the other bodies'
@@ -37,7 +37,7 @@ Usage without a ``World`` (it does all of this)::
 
 How a model is shaded is a quality knob (:class:`ModelSettings`'s
 ``shading``): the terrain's light (:data:`SIMPLE`), or physically based,
-derived from panda3d-simplepbr's (``terrain/shaders/pbr_light.glsl``: glTF's metal and
+derived from panda3d-simplepbr's (``shaders/pbr_light.glsl``: glTF's metal and
 roughness, emission), with the models' normal maps, and the sky reflected
 from the sky-view table. One shader per tier (``model_<tier>.frag``).
 
@@ -84,6 +84,7 @@ from world_builder.lightning_light import bind_lightning_light
 from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.utils import filled
+from world_builder.utils.panda import load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 LOGGER = logging.getLogger(__name__)
@@ -106,7 +107,7 @@ __all__ = [
 #: As the terrain lights its ground (``object_light.glsl``).
 SIMPLE = 0
 #: Physically based: glTF's metal and roughness, emission
-#: (``terrain/shaders/pbr_light.glsl``, derived from panda3d-simplepbr).
+#: (``shaders/pbr_light.glsl``, derived from panda3d-simplepbr).
 PBR = 1
 #: :data:`PBR` and the models' normal maps.
 PBR_NORMAL = 2
@@ -127,8 +128,6 @@ _FRAGMENTS = {
 #: where its body gives none: the land's average, about.
 GROUND_ALBEDO = 0.2
 
-_SHADERS: dict[int, Shader] = {}
-
 
 def model_shader(shading: int = PBR_SKY) -> Shader:
     """The models' shader at a shading tier (one per tier, for all).
@@ -136,15 +135,7 @@ def model_shader(shading: int = PBR_SKY) -> Shader:
     :param shading: :data:`SIMPLE`, :data:`PBR`, :data:`PBR_NORMAL`,
         :data:`PBR_SKY` (the default, LOW to HIGH's) or :data:`PBR_FULL`
     """
-    shader = _SHADERS.get(shading)
-    if shader is None:
-        shader = Shader.load(
-            Shader.SL_GLSL,
-            vertex=SHADER_PATH / "model.vert",
-            fragment=SHADER_PATH / _FRAGMENTS[shading],
-        )
-        _SHADERS[shading] = shader
-    return shader
+    return load_shader(SHADER_PATH, "model.vert", _FRAGMENTS[shading])
 
 
 @dataclass(frozen=True)

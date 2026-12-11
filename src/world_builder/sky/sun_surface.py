@@ -19,13 +19,15 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder import magma
-from world_builder.hash_noise import fbm, hash01, pcg3d, value_noise
 from world_builder.magma import MagmaInputs
+from world_builder.noise.hashing import hash01, pcg3d
+from world_builder.noise.value import value_fbm, value_noise
+from world_builder.utils.maths import smoothstep64
 
 __all__ = [
     "chromosphere",
     "SPOT_FREQUENCY",
-    "fbm",
+    "value_fbm",
     "hash01",
     "pcg3d",
     "relief",
@@ -55,7 +57,7 @@ SPOT_SEED = 31
 def spot_band(p: ArrayLike) -> np.ndarray:
     """``sunSpotBand``: the spots' latitudes, 5 to 35 degrees."""
     z = np.abs(np.asarray(p, dtype=np.float64)[..., 2])
-    return _smoothstep(0.06, 0.12, z) * (1.0 - _smoothstep(0.52, 0.62, z))
+    return smoothstep64(0.06, 0.12, z) * (1.0 - smoothstep64(0.52, 0.62, z))
 
 
 #: Abramowitz & Stegun 7.1.26: erfc(x) = P(x) exp(-x^2) for x >= 0, within
@@ -108,7 +110,7 @@ def chromosphere(
 
 def fade_in(cell_radii: float, footprint: ArrayLike) -> np.ndarray:
     """``sunFadeIn``: a layer's share kept, its features against a pixel."""
-    return _smoothstep(1.5, 4.0, cell_radii / np.maximum(footprint, 1e-9))
+    return smoothstep64(1.5, 4.0, cell_radii / np.maximum(footprint, 1e-9))
 
 
 def surface(
@@ -133,18 +135,18 @@ def surface(
     threshold, faculae_gain, cover = spots
     band = spot_band(p)
     if cover > 0.0:
-        n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
+        n = value_fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
         penumbra_at = threshold + PENUMBRA_FROM
-        penumbra = _smoothstep(penumbra_at, penumbra_at + PENUMBRA_EDGE, n) * band
+        penumbra = smoothstep64(penumbra_at, penumbra_at + PENUMBRA_EDGE, n) * band
         umbra_at = threshold + UMBRA_FROM
-        umbra = _smoothstep(umbra_at, umbra_at + UMBRA_EDGE, n) * band
+        umbra = smoothstep64(umbra_at, umbra_at + UMBRA_EDGE, n) * band
         spotted = (1 + (0.6 - 1) * penumbra) * (1 + (0.35 - 1) * umbra)
         mean = 1.0 - band * cover * 0.5
         kept = fade_in(0.03, wide)
         darkening = (mean + (spotted - mean) * kept)[..., None]
         light = light * darkening**SPOT_COOLING
         if detail >= 2:
-            fac = _smoothstep(threshold - 0.08, threshold - 0.02, n) * band - penumbra
+            fac = smoothstep64(threshold - 0.08, threshold - 0.02, n) * band - penumbra
             fac = fac * (1.0 - mu) ** 2
             light = light + (faculae_gain * kept * np.maximum(fac, 0.0))[..., None]
     return light
@@ -158,7 +160,7 @@ def relief(light: ArrayLike) -> np.ndarray:
     """``sunRelief`` (sun.frag): the surface's light (..., 3) as shown on a
     disc large on screen, through the tonemap per channel: the hottest past
     white, the rest at their own colour and brightness (display, [0, 1])."""
-    from world_builder.ocean.ocean import aces_tonemap
+    from world_builder.utils.display import aces_tonemap
 
     light = np.asarray(light, dtype=np.float64)
     flat = light.reshape(-1, 3).T
@@ -172,7 +174,7 @@ def spot_threshold(cover: float, seed: int, samples: int = 20000) -> float:
     if cover <= 0.0:
         return 2.0  # past any fbm: none
     p = _band_points(samples, seed)
-    n = fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
+    n = value_fbm(p * SPOT_FREQUENCY, seed + SPOT_SEED, SPOT_OCTAVES)
     return float(np.quantile(n, 1.0 - min(cover, 1.0)))
 
 
@@ -182,8 +184,3 @@ def _band_points(samples: int, seed: int) -> np.ndarray:
     phi = rng.uniform(0.0, 2.0 * math.pi, samples)
     s = np.sqrt(1.0 - z * z)
     return np.stack([s * np.cos(phi), s * np.sin(phi), z], axis=1)
-
-
-def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)

@@ -17,10 +17,11 @@ from world_builder.clouds.weather import (
     WeatherSpec,
     cirrus_cover_map,
     contrast,
-    sample_cube,
     synoptic_cube,
 )
-from world_builder.terrain.chart import latlon
+from world_builder.utils import cube_map
+from world_builder.utils.chart import latlon
+from world_builder.utils.cube_map import sample_cube
 from world_builder.world_file import load_planet
 
 _DIRS = np.random.default_rng(1).normal(size=(20000, 3))
@@ -99,7 +100,7 @@ def test_the_cirrus_is_patches_not_a_veil(earth):
 def _sample_cube_smooth_tap_by_tap(cube, dirs):
     """sample_cube_smooth as it was: each of the 16 taps clamped, weighed
     and added on its own (the reference its faster form keeps to the bit)."""
-    from world_builder.sky.starfield import directions_to_texels
+    from world_builder.utils.cube_map import directions_to_texels
 
     dirs = np.asarray(dirs, dtype=np.float64)
     shape = dirs.shape[:-1]
@@ -107,7 +108,7 @@ def _sample_cube_smooth_tap_by_tap(cube, dirs):
     face, row, column = directions_to_texels(dirs.reshape(-1, 3), size)
     y, x = row - 0.5, column - 0.5
     y0, x0 = np.floor(y).astype(np.int64), np.floor(x).astype(np.int64)
-    wy, wx = weather._bspline_weights(y - y0), weather._bspline_weights(x - x0)
+    wy, wx = cube_map._bspline_weights(y - y0), cube_map._bspline_weights(x - x0)
     value = 0.0
     for j in range(4):
         rows = np.clip(y0 - 1 + j, 0, size - 1)
@@ -134,6 +135,6 @@ def test_the_smooth_cube_read_is_its_tap_by_tap_sum(channels, dtype):
         dirs = rng.normal(size=shape)
         dirs.reshape(-1, 3)[0] = (1.0, 0.999999, -0.3)  # by an edge
         a = _sample_cube_smooth_tap_by_tap(cube, dirs)
-        b = weather.sample_cube_smooth(cube, dirs)
+        b = cube_map.sample_cube_smooth(cube, dirs)
         assert a.dtype == b.dtype and a.shape == b.shape
         assert a.tobytes() == b.tobytes()

@@ -72,7 +72,6 @@ from panda3d.core import (
     LVecBase3f,
     LVecBase4f,
     NodePath,
-    OmniBoundingVolume,
     OrthographicLens,
     PTA_float,
     PTA_int,
@@ -88,7 +87,6 @@ from panda3d.core import (
     TransparencyAttrib,
     Vec3,
     Vec4,
-    WindowProperties,
 )
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
@@ -140,28 +138,19 @@ from world_builder.clouds.noise import (
     LAYER_VEC4S,
     MAX_GENERA,
     NOISE_FEATURE,
-    NOISE_SIZE,
-    WORLEY_CELLS,
     DensityField,
     GenusField,
-    _smoothstep,
-    build_cells_texture,
-    build_curl_texture,
     build_deck_light_array,
     build_deck_light_texture,
-    build_noise_texture,
     cell_means,
     cell_spreads,
     clamped_anisotropy,
-    curl_noise_volume,
     pack_genus_params,
     pack_layer_params,
     pack_recipe_cells,
     pack_recipe_frame,
     phase_weights,
     recipe_resolved,
-    sample_cells,
-    sample_volume,
 )
 from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
@@ -195,11 +184,29 @@ from world_builder.depth import (
     depth_mode_input,
     view_test,
 )
+from world_builder.noise.spectral import BLUE_NOISE_SIZE, blue_noise
+from world_builder.noise.volumes import (
+    NOISE_SIZE,
+    WORLEY_CELLS,
+    build_cells_texture,
+    build_curl_texture,
+    build_noise_texture,
+    curl_noise_volume,
+    sample_cells,
+    sample_volume,
+)
 from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.utils import Stages, filled
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.maths import smoothstep
+from world_builder.utils.panda import (
+    fullscreen_card,
+    load_shader,
+    offscreen_buffer,
+    render_target,
+)
 
 if TYPE_CHECKING:
     from world_builder.terrain.workers import ChunkExecutor
@@ -621,7 +628,7 @@ def cirrocumulus_grain_value(cells: np.ndarray, at: ArrayLike) -> np.ndarray:
     ``smoothstep(CC_GRAIN, 1 - F1)`` of the Worley cells CC_CELL metres
     across (``highSheets``)."""
     f1 = sample_cells(cells, np.asarray(at, np.float64) / CC_CELL)
-    return _smoothstep(*CC_GRAIN, 1.0 - f1)
+    return smoothstep(*CC_GRAIN, 1.0 - f1)
 
 
 @functools.cache
@@ -740,7 +747,7 @@ def cirrus_flow(
 
 def _ci_noise(volume, q, psi, across, speed, delta, size, name, window):
     coords = cirrus_flow(q, psi, across, speed, delta, size, CI_OFFSETS[name])
-    return _smoothstep(*window, sample_volume(volume, coords))
+    return smoothstep(*window, sample_volume(volume, coords))
 
 
 def _ci_strands(volume, q, psi, across, speed, warp, strands):
@@ -811,12 +818,12 @@ def cirrus_tufts(
             frayed = n + CI_HEAD_FRAY * (fibre - mean)
             head = (
                 CI_HEAD_GAIN
-                * _smoothstep(*CI_HEAD_WINDOW, frayed)
+                * smoothstep(*CI_HEAD_WINDOW, frayed)
                 * (CI_HEAD_FLOOR + (1.0 - CI_HEAD_FLOOR) * strands)
             )
         else:
             w = (1.0 - k / CI_TAPS) ** CI_TAIL_FADE
-            tail = tail + w * _smoothstep(*CI_TUFT_WINDOW, n)
+            tail = tail + w * smoothstep(*CI_TUFT_WINDOW, n)
             weights += w
     fibrous = CI_STRAND_FLOOR + (1.0 - CI_STRAND_FLOOR) * strands
     return head + CI_TAIL_GAIN * tail / weights * fibrous
@@ -868,7 +875,7 @@ def cirrus_patches(
     q = np.asarray(q, np.float64)
     warp = np.broadcast_to(np.asarray(warp, np.float64), q.shape)
     coords = cirrus_flow(q, psi, across, speed, warp, CI_PATCH, CI_OFFSETS["patch"])
-    return _smoothstep(
+    return smoothstep(
         *CI_PATCH_WINDOW,
         sample_volume(volume, coords) + CI_PATCH_COVER * np.asarray(cover),
     )
@@ -987,7 +994,7 @@ def cirrus_streaks(
         CI_FIBRE[1], along_fp
     )
     detail = detail_mean + (detail - detail_mean) * seen
-    edge = _smoothstep(0.0, CI_COVER_EDGE, np.asarray(cover, np.float64))
+    edge = smoothstep(0.0, CI_COVER_EDGE, np.asarray(cover, np.float64))
     return edge * patches * detail
 
 
@@ -1259,63 +1266,6 @@ def billow_gain(volume: np.ndarray) -> float:
     return ridged / max(layers, 1e-6)
 
 
-#: The blue noise's side, texels (cloud_march.frag's jitter reads it repeated).
-BLUE_NOISE_SIZE = 64
-
-
-@functools.cache
-def blue_noise(size: int = BLUE_NOISE_SIZE, sigma: float = 1.9) -> np.ndarray:
-    """A tileable blue noise (void and cluster: Ulichney's): *size* x *size* in
-    [0, 1), each value once, neighbours as unlike as can be, so the march's
-    jitter has no lattice and no clumps at any scale.
-
-    :returns: (size, size) float32, the ranks over their count
-    """
-    n = size * size
-    axis = np.minimum(np.arange(size), size - np.arange(size))
-    kernel = np.exp(-(axis[:, None] ** 2 + axis[None, :] ** 2) / (2.0 * sigma**2))
-    spectrum = np.fft.rfft2(kernel)
-
-    def energy(pattern: np.ndarray) -> np.ndarray:
-        return np.fft.irfft2(np.fft.rfft2(pattern) * spectrum, s=pattern.shape)
-
-    def shifted(y: int, x: int) -> np.ndarray:
-        return np.roll(kernel, (y, x), axis=(0, 1))
-
-    rng = np.random.default_rng(3)
-    pattern = np.zeros((size, size))
-    ones = max(n // 10, 1)
-    pattern.flat[rng.choice(n, ones, replace=False)] = 1.0
-    field = energy(pattern)
-    # Relax: the tightest cluster's point moves to the largest void, until it
-    # lands where it was.
-    for _ in range(4 * n):
-        tight = int(np.argmax(np.where(pattern > 0, field, -np.inf)))
-        pattern.flat[tight] = 0.0
-        field -= shifted(*divmod(tight, size))
-        void = int(np.argmin(np.where(pattern > 0, np.inf, field)))
-        pattern.flat[void] = 1.0
-        field += shifted(*divmod(void, size))
-        if void == tight:
-            break
-    rank = np.zeros(n)
-    # The ones, the tightest cluster's first, rank down from their count
-    work, work_field = pattern.copy(), field.copy()
-    for r in range(ones - 1, -1, -1):
-        tight = int(np.argmax(np.where(work > 0, work_field, -np.inf)))
-        rank[tight] = r
-        work.flat[tight] = 0.0
-        work_field -= shifted(*divmod(tight, size))
-    # The rest, the largest void's first, rank up from there
-    work, work_field = pattern.copy(), field.copy()
-    for r in range(ones, n):
-        void = int(np.argmin(np.where(work > 0, np.inf, work_field)))
-        rank[void] = r
-        work.flat[void] = 1.0
-        work_field += shifted(*divmod(void, size))
-    return (rank.reshape(size, size) / n).astype(np.float32)
-
-
 @functools.cache
 def _cells_texture() -> Texture:
     """The recipe genera's Worley cells (``cloudCells``)."""
@@ -1474,9 +1424,7 @@ _LOADED: dict[int, Shader] = {}
 
 @functools.cache
 def _shader(vertex: str, fragment: str) -> Shader:
-    shader = Shader.load(
-        Shader.SL_GLSL, vertex=_SHADERS / vertex, fragment=_SHADERS / fragment
-    )
+    shader = load_shader(_SHADERS, vertex, fragment)
     _LOADED[shader.this] = shader
     return shader
 
@@ -1506,16 +1454,6 @@ def _node_shaders(roots: list[NodePath]) -> list[Shader]:
     return list(found.values())
 
 
-def _target(name: str, linear: bool = False) -> Texture:
-    texture = Texture(name)
-    texture.set_wrap_u(SamplerState.WM_clamp)
-    texture.set_wrap_v(SamplerState.WM_clamp)
-    filtering = SamplerState.FT_linear if linear else SamplerState.FT_nearest
-    texture.set_minfilter(filtering)
-    texture.set_magfilter(filtering)
-    return texture
-
-
 def _buffer(
     app: Any,
     output: Any,
@@ -1536,18 +1474,15 @@ def _buffer(
     if GraphicsOutput.RTP_aux_hrgba_0 in targets:
         props.set_aux_hrgba(1)
     props.set_depth_bits(24 if GraphicsOutput.RTP_depth in targets else 0)
-    buffer = app.graphicsEngine.make_output(
-        app.pipe,
+    buffer = offscreen_buffer(
+        output,
         name,
         sort,
         props,
-        WindowProperties.size(*size),
+        size,
         GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_resizeable,
-        output.get_gsg(),
-        output,
+        f"the clouds' raymarch could not make its {name} buffer",
     )
-    if buffer is None:
-        raise RuntimeError(f"the clouds' raymarch could not make its {name} buffer")
     for plane, texture in targets.items():
         buffer.add_render_texture(texture, GraphicsOutput.RTM_bind_or_copy, plane)
     return buffer
@@ -1561,15 +1496,8 @@ def _fullscreen(buffer: GraphicsOutput, name: str, shader: Shader) -> NodePath:
     scene = NodePath(f"{name}_scene")
     camera = scene.attach_new_node(Camera(f"{name}_camera", OrthographicLens()))
     buffer.make_display_region().set_camera(camera)
-    maker = CardMaker(name)
-    maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-    card = scene.attach_new_node(maker.generate())
-    card.node().set_bounds(OmniBoundingVolume())
-    card.node().set_final(True)
+    card = fullscreen_card(scene, name)
     card.set_shader(shader)
-    card.set_depth_test(False)
-    card.set_depth_write(False)
-    card.set_two_sided(True)
     return card
 
 
@@ -1578,8 +1506,8 @@ class _Resolve:
     frame's reads the other's as its history)."""
 
     def __init__(self, app: Any, output: Any, name: str, size, sort: int) -> None:
-        self.colour = _target(f"{name}_colour", linear=True)
-        self.distance = _target(f"{name}_distance", linear=True)
+        self.colour = render_target(f"{name}_colour")
+        self.distance = render_target(f"{name}_distance")
         self.buffer = _buffer(
             app,
             output,
@@ -1718,8 +1646,8 @@ class _MarchLayer:
         )
 
         # The march: one pixel of every block.
-        self.colour = _target(f"{name}_colour")
-        self.distance = _target(f"{name}_distance")
+        self.colour = render_target(f"{name}_colour", linear=False)
+        self.distance = render_target(f"{name}_distance", linear=False)
         self.buffer = _buffer(
             app,
             output,
@@ -1795,7 +1723,7 @@ class _MarchLayer:
         # a pass at the march's resolution after the resolves (it reads the
         # one written this frame), drawn only while a flash is lit
         # (set_flashing), no history.
-        self.flash = _target(f"{name}_flash", linear=True)
+        self.flash = render_target(f"{name}_flash")
         self._flash_block = filled(PTA_LVecBase2i, 1)
         self._flash_block[0] = LVecBase2i(*FLASH_BLOCK)
         self.flash_buffer = _buffer(
@@ -2582,7 +2510,7 @@ class CloudMarch:
         self._bind(self.root)
         # The clouds' shadow on the scene (bind_ground_shadow): its texture
         # kept across the passes' rebuilds, on while a pass draws it.
-        self._ground_texture = _target("cloud_ground_shadow")
+        self._ground_texture = render_target("cloud_ground_shadow", linear=False)
         self._ground_on = filled(PTA_int, 1)
         self._ground_binders: list[Any] = []
         self._app: Any = None

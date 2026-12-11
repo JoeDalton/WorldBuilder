@@ -39,7 +39,7 @@ from world_builder.asteroids.shape import (
     prototype_shape,
 )
 from world_builder.asteroids.spec import ShapeSpec
-from world_builder.terrain import noise
+from world_builder.noise import simplex
 from world_builder.terrain.biomes import BIOMES
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.terrain.planet import GridSample, face_grid
@@ -136,7 +136,7 @@ class RockBody:
         band = None if min_wavelength is None else min_wavelength / r
         surface = r * self.shape.radius(dirs, band)
         if self.spec.detail_m > 0.0:
-            surface = surface + self.spec.detail_m * noise.fbm(
+            surface = surface + self.spec.detail_m * simplex.fbm(
                 dirs * r,
                 self.spec.detail_wavelength_m,
                 DETAIL_OCTAVES,

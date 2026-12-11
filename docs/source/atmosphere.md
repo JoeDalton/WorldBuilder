@@ -564,7 +564,7 @@ knee kept the hue at every level and wrote linear light with no display
 gamma, so the warm excess stayed saturated and no tint was softened (a
 blue/red ratio of 0.87 displayed as 0.87, not 0.94). Hazed cloud never met
 the sky's colour behind it either. Planet clouds now take the sky's own
-transform (`displayColour` in `atmosphere/shaders/display.glsl`): ACES per
+transform (`displayColour` in `shaders/display.glsl`): ACES per
 channel up to white, keeping the hue above it, then the display gamma, at the
 sky's exposure (0.9). Their sunlight now takes the air's whole reddening
 (`cloudSunTint`): the half it took before showed orange only without the

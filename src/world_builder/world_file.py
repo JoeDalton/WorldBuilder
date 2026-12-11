@@ -86,8 +86,8 @@ from world_builder.config import (
 from world_builder.depth import ReversedDepthCamera
 from world_builder.perf.cpu_spans import span
 from world_builder.settings import WorldSettings
-from world_builder.terrain.chart import BodyChart
 from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils.chart import BodyChart
 from world_builder.world import (
     COLLISION_MASK,
     AutoExposureLook,

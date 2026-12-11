@@ -552,9 +552,9 @@ def test_the_native_visible_pass_is_numpys():
     """visible.c against the numpy pass: the same slots, buckets, counts,
     levels, rocks in range and big rocks near, frame after frame (the levels' hysteresis
     carried over), with two views, a far and a window still growing."""
-    from world_builder.terrain import noise
+    from world_builder.noise.native import native_library
 
-    if noise.native_library() is None:
+    if native_library() is None:
         if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
             pytest.fail("the native library is required but not built")
         pytest.skip("native library not built")

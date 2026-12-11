@@ -25,7 +25,8 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.hash_noise import value_noise
+from world_builder.noise.value import value_noise
+from world_builder.utils.maths import smoothstep64
 
 __all__ = [
     "PLUME_FREQUENCY",
@@ -145,11 +146,6 @@ def shader_inputs(look: CoronaLook) -> dict[str, tuple]:
 # ── the twins (shaders/envelope.glsl, sky/shaders/corona.glsl) ──────────────
 
 
-def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
 def envelope_arc(h: float, tc: float, top: float) -> tuple[float, float]:
     """``envelopeArc``: the angles (theta, s = h tan(theta) from the ray's
     closest approach) of the ray from the camera (tc ahead of its closest
@@ -189,8 +185,8 @@ def dipole_field(
     mu = n @ axis - look.streamer_sheet_fold * (2.0 * folds - 1.0)
     apex = r / np.maximum(1.0 - mu * mu, 1e-4)  # its field line's top
     cusp = look.cusp_radii
-    closed = 1.0 - _smoothstep(HELMET_FROM * cusp, HELMET_TO * cusp, apex)
-    sheet = np.exp(-((mu / look.streamer_sheet_half_width) ** 2)) * _smoothstep(
+    closed = 1.0 - smoothstep64(HELMET_FROM * cusp, HELMET_TO * cusp, apex)
+    sheet = np.exp(-((mu / look.streamer_sheet_half_width) ** 2)) * smoothstep64(
         0.85 * cusp, cusp, r
     )
     open_ = look.polar_hole_light * np.maximum(
@@ -229,4 +225,4 @@ def corona(
     noises = dipole_noises(dirq, look.seed)
     total = float(np.sum(weight * dipole_field(q, look, noises)))
     light = h ** (1.0 - k) * total * span / corona_beta(k)
-    return light * (1.0 - float(_smoothstep(0.7 * reach, reach, h)))
+    return light * (1.0 - float(smoothstep64(0.7 * reach, reach, h)))

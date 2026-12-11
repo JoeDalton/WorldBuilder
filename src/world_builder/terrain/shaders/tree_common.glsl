@@ -3,8 +3,9 @@
 // plant's tint, and the light on a leaf. Include once per shader with
 // #pragma include.
 
-#pragma include "../../atmosphere/shaders/display.glsl"
-#pragma include "pbr_light.glsl"
+#pragma include "../../shaders/display.glsl"
+#pragma include "../../shaders/pbr_light.glsl"
+#pragma include "../../shaders/dither.glsl"
 
 uniform vec3  uSunDir;     // toward the sun, render frame
 uniform float uExposure;
@@ -16,9 +17,9 @@ uniform int   uPbrGround;
 // A leaf's cuticle: a dielectric, between glossy and matte.
 const float LEAF_ROUGHNESS = 0.55;
 
-// Interleaved gradient noise: a stable dither per pixel, in [0, 1).
+// A stable dither per pixel, in [0, 1).
 float treeDither() {
-    return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    return interleavedGradient(gl_FragCoord.xy);
 }
 
 // The colour in linear light: the packs' textures hold a leaf's albedo as
@@ -55,5 +56,5 @@ vec4 treeColour(vec3 albedo, vec3 N, vec3 V, vec3 up, vec3 sun, vec3 sky, vec3 a
     }
     C = C * airT + airS;
     C *= uExposure;
-    return vec4(uTonemap == 1 ? aces_tonemap(C) : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+    return vec4(displayEncode(C, uTonemap), 1.0);
 }

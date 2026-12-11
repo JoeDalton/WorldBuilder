@@ -29,21 +29,22 @@ from typing import Any
 
 from panda3d.core import (
     Camera,
-    CardMaker,
-    FrameBufferProperties,
     GraphicsOutput,
     GraphicsPipe,
     LMatrix4f,
     LVecBase4f,
     NodePath,
-    OmniBoundingVolume,
     OrthographicLens,
     PTA_LMatrix4f,
-    Shader,
-    WindowProperties,
 )
 
 from world_builder.utils import filled
+from world_builder.utils.panda import (
+    float_colour_props,
+    fullscreen_card,
+    load_shader,
+    offscreen_buffer,
+)
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The atlas's texels (atmosphere.glsl's AERIAL_ATLAS).
@@ -78,22 +79,15 @@ class AerialPerspective:
         self._atmospheres = atmospheres
         self._camera = camera
         self._lens = lens
-        props = FrameBufferProperties()
-        props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_color(True)
-        engine = output.get_engine()
-        self.buffer = engine.make_output(
-            output.get_pipe(),
+        self.buffer = offscreen_buffer(
+            output,
             "aerial_bake",
             -400,  # before every camera that reads it
-            props,
-            WindowProperties.size(AERIAL_ATLAS, AERIAL_ATLAS),
+            float_colour_props(16, 16, 16, 16),
+            (AERIAL_ATLAS, AERIAL_ATLAS),
             GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_refuse_parasite,
-            output.get_gsg(),
-            output,
+            "no offscreen buffer for the aerial perspective",
         )
-        if self.buffer is None:
-            raise RuntimeError("no offscreen buffer for the aerial perspective")
         self.buffer.add_render_texture(
             atmospheres.aerial_texture,
             GraphicsOutput.RTM_bind_or_copy,
@@ -102,11 +96,7 @@ class AerialPerspective:
         self.buffer.set_clear_color_active(False)
         self.root = NodePath("aerial_bake")
         self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "aerial_bake.vert",
-                fragment=SHADER_PATH / "aerial_bake.frag",
-            )
+            load_shader(SHADER_PATH, "aerial_bake.vert", "aerial_bake.frag")
         )
         from world_builder.atmosphere import bind_defaults
         from world_builder.shadows import bind_defaults as bind_shadow_defaults
@@ -117,14 +107,7 @@ class AerialPerspective:
         atmospheres.god_ray_root(self.root)
         self._from_clip = filled(PTA_LMatrix4f, 1)
         self.root.set_shader_inputs(uSunDir=sun, uAerialFromClip=self._from_clip)
-        maker = CardMaker("aerial")
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-        card = self.root.attach_new_node(maker.generate())
-        card.node().set_bounds(OmniBoundingVolume())
-        card.node().set_final(True)
-        card.set_two_sided(True)
-        card.set_depth_test(False)
-        card.set_depth_write(False)
+        fullscreen_card(self.root, "aerial")
         bake_camera = self.root.attach_new_node(Camera("aerial", OrthographicLens()))
         self.buffer.make_display_region().set_camera(bake_camera)
 

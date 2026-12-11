@@ -53,8 +53,8 @@ from world_builder.clouds.noise import (
     with_threshold,
 )
 from world_builder.clouds.weather import WeatherSpec
-from world_builder.sky.starfield import cube_directions
-from world_builder.terrain.chart import TangentFrame
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.cube_map import cube_directions
 from world_builder.world_file import load_planet
 
 R = 600e3
@@ -341,7 +341,7 @@ def _at(genera, feature: Feature, east=0.0, north=0.0):
 
 
 def _sample(genera, direction):
-    from world_builder.clouds.weather import sample_cube
+    from world_builder.utils.cube_map import sample_cube
 
     return sample_cube(genus_planes(genera), np.asarray(direction)[None])[0]
 
@@ -432,9 +432,9 @@ def test_away_from_the_features_it_is_the_weather(genera):
     from world_builder.clouds.weather import (
         SYNOPTIC_CHANNELS,
         coverage_map,
-        sample_cube,
         synoptic_cube,
     )
+    from world_builder.utils.cube_map import sample_cube
 
     dirs = cube_directions(128)
     planes = genus_planes(genera, 128)

@@ -51,7 +51,6 @@ from panda3d.core import (
     PTA_LVecBase2f,
     PTA_LVecBase3f,
     SamplerState,
-    Shader,
     Texture,
 )
 
@@ -77,6 +76,7 @@ from world_builder.terrain.materials import (
 )
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.utils import Stages, filled
+from world_builder.utils.panda import load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Texels per row of the instance and index textures (asteroid.vert).
@@ -220,13 +220,7 @@ class AsteroidField:
         parent = parent if parent is not None else app.render
         self.root = parent.attach_new_node(name)
         self.root.hide(REFLECTION_CAMERA_MASK)
-        self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "asteroid.vert",
-                fragment=SHADER_PATH / "asteroid.frag",
-            )
-        )
+        self.root.set_shader(load_shader(SHADER_PATH, "asteroid.vert", "asteroid.frag"))
         self._min_pixels = self._settings.min_pixels
         self._held_pixels = self._settings.min_pixels  # the windows' own
         self._epoch = None

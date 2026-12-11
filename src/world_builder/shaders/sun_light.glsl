@@ -7,8 +7,14 @@
 #define SUN_LIGHT_GLSL
 
 #pragma include "sun.glsl"
+#pragma include "constants.glsl"
 
-const float SUN_LIGHT_PI = 3.141592653589793;
+// The share of the sky's light a surface facing n gets (up: the local
+// vertical): a hemisphere's, 1 facing up, 0.1 facing down.
+float skyFacing(vec3 n, vec3 up) {
+    return 0.55 + 0.45 * dot(n, up);
+}
+
 
 // The sine of the sun's angular radius, as the camera sees it.
 float sunSinRadius() {
@@ -32,7 +38,7 @@ float sphereLightCosine(float NdotL, float sinRadius) {
     float sinThetaSqrtY = sinTheta * sqrt(max(1.0 - y * y, 0.0));
     float e = (NdotL * acos(clamp(y, -1.0, 1.0)) - x * sinThetaSqrtY) * s2
               + atan(sinThetaSqrtY / x);
-    return max(e, 0.0) / (SUN_LIGHT_PI * s2);
+    return max(e, 0.0) / (WB_PI * s2);
 }
 
 // The direction to the point of the sun's disc nearest the reflected ray R

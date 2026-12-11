@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 
 from world_builder.clouds.weather import WeatherSpec, coverage_at
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import TangentFrame
 from world_builder.world_file import load_planet
 
 SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"
@@ -58,7 +58,7 @@ def test_the_far_path_draws_masses_not_a_wash():
     cover = march[march.index("float macroCover(") :]
     cover = cover[: cover.index("\n}\n")]
     # Each octave fades in as the view pixel resolves it; stepped at a half
-    assert cover.count("resolved(MACRO_FEATURES") == 2
+    assert cover.count("recipeResolved(MACRO_FEATURES") == 2
     assert "smoothstep(0.5 - MACRO_EDGE, 0.5 + MACRO_EDGE" in cover
     assert "16384" in cover  # the comparison's debug bit
     density = march[march.index("float genusDensity(") :]

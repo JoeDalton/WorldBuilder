@@ -1,8 +1,8 @@
 // Plasma bolts: the glow of an electrical discharge, shared by every effect
 // that draws one (world_builder.plasma: the clouds' lightning, and a game's
 // arcs, beams and sparks). Pure functions, no uniforms; their NumPy twins are
-// world_builder.plasma's (bolt_hash, bolt_noise_1d, bolt_fbm, bolt_glow,
-// flash_glow). Include with #pragma include.
+// world_builder.plasma's (bolt_glow, flash_glow); the channel's noise is
+// noise_1d.glsl's. Include with #pragma include.
 //
 // After al-ro's "ray marched lightning with a volumetric cloud" (Shadertoy,
 // https://al-ro.github.io/projects/cloud/): a bolt is a channel displaced by
@@ -16,44 +16,10 @@
 #ifndef PLASMA_BOLT_GLSL
 #define PLASMA_BOLT_GLSL
 
+#pragma include "noise_1d.glsl"
+
 // The bolt's tint in the reference (an electric blue; the core goes white).
 const vec3 PLASMA_TINT = vec3(0.3, 0.6, 1.0);
-
-// A float hash in [0, 1) (Dave Hoskins' hash11 with the reference's scale).
-float boltHash(float p) {
-    vec3 p3 = fract(vec3(p) * 0.1031);
-    p3 += dot(p3, p3.yzx + 19.19);
-    return fract((p3.x + p3.y) * p3.z);
-}
-
-// 1D Perlin noise, about [-1, 1]: a gradient of +-1 at each integer, a
-// quintic between them.
-float boltNoise1D(float p) {
-    float i = floor(p);
-    float f = p - i;
-    float w = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
-    float g0 = (int(1e4 * boltHash(i)) & 1) == 0 ? f : -f;
-    float g1 = (int(1e4 * boltHash(i + 1.0)) & 1) == 0 ? f - 1.0 : 1.0 - f;
-    return mix(g0, g1, w) * 2.0;
-}
-
-// Octaves of boltNoise1D, each twice the frequency and half the weight, from
-// frequency 1. The octaves past the third drift with time (the reference's
-// flicker of the channel's fine kinks): time 0 holds the channel still.
-float boltFbm(float p, int octaves, float time) {
-    float total = 0.0;
-    float frequency = 1.0;
-    float amplitude = 1.0;
-    for (int i = 0; i < octaves; ++i) {
-        if (i > 2) {
-            p += 0.5 * time;
-        }
-        total += boltNoise1D(p * frequency) * amplitude;
-        amplitude *= 0.5;
-        frequency *= 2.0;
-    }
-    return total;
-}
 
 // A distance glow: (radius / distance)^power, 1 at the radius, brighter
 // inside it (the reference's getGlow, its epsilon kept).

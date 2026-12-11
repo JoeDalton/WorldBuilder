@@ -386,9 +386,9 @@ def _unsent(ch: _Channel):
 
 def _warm_up() -> None:
     """Worker-process start-up task: load what every chunk needs."""
-    from world_builder.terrain import noise
+    from world_builder.noise.native import native_noise
 
-    noise.native_noise()
+    native_noise()
 
 
 def _lower_priority(niceness: int) -> None:

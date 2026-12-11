@@ -64,15 +64,12 @@ import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
     Camera,
-    CardMaker,
-    FrameBufferProperties,
     GraphicsOutput,
     GraphicsPipe,
     LMatrix4f,
     LVecBase3f,
     LVecBase4f,
     NodePath,
-    OmniBoundingVolume,
     OrthographicLens,
     PTA_int,
     PTA_LMatrix4f,
@@ -81,7 +78,6 @@ from panda3d.core import (
     SamplerState,
     Shader,
     Texture,
-    WindowProperties,
 )
 
 from world_builder.clouds.march import band_masks, sky_bands
@@ -99,8 +95,15 @@ from world_builder.clouds.noise import (
     shadow_calibration,
 )
 from world_builder.clouds.shadow_defaults import still_swirls
-from world_builder.terrain.chart import TangentFrame, latlon
 from world_builder.utils import filled, sun_moved
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.panda import (
+    float_colour_props,
+    fullscreen_card,
+    fullscreen_maker,
+    load_shader,
+    offscreen_buffer,
+)
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: ``uGenusMotion``'s rows (cloud_field.glsl)
@@ -148,8 +151,7 @@ def light_chart(
 ) -> list[tuple[float, float, float, float]]:
     """The chart's four vec4s (cloud_field.glsl) centred under *up*: *bands*
     sky bands of :data:`SLICES` slices each."""
-    lat, lon = latlon(np.asarray(up, dtype=np.float64)[None])
-    frame = TangentFrame.at(float(lat[0]), float(lon[0]))
+    frame = TangentFrame.of(up)
     return [
         (*map(float, frame.up), float(base)),
         (*map(float, frame.east), float(reach)),
@@ -391,22 +393,15 @@ class _Atlas:
             setter(SamplerState.WM_clamp)
         self.texture.set_magfilter(SamplerState.FT_linear)
         self.texture.set_minfilter(SamplerState.FT_linear)
-        props = FrameBufferProperties()
-        props.set_rgba_bits(16, 16, 0, 0)
-        props.set_float_color(True)
-        engine = output.get_engine()
-        self.buffer = engine.make_output(
-            output.get_pipe(),
+        self.buffer = offscreen_buffer(
+            output,
             name,
             -300,  # with the shadow maps: before every camera that reads it
-            props,
-            WindowProperties.size(width, height),
+            float_colour_props(16, 16, 0, 0),
+            (width, height),
             GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_refuse_parasite,
-            output.get_gsg(),
-            output,
+            "no offscreen buffer for the clouds' light volume",
         )
-        if self.buffer is None:
-            raise RuntimeError("no offscreen buffer for the clouds' light volume")
         mode = (
             GraphicsOutput.RTM_copy_ram if to_ram else GraphicsOutput.RTM_bind_or_copy
         )
@@ -467,14 +462,8 @@ class _Volume:
         self._bind = bind
         self._holder = holder
         bind(holder)
-        maker = CardMaker(name)
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-        card = holder.attach_new_node(maker.generate())
-        card.node().set_bounds(OmniBoundingVolume())
-        card.node().set_final(True)
-        card.set_two_sided(True)
-        card.set_depth_test(False)
-        card.set_depth_write(False)
+        maker = fullscreen_maker(name)
+        card = fullscreen_card(holder, maker)
         card.set_shader(_bake_shader())
         self._sun = filled(PTA_LVecBase3f, 1)
         self._steps = filled(PTA_int, 1)
@@ -499,12 +488,7 @@ class _Volume:
         # The smoothing: a card of its own, seen by its own camera, drawn
         # into the next front from the raw bake.
         self._smooth_root = NodePath(f"{name}_smooth")
-        smooth = self._smooth_root.attach_new_node(maker.generate())
-        smooth.node().set_bounds(OmniBoundingVolume())
-        smooth.node().set_final(True)
-        smooth.set_two_sided(True)
-        smooth.set_depth_test(False)
-        smooth.set_depth_write(False)
+        smooth = fullscreen_card(self._smooth_root, maker)
         smooth.set_shader(_smooth_shader())
         smooth.set_shader_input("uLayout", LVecBase4f(tile, slices, COLUMNS, SLICES))
         self._smooth_card = smooth
@@ -781,29 +765,9 @@ class CloudLightVolumes:
         self.tile = 0
 
 
-_SHADER: Shader | None = None
-
-
 def _bake_shader() -> Shader:
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = Shader.load(
-            Shader.SL_GLSL,
-            vertex=SHADER_PATH / "cloud_shadow_map.vert",
-            fragment=SHADER_PATH / "cloud_light_bake.frag",
-        )
-    return _SHADER
-
-
-_SMOOTH_SHADER: Shader | None = None
+    return load_shader(SHADER_PATH, "cloud_shadow_map.vert", "cloud_light_bake.frag")
 
 
 def _smooth_shader() -> Shader:
-    global _SMOOTH_SHADER
-    if _SMOOTH_SHADER is None:
-        _SMOOTH_SHADER = Shader.load(
-            Shader.SL_GLSL,
-            vertex=SHADER_PATH / "cloud_shadow_map.vert",
-            fragment=SHADER_PATH / "cloud_light_smooth.frag",
-        )
-    return _SMOOTH_SHADER
+    return load_shader(SHADER_PATH, "cloud_shadow_map.vert", "cloud_light_smooth.frag")

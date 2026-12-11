@@ -16,8 +16,8 @@ from world_builder.magma import (
     blackbody_rgb,
     blackbody_table,
     magma_volume,
-    sample_volume,
 )
+from world_builder.noise.volumes import sample_volume
 
 LUMINANCE = np.array([0.2126, 0.7152, 0.0722])
 

@@ -185,9 +185,9 @@ def _view(pixels: np.ndarray, alpha: np.ndarray | None = None) -> Texture:
     texture = Texture("view")
     texture.setup_2d_texture(width, height, Texture.T_unsigned_byte, Texture.F_rgba8)
     texture.set_ram_image(bgra.tobytes())
-    from world_builder.post import target_texture
+    from world_builder.utils.panda import render_target
 
-    template = target_texture("filters")
+    template = render_target("filters")
     texture.set_minfilter(template.get_minfilter())
     texture.set_magfilter(template.get_magfilter())
     return texture

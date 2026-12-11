@@ -32,11 +32,10 @@ from world_builder.clouds.weather import (
     CIRRUS_SHEET_GENERA,
     SYNOPTIC_CHANNELS,
     WeatherSpec,
-    sample_cube,
     synoptic_cube,
 )
 from world_builder.quality import RESTART, QualityLevel
-from world_builder.sky.starfield import cube_directions
+from world_builder.utils.cube_map import cube_directions, sample_cube
 from world_builder.world_file import load_planet
 
 SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"

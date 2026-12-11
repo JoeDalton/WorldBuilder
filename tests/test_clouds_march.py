@@ -606,7 +606,7 @@ def test_the_jitters_blue_noise_has_every_rank_once_and_no_low_frequencies():
     """The steps' jitter reads a tileable blue noise (void and cluster): each
     value once, almost no power at low frequencies (white noise has a few
     per cent of it in the lowest tenth of the band), the same pattern wrapped."""
-    from world_builder.clouds.march import BLUE_NOISE_SIZE, blue_noise
+    from world_builder.noise.spectral import BLUE_NOISE_SIZE, blue_noise
 
     noise = blue_noise()
     assert noise.shape == (BLUE_NOISE_SIZE, BLUE_NOISE_SIZE)
@@ -841,7 +841,10 @@ def test_the_march_ends_at_the_scene_or_the_far_end():
     end (depth_convention.glsl decides which and where)."""
     march = SHADER.read_text()
     assert "bool drawn = depthDrawn(sceneDepth);" in march
-    end = "vec3 end = drawn ? unproject(vec3(ndc, depthNdc(sceneDepth))) : farPoint;"
+    end = (
+        "vec3 end = drawn ? depthUnproject(uClipToRender, "
+        "vec3(ndc, depthNdc(sceneDepth))) : farPoint;"
+    )
     assert end in march
     for gone in ("uSceneDepthNear", "uNearDepthOn", "unprojectFar", "uClipToRenderFar"):
         assert gone not in march
@@ -958,7 +961,7 @@ def test_the_sky_under_deep_cloud_is_grey_and_a_towers_sides_see_open_sky():
     body = text[text.index("vec3 cloudRadianceFrom(") :]
     body = body[: body.index("\n}\n")]
     assert "straight = mix(1.0, exp2(-cloudSkyDepth), cloudSkyHeld);" in body
-    grey = "vec3(dot(skylight, vec3(0.2126, 0.7152, 0.0722)))"
+    grey = "vec3(dot(skylight, LUMINANCE_709))"
     assert f"skylight = mix({grey}, skylight, straight);" in body
     assert "smoothstep(0.6, 0.9, weather.y)" in body
     stratus = PRESETS[CloudType.STRATUS].optics.shadow_strength

@@ -13,7 +13,6 @@ Shaders: ``shaders/sea.glsl`` (the near look, included by terrain.frag) and
 
 from world_builder.ocean.ocean import (
     OceanSettings,
-    aces_tonemap,
     bind_sea_defaults,
     compute_wave_dirs,
 )
@@ -22,7 +21,6 @@ from world_builder.ocean.sea import Sea
 __all__ = [
     "OceanSettings",
     "Sea",
-    "aces_tonemap",
     "bind_sea_defaults",
     "compute_wave_dirs",
 ]

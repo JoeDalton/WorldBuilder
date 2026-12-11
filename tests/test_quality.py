@@ -402,14 +402,14 @@ def test_a_settings_class_resolves_its_type_hints_once(monkeypatch):
     naming every section's preset, stuttered 6 ms every 16 frames."""
     import typing
 
-    from world_builder import quality
+    from world_builder import utils
 
     calls = []
     real = typing.get_type_hints
     monkeypatch.setattr(
         typing, "get_type_hints", lambda cls: calls.append(cls) or real(cls)
     )
-    quality._type_hints.cache_clear()
+    utils.type_hints.cache_clear()
     world = WorldSettings()
     for _ in range(3):
         for name in SECTIONS:

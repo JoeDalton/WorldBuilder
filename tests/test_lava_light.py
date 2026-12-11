@@ -11,7 +11,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from world_builder.clouds.weather import sample_cube
 from world_builder.magma import LUMINANCE
 from world_builder.ocean.lava_light import (
     LIGHT_LEVELS,
@@ -20,9 +19,9 @@ from world_builder.ocean.lava_light import (
     lava_share_cube,
     texel_m,
 )
-from world_builder.sky.starfield import cube_directions
 from world_builder.terrain.rivers import Lake
 from world_builder.terrain.volcanoes import VolcanoKind
+from world_builder.utils.cube_map import cube_directions, sample_cube
 from world_builder.world_file import WORLDS_PATH, load_planet, parse_world
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "world_builder"

@@ -30,7 +30,7 @@ class AsteroidSettings(QualitySettings):
     :ivar detail_far: textures fade to the materials' mean colours by this
         distance, metres
     :ivar pbr: the rocks lit by the physically based BRDF the ground and the
-        models take (``terrain/shaders/pbr_light.glsl``), or by
+        models take (``shaders/pbr_light.glsl``), or by
         ``object_light.glsl``'s gloss
     :ivar texture_size: the rock and ice textures' size, texels
     :ivar terrain_min_radius: rocks this big and more turn into terrain near

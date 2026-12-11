@@ -18,7 +18,9 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.terrain.noise import native_library
+from world_builder.noise.native import native_library
+from world_builder.noise.value import swell_noise
+from world_builder.utils.maths import smoothstep, smoothstep01
 
 #: The field's mean, which faded octaves tend to (swell.glsl's SWELL_MEAN).
 SWELL_MEAN = 0.25
@@ -100,8 +102,7 @@ class Swell:
             return native.swell_heights(self._struct, points, depths, max_freqs)
         factor = np.ones(n)
         if self.by_depth:
-            t = np.clip((depths - self.shallow) / (self.deep - self.shallow), 0.0, 1.0)
-            factor = t * t * (3.0 - 2.0 * t)
+            factor = smoothstep(self.shallow, self.deep, depths)
         field = swell_field(self, points, max_freqs)
         return self.amplitude * factor * (field - SWELL_MEAN)
 
@@ -120,44 +121,10 @@ def swell_field(swell: Swell, points: np.ndarray, max_freqs: np.ndarray) -> np.n
 def _band(freq: float, max_freqs: np.ndarray) -> np.ndarray:
     limited = max_freqs > 0.0
     safe = np.where(limited, max_freqs, 1.0)
-    t = np.clip((2.0 * safe - 2.0 * freq) / safe, 0.0, 1.0)
-    return np.where(limited, t * t * (3.0 - 2.0 * t), 1.0)
+    return np.where(limited, smoothstep01((2.0 * safe - 2.0 * freq) / safe), 1.0)
 
 
 def _layer(q: np.ndarray, w0: np.ndarray, w1: np.ndarray) -> np.ndarray:
-    n0 = _noise(q)
-    n1 = _noise(q * 2.1 + np.array([5.3, 1.7, 3.1]))
+    n0 = swell_noise(q)
+    n1 = swell_noise(q * 2.1 + np.array([5.3, 1.7, 3.1]))
     return 0.6 * (0.5 + (n0 - 0.5) * w0) + 0.4 * (0.5 + (n1 - 0.5) * w1)
-
-
-def _lattice(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
-    """swell.h's lattice hash, in uint32 arithmetic (wraps as C's does)."""
-    with np.errstate(over="ignore"):
-        h = (
-            (x.astype(np.int32).view(np.uint32) * np.uint32(0x8DA6B343))
-            ^ (y.astype(np.int32).view(np.uint32) * np.uint32(0xD8163841))
-            ^ (z.astype(np.int32).view(np.uint32) * np.uint32(0xCB1AB31F))
-        )
-        h ^= h >> np.uint32(16)
-        h *= np.uint32(0x7FEB352D)
-        h ^= h >> np.uint32(15)
-        h *= np.uint32(0x846CA68B)
-        h ^= h >> np.uint32(16)
-    return (h >> np.uint32(8)).astype(np.float64) * (1.0 / 16777216.0)
-
-
-def _noise(q: np.ndarray) -> np.ndarray:
-    i = np.floor(q)
-    f = q - i
-    u = f * f * (3.0 - 2.0 * f)
-    x, y, z = (i[:, axis].astype(np.int64) for axis in range(3))
-    ux, uy, uz = u[:, 0], u[:, 1], u[:, 2]
-
-    def lerp(a, b, t):
-        return a + (b - a) * t
-
-    x00 = lerp(_lattice(x, y, z), _lattice(x + 1, y, z), ux)
-    x10 = lerp(_lattice(x, y + 1, z), _lattice(x + 1, y + 1, z), ux)
-    x01 = lerp(_lattice(x, y, z + 1), _lattice(x + 1, y, z + 1), ux)
-    x11 = lerp(_lattice(x, y + 1, z + 1), _lattice(x + 1, y + 1, z + 1), ux)
-    return lerp(lerp(x00, x10, uy), lerp(x01, x11, uy), uz)

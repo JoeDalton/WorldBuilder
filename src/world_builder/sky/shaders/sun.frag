@@ -15,6 +15,7 @@
 #pragma include "sky_along.glsl"
 #pragma include "sun_surface.glsl"
 #pragma include "../../shaders/depth_convention.glsl"
+#pragma include "../../shaders/constants.glsl"
 
 in vec3 vDir;
 out vec4 fragColour;
@@ -33,7 +34,6 @@ const float SUN_RELIEF_FROM_PIXELS = 16.0;
 const float SUN_RELIEF_TO_PIXELS = 96.0;
 // The relief's exposure: its light (1 on average) to the display
 const float SUN_RELIEF_EXPOSURE = 1.25;
-const vec3 SUN_LUMINANCE = vec3(0.2126, 0.7152, 0.0722);
 
 // The surface's relief as shown (sun_surface.relief): its light (the
 // magma's colours and the limb's darkening, 1 at a smooth disc's centre)
@@ -69,7 +69,7 @@ void main() {
         }
         // Its light: a uniform disc's on the whole (uSunLimbScale), the
         // surface's brightness (its colours are the relief's).
-        float bright = dot(surface, SUN_LUMINANCE);
+        float bright = dot(surface, LUMINANCE_709);
         colour += sunLightAlong(dir, transmittance, disc, limb * uSunLimbScale * bright);
         // Shown: at its kept hue (skyDisplay), as bright as white, through
         // its relief (the limb, the surface's colours: sunRelief), as

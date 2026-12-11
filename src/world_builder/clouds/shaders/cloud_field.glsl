@@ -1,6 +1,6 @@
 // The cloud density field and the sun march through it, shared by the
 // march (cloud_march.glsl), its bakes and the deck (cloud.frag). Include
-// with #pragma include. noise.py mirrors the density on the CPU (fbm,
+// with #pragma include. clouds/noise.py mirrors the density on the CPU (volume_fbm,
 // density_on_sphere), and the sun march (sun_optical_depth_on_sphere), which the far deck's lighting table is
 // averaged from (deck_light_table).
 uniform sampler3D cloudNoise;    // one tileable octave of value noise, R8
@@ -15,6 +15,7 @@ uniform vec4  uGenusMotion[44];  // (MAX_GENERA + 1) * MOTION_ROWS
 // ... and round tropical cyclones, the swirls (cloud_swirl.glsl): the noise
 // point turned about the eyes first.
 #pragma include "cloud_swirl.glsl"
+#pragma include "../../shaders/chart.glsl"
 uniform float noiseSize;         // volume resolution, for the coord → uvw divide
 uniform vec3  sunDir;            // FROM the scene TOWARD the sun, normalised
 
@@ -306,7 +307,7 @@ const float CELL_SCALE = 0.25;
 const vec3 CELL_OFFSET = vec3(0.13, 0.59, 0.37);
 
 // The two finest octaves; one not evaluated counts as its mean, so dropping
-// it keeps the coverage (noise.fbm's octaves).
+// it keeps the coverage (noise.volume_fbm's octaves).
 float highOctaves(Field f, vec3 coord) {
     float third = f.octaves >= 3
         ? sampleNoise(OCTAVE_3_TURN * (coord * f.octaveScales.z) + OCTAVE_3_OFFSET + f.boil3)
@@ -358,7 +359,7 @@ float heightOf(vec3 p) {
 }
 
 // A cube map at direction p (any length) through a cubic B-spline over its
-// texels (weather.sample_cube_smooth), not bilinear: a small feature's
+// texels (utils.cube_map.sample_cube_smooth), not bilinear: a small feature's
 // contours (a cumulonimbus's 6 km disc on 1.85 km texels) round, not
 // diamonds along the texels. Four bilinear fetches (the B-spline's 4 x 4
 // texels in pairs: Sigg and Hadwiger, GPU Gems 2, ch. 20), in the plane of
@@ -736,7 +737,7 @@ float cloudDensity(Field f, vec3 p) {
 // field's threshold lift, its edge eroded by small cells in a skin, through
 // its threshold window, times its vertical profile. noise.GenusField has
 // the knobs; clouds.md, "The recipe genera".
-// The Worley volume (noise.worley_volume): r F1, g F2, in cells, WORLEY_CELLS
+// The Worley volume (world_builder.noise.volumes.worley_volume): r F1, g F2, in cells, WORLEY_CELLS
 // cells a side, repeat-wrapped.
 uniform sampler3D cloudCells;
 const float WORLEY_CELLS = 8.0;                     // noise.WORLEY_CELLS
@@ -756,7 +757,9 @@ const int FAMILY_SHARE_CHANNEL = 2;
 // offset in cells (noise.RECIPE_EROSION_SCALE, RECIPE_EROSION_OFFSET).
 const float RECIPE_EROSION_SCALE = 6.0;
 const vec3 RECIPE_EROSION_OFFSET = vec3(0.21, 0.67, 0.43);
-// What a footprint resolves (cloud_march.frag's RESOLVED; noise.RECIPE_RESOLVED).
+// What a footprint resolves (noise.RECIPE_RESOLVED): how much of a feature of
+// this many metres a view pixel of footprint metres resolves, 1 wholly, 0 not
+// at all. The recipe genera's and the march's (cloud_march.glsl).
 const vec2 RECIPE_RESOLVED = vec2(2.0, 4.0);
 
 float recipeResolved(float feature, float footprint) {
@@ -1423,10 +1426,7 @@ vec2 skyChordAt(vec3 start, vec3 dir, vec2 distance, out float summed) {
 // texel (the depth toward the sun, then its levels: skyShadowLevels), and how much of it to keep (1 inside, 0 outside, faded over the
 // last eighth of its half-width).
 vec4 cloudMapTexel(sampler2D map, vec4 chart[4], vec3 dir, out float keep) {
-    vec2 across = vec2(dot(dir, chart[1].xyz), dot(dir, chart[2].xyz));
-    float sine = length(across);
-    float angle = atan(sine, dot(dir, chart[0].xyz));
-    vec2 xy = across * (sine > 1e-9 ? chart[0].w * angle / sine : chart[0].w);
+    vec2 xy = chartPlace(chart[0].xyz, chart[1].xyz, chart[2].xyz, chart[0].w, dir);
     float size = chart[2].w;
     float reach = 0.5 * (size - 1.0) * chart[1].w;
     keep = 1.0 - smoothstep(0.75 * reach, 0.875 * reach, max(abs(xy.x), abs(xy.y)));

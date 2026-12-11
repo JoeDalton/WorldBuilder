@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from world_builder.noise.spectral import tileable_noise
 from world_builder.terrain.biomes import BIOME_COLORS, BIOMES
 
 if TYPE_CHECKING:  # Panda is imported where used: the noise helpers need none
@@ -208,37 +209,6 @@ def load_materials(
 
 
 # ── placeholders ───────────────────────────────────────────────────────────────
-
-
-def tileable_noise(
-    size: int, beta: float, seed: int, low_cut: float = 1.0
-) -> np.ndarray:
-    """Periodic 1/f^beta noise, by shaping white noise in the frequency domain.
-
-    :param size: side, pixels
-    :param beta: spectral slope; 0 white, 1 pink, 2 smooth
-    :param seed: random seed
-    :param low_cut: frequencies below this (cycles per tile) are removed
-    :returns: (size, size) in [0, 1], tiling seamlessly
-    """
-    rng = np.random.default_rng(seed)
-    white = rng.normal(size=(size, size))
-    # Real input: the half spectrum is enough (the same noise, twice as fast).
-    noise = np.fft.irfft2(
-        np.fft.rfft2(white) * _spectrum(size, beta, low_cut), s=white.shape
-    )
-    noise -= noise.min()
-    return noise / max(noise.max(), 1e-9)
-
-
-@functools.lru_cache(maxsize=32)
-def _spectrum(size: int, beta: float, low_cut: float) -> np.ndarray:
-    """:returns: the 1/f^beta filter over the half spectrum of a size x size
-    real image (frequencies in cycles per tile, below *low_cut* removed)"""
-    fy = np.fft.fftfreq(size) * size
-    fx = np.fft.rfftfreq(size) * size
-    f = np.hypot(fx[None, :], fy[:, None])
-    return np.where(f >= low_cut, 1.0 / np.maximum(f, 1e-6) ** beta, 0.0)
 
 
 def make_placeholder(layer: int, size: int) -> dict[str, np.ndarray]:

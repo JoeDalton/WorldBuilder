@@ -59,7 +59,6 @@ from world_builder.clouds.noise import (
     FAMILY_SHARE_CHANNEL,
     MIE_ASYMMETRY_ICE,
     DensityField,
-    _smoothstep,
     delta_eddington,
     sphere_column_peaks,
 )
@@ -69,7 +68,6 @@ from world_builder.clouds.weather import (
     WeatherSpec,
     cirrus_cover_map,
     coverage_to_shift,
-    sample_cube,
     shift_table,
     synoptic_channels,
     synoptic_cube,
@@ -79,8 +77,9 @@ from world_builder.clouds.weather import _storm_stencil as texel_stencil
 from world_builder.clouds.weather import (
     upper_stream as weather_upper_stream,
 )
-from world_builder.sky.starfield import cube_directions
-from world_builder.terrain.chart import TangentFrame, latlon
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.cube_map import cube_directions, sample_cube
+from world_builder.utils.maths import east_north_many, smoothstep
 
 #: The genus maps' cube size: twice the weather's (1.85 km texels on a
 #: 600 km planet), for features a few kilometres across.
@@ -755,7 +754,7 @@ def pyro_lean(spec: GeneraSpec, f: Feature, centre: np.ndarray) -> np.ndarray:
     speed = float(np.hypot(*wind))
     if speed > 1.0:
         wind = wind / speed
-    frame = _frame(centre)
+    frame = TangentFrame.of(centre)
     east, north = np.asarray(frame.east), np.asarray(frame.north)
     return PYRO_LEAN * f.radius_m * (wind[0] * east + wind[1] * north)
 
@@ -797,11 +796,6 @@ def pyro_rows(spec: GeneraSpec, top_m: float) -> list[tuple[tuple, tuple, tuple]
 _WIND_STEP = 1000.0
 
 
-def _frame(centre: np.ndarray) -> TangentFrame:
-    lat, lon = latlon(np.asarray(centre)[None])
-    return TangentFrame.at(float(lat[0]), float(lon[0]))
-
-
 def upper_wind_at(spec: WeatherSpec, centre: np.ndarray) -> np.ndarray:
     """The upper wind at a direction: the cirrus's (the meandering jets,
     swirled by the weather systems: :func:`weather.upper_stream`), which
@@ -810,7 +804,7 @@ def upper_wind_at(spec: WeatherSpec, centre: np.ndarray) -> np.ndarray:
     :param centre: (3,) unit direction
     :returns: (east, north), the jets' fastest 1
     """
-    frame = _frame(centre)
+    frame = TangentFrame.of(centre)
     step = _WIND_STEP / spec.planet.radius_m
     probes = np.array(
         [
@@ -830,14 +824,6 @@ def upper_wind_at(spec: WeatherSpec, centre: np.ndarray) -> np.ndarray:
 #: The upper wind's cube map (:func:`high_wind_cube`): texels per face edge
 #: (7.4 km on a 600 km planet; the wind turns over hundreds of kilometres).
 HIGH_WIND_SIZE = 128
-
-
-def _tangent_east_north(dirs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """East and north unit vectors at unit *dirs* (any at the poles)."""
-    east = np.cross([0.0, 0.0, 1.0], dirs)
-    norm = np.linalg.norm(east, axis=-1, keepdims=True)
-    east = np.where(norm > 1e-9, east / np.maximum(norm, 1e-12), [1.0, 0.0, 0.0])
-    return east, np.cross(dirs, east)
 
 
 def upper_stream(spec: GeneraSpec, dirs: ArrayLike) -> np.ndarray:
@@ -870,7 +856,7 @@ def upper_wind_field(
     :returns: (wind (N, 3), tangent, the jets' fastest 1; psi (N,), metres)
     """
     dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
-    east, north = _tangent_east_north(dirs)
+    east, north = east_north_many(dirs)
     step = _WIND_STEP / spec.weather.planet.radius_m
 
     def psi(offset):
@@ -893,7 +879,7 @@ def high_wind_cube(spec: GeneraSpec, size: int = HIGH_WIND_SIZE) -> np.ndarray:
     :returns: (6, size, size, 4) float32: the wind (planet frame, tangent,
         the jets' fastest 1) and its stream function (metres: its contours
         are the streamlines, the cirrus's across-the-wind coordinate), the
-        layout of :func:`sky.starfield.cube_directions`
+        layout of :func:`utils.cube_map.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
     wind, psi = upper_wind_field(spec, dirs)
@@ -915,7 +901,7 @@ def anvil_spread(
     :param angle: its radius, radians
     :param wind: (east, north) at it, the jets' fastest 1
     """
-    frame = _frame(centre)
+    frame = TangentFrame.of(centre)
     speed = float(np.hypot(*wind))
     along = frame.east
     if speed > 1e-9:
@@ -934,7 +920,7 @@ def anvil_spread(
         x > 0.0, x / (1.0 + ANVIL_DOWNWIND * speed), x / (1.0 - ANVIL_UPWIND * speed)
     )
     y = y / (1.0 - ANVIL_ACROSS * speed)
-    return 1.0 - _smoothstep(*_ANVIL_REACH, np.hypot(x, y))
+    return 1.0 - smoothstep(*_ANVIL_REACH, np.hypot(x, y))
 
 
 def _weather_channels(
@@ -965,7 +951,7 @@ def genus_coverage(spec: GeneraSpec, name: str, size: int = GENUS_SIZE) -> np.nd
     its core, fading out over its outer third (cached per process).
 
     :returns: (6, size, size) float32, the layout of
-        :func:`sky.starfield.cube_directions`
+        :func:`utils.cube_map.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
     names = _weather_names(spec, name)
@@ -978,7 +964,7 @@ def genus_coverage(spec: GeneraSpec, name: str, size: int = GENUS_SIZE) -> np.nd
         if f.genus != name:
             continue
         distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
-        core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
+        core = 1.0 - smoothstep(2.0 / 3.0, 1.0, distance)
         cover = np.maximum(cover, f.coverage * core)
     return cover.reshape(6, size, size).astype(np.float32)
 
@@ -1021,13 +1007,13 @@ def _feature_profile(
     """A convective feature's (coverage, depth, anvil spread) at *dirs*, as
     :func:`genus_planes` draws it."""
     distance = np.arccos(np.clip(dirs @ centre, -1.0, 1.0)) / angle
-    core = 1.0 - _smoothstep(2.0 / 3.0, 1.0, distance)
+    core = 1.0 - smoothstep(2.0 / 3.0, 1.0, distance)
     if f.genus in TOWER_SPECIES:
         # Depth 1 over the core and around it, where the sparser columns
         # hold cloud mostly in the anvil's band (an overhang); congestus
         # beyond, gone by 2.2 radii.
-        deep = 1.0 - _smoothstep(1.2, 1.6, distance)
-        ring = 1.0 - _smoothstep(1.6, 2.2, distance)
+        deep = 1.0 - smoothstep(1.2, 1.6, distance)
+        ring = 1.0 - smoothstep(1.6, 2.2, distance)
         depth = np.maximum(deep, 0.5 * ring)
         cover = np.maximum(f.coverage * core, _CB_RING_COVERAGE * ring)
         return cover, depth, anvil_spread(dirs, centre, angle, wind)
@@ -1045,7 +1031,7 @@ def genus_planes(spec: GeneraSpec, size: int = GENUS_SIZE) -> np.ndarray:
     :returns: (6, size, size, 4) float32: the convective coverage, the
         convective depth, the stratus's coverage (:func:`genus_coverage`) and
         the anvil shelf's spread, the layout of
-        :func:`sky.starfield.cube_directions`
+        :func:`utils.cube_map.cube_directions`
     """
     dirs = cube_directions(size).reshape(-1, 3)
     convective = synoptic_channels(

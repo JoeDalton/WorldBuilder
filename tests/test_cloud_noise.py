@@ -27,29 +27,31 @@ from world_builder.clouds.noise import (
     FORWARD_ANISOTROPY_MAX,
     LAYER_VEC4S,
     NOISE_FEATURE,
-    NOISE_LATTICE,
-    NOISE_SIZE,
     OCTAVE_OFFSETS,
     CloudOptics,
     DensityField,
     _turned,
-    build_noise_texture,
     density_on_sphere,
-    fbm,
     fbm_sigma,
     field_offset,
     henyey_greenstein,
     pack_layer_params,
     phase,
     phase_weights,
-    quantise,
-    sample_volume,
     shadow_calibration,
     sphere_column_peaks,
     threshold_from_peaks,
     threshold_lift,
-    value_noise_volume,
+    volume_fbm,
     with_threshold,
+)
+from world_builder.noise.volumes import (
+    NOISE_LATTICE,
+    NOISE_SIZE,
+    build_noise_texture,
+    quantise,
+    sample_volume,
+    value_noise_volume,
 )
 
 #: The planet the field is measured over, metres.
@@ -357,7 +359,7 @@ def test_fbm_spans_the_threshold_window(volume):
     spec = _resolve(volume, DensityField(noise_scale=(0.002,) * 3))
     rng = np.random.default_rng(0)
     points = rng.uniform([-20000, -20000, 1000], [20000, 20000, 1600], (50_000, 3))
-    values = fbm(volume, points * np.asarray(spec.noise_scale), spec)
+    values = volume_fbm(volume, points * np.asarray(spec.noise_scale), spec)
     lo, hi = spec.threshold
     assert values.min() < lo < hi < values.max()
     # And a sane fraction of the sky is cloud: a cumulus deck, not overcast.
@@ -475,7 +477,7 @@ def test_the_cloud_top_follows_the_field(volume):
     # Field strength per column, taken low in the slab where nothing is eroded.
     low = np.stack([gx, gy, np.full(gx.shape, base + 0.15 * thickness)], axis=-1)
     coords = _on_sphere(low) * np.asarray(spec.noise_scale) + np.asarray(spec.offset)
-    strength = fbm(volume, coords, spec)[cloudy]
+    strength = volume_fbm(volume, coords, spec)[cloudy]
 
     # A strong column towers, a weak one stops short. The correlation measures
     # about 0.45 over the planet rather than near 1, and that is expected rather
@@ -888,10 +890,10 @@ def test_feature_size_matches_the_lattice():
 
 
 def test_the_curl_noise_is_divergence_free_and_tiles():
-    """The billows' bend (noise.curl_noise_volume): the curl of three potentials,
-    so its divergence (by the same periodic differences) is nothing next to
+    """The billows' bend (noise.volumes.curl_noise_volume): the curl of three
+    potentials, so its divergence (by the same periodic differences) is nothing next to
     its size; it spans [-1, 1] and wraps."""
-    from world_builder.clouds.noise import CURL_SIZE, curl_noise_volume
+    from world_builder.noise.volumes import CURL_SIZE, curl_noise_volume
 
     curl = curl_noise_volume()
     assert curl.shape == (CURL_SIZE, CURL_SIZE, CURL_SIZE, 3)
@@ -910,7 +912,7 @@ def test_the_curl_noise_is_divergence_free_and_tiles():
 
 
 def test_the_curl_texture_keeps_its_components_in_order():
-    from world_builder.clouds.noise import build_curl_texture
+    from world_builder.noise.volumes import build_curl_texture
 
     curl = np.zeros((2, 2, 2, 3), dtype=np.float32)
     curl[..., 0], curl[..., 1], curl[..., 2] = -1.0, 0.0, 1.0

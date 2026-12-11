@@ -31,8 +31,9 @@ from world_builder.clouds.light_volume import (
     smooth_volume,
     voxel_positions,
 )
-from world_builder.clouds.weather import WeatherSpec, sample_cube, sample_cube_smooth
-from world_builder.terrain.chart import TangentFrame
+from world_builder.clouds.weather import WeatherSpec
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.cube_map import sample_cube, sample_cube_smooth
 from world_builder.world_file import load_planet
 
 R = 600e3

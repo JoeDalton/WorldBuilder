@@ -14,6 +14,7 @@ uniform vec3  uCloudAlbedo;     // the clouds' colour (CloudLightingLook.cloud_a
 // the clouds' gain (rgb), the bake's level 0 texel, metres (0: no lava)
 uniform vec4  uCloudLavaLight;
 #pragma include "../../shaders/lava_light.glsl"
+#pragma include "../../shaders/constants.glsl"
 
 // How much of the lava's light reaches a cloud's top, against its base's
 // (the light comes from below: the mirror of the sky's skyOcclusion)
@@ -107,6 +108,23 @@ void planetCloudLight(int atmo, vec3 p, out vec3 sunlight, out vec3 skylight,
     }
 }
 
+// The light reaching cloud at p, once a pixel: the air's (planetCloudLight:
+// its reddening, twilight, the sky's fade), then what else hides the sun
+// there, as the deck (cloud.frag) and every other receiver take it: other
+// bodies (eclipses: the sky's light dims with them, never to nothing), the
+// planet's mountains (terrainShadow) and its rings (shadows.glsl; inputs
+// from the world's Shadows and ShadowMap, defaults: none).
+// atmo: the planet's atmosphere (-1 none); camera: planet frame.
+void cloudSunAndSky(int atmo, vec3 camera, vec3 p, out vec3 sunlight, out vec3 skylight,
+                    out vec3 twilight) {
+    planetCloudLight(atmo, p, sunlight, skylight, twilight);
+    float eclipse = eclipseVisibility(p - camera, sunDir, uShadowSelf);
+    sunlight *= eclipse * terrainShadow(normalize(p), length(p) - planetRadius)
+              * ringVisibility(p - camera, sunDir);
+    twilight *= eclipse;
+    skylight *= mix(ECLIPSE_SKY_FLOOR, 1.0, eclipse);
+}
+
 // The radiance a sample of cloud at p sends toward the camera (V: from the
 // cloud toward it), linear, before the air in front and the display
 // transform: what an opaque cloud there would look like.
@@ -196,7 +214,7 @@ vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
         straight = mix(straight, 1.0, open);
     }
     cloudSkyHeld = 0.0;
-    skylight = mix(vec3(dot(skylight, vec3(0.2126, 0.7152, 0.0722))), skylight, straight);
+    skylight = mix(vec3(dot(skylight, LUMINANCE_709)), skylight, straight);
     // Multiple-scattering fill: sky-coloured and NOT phase-weighted, or dusk
     // shadows turn orange and sunward shadow outshines side-lit cloud.
     float fill = f.multipleScattering * sunBrightness * (1.0 - sunVisibility) * fade;

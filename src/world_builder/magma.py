@@ -23,8 +23,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.hash_noise import value_noise
+from world_builder.noise.value import value_noise
+from world_builder.noise.volumes import sample_volume
 from world_builder.utils import filled
+from world_builder.utils.maths import (
+    axis_angle_matrix,
+    fibonacci_sphere,
+    random_rotation,
+    smoothstep64,
+)
 
 if TYPE_CHECKING:  # Panda is imported where used: the twins need none
     from panda3d.core import NodePath, Texture
@@ -45,7 +52,6 @@ __all__ = [
     "magma_volume",
     "make_blackbody_texture",
     "make_volume_texture",
-    "sample_volume",
 ]
 
 #: The most scales a look may have (the shader's arrays)
@@ -330,33 +336,6 @@ def magma_volume(
     return volume
 
 
-def sample_volume(volume: np.ndarray, coords: ArrayLike) -> np.ndarray:
-    """The twin of ``texture(sampler3D, coords / size)`` (linear, repeat, no
-    mipmaps): *coords* (..., 3) in texels (x, y, z), texel i's centre at
-    i + 0.5.
-
-    :returns: (..., 4) in [0, 1]
-    """
-    size = volume.shape[0]
-    c = np.asarray(coords, dtype=np.float64) - 0.5
-    base = np.floor(c)
-    t = c - base
-    i0 = base.astype(np.int64) % size
-    i1 = (i0 + 1) % size
-    out = 0.0
-    for dz in (0, 1):
-        z = i1[..., 2] if dz else i0[..., 2]
-        wz = t[..., 2] if dz else 1.0 - t[..., 2]
-        for dy in (0, 1):
-            y = i1[..., 1] if dy else i0[..., 1]
-            wy = t[..., 1] if dy else 1.0 - t[..., 1]
-            for dx in (0, 1):
-                x = i1[..., 0] if dx else i0[..., 0]
-                wx = t[..., 0] if dx else 1.0 - t[..., 0]
-                out = out + (wz * wy * wx)[..., None] * volume[z, y, x]
-    return out / 255.0
-
-
 # ── textures ─────────────────────────────────────────────────────────────────
 
 
@@ -398,30 +377,9 @@ def make_blackbody_texture(t_min: float, t_max: float, contrast: float) -> Textu
 # ── the material: shaders/magma.glsl's twins ─────────────────────────────────
 
 
-def _rotation(axis: ArrayLike, angle: float) -> np.ndarray:
-    a = np.asarray(axis, dtype=np.float64)
-    x, y, z = a / np.linalg.norm(a)
-    c, s = math.cos(angle), math.sin(angle)
-    k = np.array([[0.0, -z, y], [z, 0.0, -x], [-y, x, 0.0]])
-    return np.eye(3) * c + s * k + (1.0 - c) * np.outer((x, y, z), (x, y, z))
-
-
 #: The coarsest scale's second read is turned by this from the first
 #: (the GLSL's MAGMA_TURN): a quarter turn about (1, 1, 1)
-MAGMA_TURN = _rotation((1.0, 1.0, 1.0), math.pi / 2.0)
-
-
-def _random_rotation(rng: np.random.Generator) -> np.ndarray:
-    q, r = np.linalg.qr(rng.normal(size=(3, 3)))
-    q = q * np.sign(np.diag(r))
-    if np.linalg.det(q) < 0.0:
-        q[:, 0] = -q[:, 0]
-    return q
-
-
-def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+MAGMA_TURN = axis_angle_matrix((1.0, 1.0, 1.0), math.pi / 2.0)
 
 
 class MagmaInputs:
@@ -477,7 +435,7 @@ class MagmaInputs:
         self.volume = magma_volume()
         rng = np.random.default_rng(look.seed)
         self.rotations = np.stack(
-            [_random_rotation(rng) for _ in range(MAGMA_MAX_SCALES)]
+            [random_rotation(rng) for _ in range(MAGMA_MAX_SCALES)]
         )
         self.scales = np.zeros((MAGMA_MAX_SCALES, 4))
         mean = _flowed_mean(look.flow_texels, look.steering_noise_scale)
@@ -501,7 +459,7 @@ class MagmaInputs:
         # footprint fades it, for each count of scales drawn
         # (on the surface's own sphere: a feature of a few metres varies
         # over a planet in metres, not over a unit sphere)
-        normals = _fibonacci_sphere(20000)
+        normals = fibonacci_sphere(20000)
         p = normals * self.radius
         times = np.random.default_rng(look.seed + 1).uniform(0.0, 1e4, len(p))
         heights = _scale_heights(p, normals, times, self)
@@ -547,7 +505,7 @@ class MagmaInputs:
         far brighter and yellower than the mean of a textured field's black
         crust and saturated hot cracks. (The air and the sunlit crust added
         before the tonemap are left out.)"""
-        from world_builder.ocean.ocean import aces_tonemap
+        from world_builder.utils.display import aces_tonemap
 
         count = self.count
         lo, hi = self.footprint_range
@@ -706,14 +664,6 @@ def _mean_texture(table: np.ndarray, blue: np.ndarray) -> Texture:
     return tex
 
 
-def _fibonacci_sphere(n: int) -> np.ndarray:
-    i = np.arange(n) + 0.5
-    z = 1.0 - 2.0 * i / n
-    r = np.sqrt(1.0 - z * z)
-    a = i * math.pi * (3.0 - math.sqrt(5.0))
-    return np.stack([r * np.cos(a), r * np.sin(a), z], axis=1)
-
-
 @functools.cache
 def _flowed_mean(flow: float, steering_noise_scale: float) -> float:
     """The mean of a scale's flowed height (its value faded out), over the
@@ -788,7 +738,7 @@ def _scale_heights(
             turned = local @ (MAGMA_TURN @ rotation).T
             q2 = origins[i] + turned + MAGMA_SECOND_OFFSET + warp
             h2 = _flowed(q2, slow, nr, phase, look.flow_texels, MAGMA_TURN, bias)
-            blend = _smoothstep(0.3, 0.7, value_noise(cell + 53.0, seed))
+            blend = smoothstep64(0.3, 0.7, value_noise(cell + 53.0, seed))
             h = h + (h2 - h) * blend
         out.append(h)
     return np.stack(out)
@@ -801,7 +751,7 @@ def _fades(footprint: ArrayLike, drawn: int, inputs: MagmaInputs) -> list:
     fades = []
     for i in range(inputs.count):
         cell = MAGMA_FEATURE_TEXELS / inputs.scales[i, 0]  # a feature
-        fades.append(_smoothstep(1.5, 4.0, cell / wide) if i < drawn else 0.0)
+        fades.append(smoothstep64(1.5, 4.0, cell / wide) if i < drawn else 0.0)
     return fades
 
 

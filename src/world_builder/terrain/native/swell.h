@@ -25,6 +25,9 @@ typedef struct {
 /* The field's mean, which faded octaves tend to (each layer's is 1/2). */
 #define WB_SWELL_MEAN 0.25
 
+/* Its own hash, not pcg3d, on purpose: swell.glsl's and the numpy fallback's
+ * must change with it (see world_builder.noise.hashing.swell_lattice, where
+ * the merge is documented as dropped). */
 static inline double wb_swell_lattice(int32_t x, int32_t y, int32_t z) {
   uint32_t h = ((uint32_t)x * 0x8da6b343u) ^ ((uint32_t)y * 0xd8163841u) ^
                ((uint32_t)z * 0xcb1ab31fu);

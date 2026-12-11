@@ -37,22 +37,17 @@ from world_builder.clouds.noise import (
     deck_light_table,
     fbm_sigma,
     ground_shadow_table,
-    quantise,
     recipe_column_peaks,
     recipe_deck_light_table,
     recipe_shadow_on_sphere,
     recipe_sigma,
     sphere_column_peaks,
-    value_noise_volume,
     with_shelf,
     with_threshold,
-    worley_volume,
 )
-from world_builder.clouds.weather import (
-    sample_cube,
-    sample_cube_smooth,
-)
+from world_builder.noise.volumes import quantise, value_noise_volume, worley_volume
 from world_builder.terrain.cubesphere import CubeGrid
+from world_builder.utils.cube_map import sample_cube, sample_cube_smooth
 
 if TYPE_CHECKING:
     pass
@@ -157,7 +152,8 @@ def _recipe_deck_light(
 
 @functools.cache
 def _cells() -> np.ndarray:
-    """The recipe genera's Worley volume (:func:`noise.worley_volume`)."""
+    """The recipe genera's Worley volume
+    (:func:`world_builder.noise.volumes.worley_volume`)."""
     return worley_volume()
 
 

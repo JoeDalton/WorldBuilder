@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from world_builder.terrain.noise import smoothstep
+from world_builder.utils.maths import smoothstep
 
 #: Fixed order; also the texture-array layer order.
 BIOMES = ("snow", "rock", "grass", "forest", "desert", "beach")
