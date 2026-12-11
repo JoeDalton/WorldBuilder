@@ -68,9 +68,9 @@ IMPOSTORS_PATH = TREES_PATH / "impostors"
 TEXELS = 2
 #: The chunks within this much more than the meshes' range give theirs.
 MESH_MARGIN = 60.0
-#: The trees' cull bin: front to back, before the ground's (19).
+#: The trees' cull bin: front to back, before the ground's (18, 19).
 TREE_BIN = "trees"
-TREE_BIN_SORT = 18
+TREE_BIN_SORT = 17
 
 
 @functools.cache
@@ -129,6 +129,10 @@ class Trees:
         # looked at once, not on every pass (they were most of the nodes
         # "made" a pass, ten times the chunks generated)
         self._bare: set[tuple] = set()
+        #: the drawn chunks with plants last gathered: (the drawn keys as a
+        #: set, the (key, chunk) pairs, their boxes' corners), None while
+        #: some drawn chunk was not stored or made
+        self._found: tuple | None = None
         self.stats = {
             "meshes": 0,
             "impostors": 0,
@@ -254,15 +258,27 @@ class Trees:
         near: list[tuple] = []
         # The chunks with plants, then their boxes' distances in one numpy
         # pass (per chunk it was most of a terrain selection's time).
-        found = []
-        for key in draw:
-            chunk = terrain.store.get(key)
-            if getattr(chunk, "forest", None) is not None and key in terrain.nodes:
-                found.append((key, chunk))
+        # (Their boxes kept while the same chunks are drawn, every one stored
+        # and made: gathering them took 0.2 ms a pass flying fast.)
+        cached = getattr(self, "_found", None)
+        if cached is not None and draw == cached[0]:
+            found, low, high = cached[1:]
+        else:
+            found = []
+            complete = True
+            for key in draw:
+                chunk = terrain.store.get(key)
+                made_node = key in terrain.nodes
+                complete &= chunk is not None and made_node
+                if getattr(chunk, "forest", None) is not None and made_node:
+                    found.append((key, chunk))
+            low = high = None
+            if found:
+                centres = np.array([chunk.centre for _, chunk in found])
+                low = centres + np.array([chunk.aabb_min for _, chunk in found])
+                high = centres + np.array([chunk.aabb_max for _, chunk in found])
+            self._found = (frozenset(draw), found, low, high) if complete else None
         if found:
-            centres = np.array([chunk.centre for _, chunk in found])
-            low = centres + np.array([chunk.aabb_min for _, chunk in found])
-            high = centres + np.array([chunk.aabb_max for _, chunk in found])
             gap = np.maximum(np.maximum(low - camera, camera - high), 0.0)
             distances = np.sqrt((gap * gap).sum(axis=1))
             for (key, chunk), distance in zip(found, distances, strict=True):
@@ -339,8 +355,9 @@ class Trees:
             n = len(mine)
             buffer = self._buffers[k]
             if n == 0:
-                node.set_instance_count(0)
-                node.detach_node()
+                if not node.get_parent().is_empty():  # (else none drawn already)
+                    node.set_instance_count(0)
+                    node.detach_node()
                 continue
             data = np.zeros((n, TEXELS, 4), dtype=np.float32)
             data[:, 0, :3] = mine[:, :3]

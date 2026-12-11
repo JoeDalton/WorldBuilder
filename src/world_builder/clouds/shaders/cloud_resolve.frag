@@ -105,8 +105,15 @@ float sceneDistance(ivec2 viewPixel) {
     return length(p.xyz / p.w - near.xyz / near.w);
 }
 
+// exp(-DEPTH_SHARPNESS |ln(a / b)|) is (min / max)^DEPTH_SHARPNESS: no
+// transcendental a tap (12 a pixel, most of the pass's cost where it is
+// clear). DEPTH_SHARPNESS is 6: the cube, squared.
 float depthWeight(float other, float own) {
-    return exp(-DEPTH_SHARPNESS * abs(log(max(other, 0.1) / max(own, 0.1))));
+    float a = max(other, 0.1);
+    float b = max(own, 0.1);
+    float r = min(a, b) / max(a, b);
+    float r3 = r * r * r;
+    return r3 * r3;
 }
 
 vec3 rayDir(vec2 ndc) {
@@ -137,6 +144,35 @@ void main() {
     vec2 f = (vec2(pixel) - vec2(uOffset)) / block;
     ivec2 base = ivec2(floor(f));
     vec2 w = f - vec2(base);
+    // Clear sky is most of the view: no cloud in the samples around (the
+    // window below: any tap of it with some alpha) and none where the history
+    // was (at the sky's distance) is no cloud, without the rest. Tested on
+    // the samples' alpha alone, before their distances and the depth
+    // weights: the pass cost most of its time on pixels with no cloud. (With
+    // the four nearest only, a pixel at a cloud's edge flipped between that
+    // and the full resolve as the samples' offset moved: its count zeroed,
+    // a blink in motion.)
+    if (uHistoryValid != 0) {
+        float anyCloud = 0.0;
+        for (int y = -1; y <= 2; ++y) {
+            for (int x = -1; x <= 2; ++x) {
+                ivec2 tap = base + ivec2(x, y);
+                vec2 d = vec2(tap) - f;
+                if (dot(d, d) < STATS_REACH * STATS_REACH) {
+                    anyCloud = max(anyCloud,
+                                   texelFetch(uMarch, clamp(tap, ivec2(0), last), 0).a);
+                }
+            }
+        }
+        vec2 clearAt = vec2(0.0);
+        vec3 clearDir = rayDir((vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
+        if (anyCloud <= 0.0 && reproject(clearDir, 0.0, clearAt)
+            && texture(uHistory, clearAt / vec2(textureSize(uHistory, 0))).a <= 0.0) {
+            fragColour = vec4(0.0);
+            fragDistance = vec4(0.0, 1.0, 0.0, 1.0);
+            return;
+        }
+    }
     vec4 reconstructed = vec4(0.0);
     float reconstructedWeight = 0.0;
     float own = sceneDistance(pixel);
@@ -197,21 +233,6 @@ void main() {
                     kmHi = max(kmHi, tapKm);
                 }
             }
-        }
-    }
-    // Clear sky is most of the view: no cloud in the samples around
-    // and none where the history was (at the sky's distance) is no cloud,
-    // without the rest. (With the four nearest only, a pixel at a cloud's edge
-    // flipped between that and the full resolve as the samples' offset moved:
-    // its count zeroed, a blink in motion.)
-    if (mean.a <= 0.0 && uHistoryValid != 0) {
-        vec2 clearAt;
-        vec3 clearDir = rayDir((vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
-        if (reproject(clearDir, 0.0, clearAt)
-            && texture(uHistory, clearAt / vec2(textureSize(uHistory, 0))).a <= 0.0) {
-            fragColour = vec4(0.0);
-            fragDistance = vec4(0.0, 1.0, 0.0, 1.0);
-            return;
         }
     }
     // The distance the history is moved by, from the same smooth weights: a

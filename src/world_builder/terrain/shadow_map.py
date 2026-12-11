@@ -600,7 +600,9 @@ class ShadowMap:
         self._output = output
         self._gpu = None  # its CeilingBake, at the size
         self._heights_texture = None
+        self._heights_pages = None  # its faces being written, a frame each
         self._top = 0.0  # the highest ground, once sampled
+        self._top_known = False
         self._tops_job = None  # local_tops, in the pool
         self._tops_texture = None
         # The GPU's map's texels marched again on the CPU, for its twin.
@@ -674,6 +676,7 @@ class ShadowMap:
         self.size = int(size)
         self.cube = self._heights = self._bake_job = None
         self._heights_texture = self._gpu_pending = self._drawn_sun = None
+        self._heights_pages = None
         self._tops_job = self._tops_texture = None
         self._baking_sun = None
         self._on[0] = 0
@@ -726,9 +729,16 @@ class ShadowMap:
         if self._heights is None:
             if not all(job.done() for job in self._heights_jobs):
                 return
+            # A frame each: the stack, its highest point, then the GPU's
+            # texture a face a frame (together ~70 ms at ULTRA's 2048 a face)
             self._heights = np.stack([job.result() for job in self._heights_jobs])
-            self._top = float(self._heights.max())
             self._heights_jobs = []
+            self._top_known = False
+            return
+        if not self._top_known:
+            self._top = float(self._heights.max())
+            self._top_known = True
+            return
         if self._gpu is not None:
             self._update_gpu()
             return
@@ -750,7 +760,10 @@ class ShadowMap:
     def _update_gpu(self) -> None:
         """The GPU's bake: what was asked last frame is drawn; a new sun is
         asked for."""
-        from world_builder.terrain.shadow_bake import heights_texture, tops_texture
+        from world_builder.terrain.shadow_bake import (
+            heights_texture_pages,
+            tops_texture,
+        )
 
         if self._gpu_pending is not None:
             if not self._gpu.step():
@@ -760,8 +773,16 @@ class ShadowMap:
             self.bake_seconds = time.perf_counter() - self._bake_started
             self._on[0] = 1
         if self._heights_texture is None:
-            self._heights_texture = heights_texture(self._heights)
-            self._tops_job = self._executor.submit_once(local_tops, self._heights)
+            # A face a frame (the whole took ~200 ms in one at ULTRA)
+            if self._heights_pages is None:
+                self._heights_pages = heights_texture_pages(self._heights)
+                self._tops_job = self._executor.submit_once(local_tops, self._heights)
+            try:
+                next(self._heights_pages)
+                return
+            except StopIteration as done:
+                self._heights_texture = done.value
+                self._heights_pages = None
         if self._tops_texture is None:
             if not self._tops_job.done():
                 return

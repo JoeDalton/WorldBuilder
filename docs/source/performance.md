@@ -241,7 +241,7 @@ toggles it), which doubles all of that.
 
 Levers, all in `TerrainSettings` ([Quality settings](quality.md)):
 
-- `min_level` (HIGH drops one, MID two, LOW four): each dropped level removes ~40–60
+- `min_level` (HIGH drops one, MID three, LOW four): each dropped level removes ~40–60
   chunks.
 - `split_factor` K = 1.5 instead of 2 (LOW's): ~40 chunks per level instead
   of ~66, with coarser triangles on screen (~16 px instead of ~12 px at the
@@ -3128,6 +3128,92 @@ it too.) Per pixel and scale: three reads of the 128^3 RGBA8 volume (the
 flow's, two of height), two more and four value noises for the heaviest
 scale (the repeat breakers). Making the volume takes 0.21 s once a
 process, measuring a look (`MagmaInputs`) 0.4 s once a look.
+
+## 47. The world's main-thread work (#92, 2026-12-09)
+
+A game built on WorldBuilder spends its own frame on the CPU, so the world's
+main-thread work was cut without changing a pixel. Each change was checked
+the same way:
+
+- **pictures:** `scripts/scene_shots.py`, the sweep's five flights at LOW,
+  MID and ULTRA. These are stills at each flight's start, plus MID flown a
+  frame at a time. `compare_shots.py` then compares them with the build
+  before. Every still is identical. Flights also match, apart from at most a
+  few tens of pixels by at most 5 steps on the forest and skim flights; two
+  runs of the same build differ by that much too.
+- **CPU:** `perf_sweep.py --no-knobs --levels mid`, read as the world's
+  top-level spans summed. On the RTX 3070, the thread's CPU time follows the
+  GPU's wait.
+
+Panda's own frame was read with `scripts/pstats_frames.py`. Its draw is
+1.9 ms, of which 0.9 ms is setting state (textures and shader inputs, about
+190 a frame); the cull is 0.4 ms. The terrain's chunks already share five
+states, so nothing was left there to take without touching pixels.
+
+The world's spans, MID, RTX 3070 / 5600X, ms a frame:
+
+| flight | before | after | where |
+|---|---|---|---|
+| ring | 3.64 | 2.41 | asteroids 1.96 → 0.75 |
+| forest | 2.02 | 1.96 | sun visibility 0.10 → 0.07, terrain 0.27 → 0.25 |
+| high | 1.85 | 1.81 | |
+| skim | 2.84 | 2.44 | sun visibility 0.58 → 0.27, terrain 0.43 → 0.35 |
+| volcano | 2.07 | 1.95 | sun visibility 0.18 → 0.10 |
+
+- **The asteroids' visible pass** (`native/visible.c`) walks each class by
+  blocks of 8³ cells. It skips a block whose box proves none of its rocks is
+  drawn or near. It used to test every slot: 140,000 at MID, 0.2 % of them
+  in view.
+- **The clouds' sun visibility** comes from the weather cube's smooth read,
+  whose 16 taps are now gathered at once and summed in the same order.
+- **The terrain's collision and trees** reuse their lists while the chunks
+  drawn stay the same.
+
+What is left is spread over about twenty spans of 0.02 to 0.55 ms. The
+largest is the clouds' update (0.55 ms), and within it the lightning,
+motion and swirl work each takes under 0.1 ms.
+
+### Panda's own frame (2026-12-10)
+
+The method: `renderFrame`'s thread CPU time, median of 240 frames at a
+settled pose of a flight. It is measured again with one offscreen buffer
+inactive, or one branch of `render` stashed, at a time (the pictures are
+then wrong, but their cost shows). Noise is about 0.02 ms.
+
+Over the forest at MID it took 2.12 ms:
+
+| part | ms |
+|---|---|
+| the view's pass | 0.95 |
+| the sea's reflection | 0.54 |
+| the clouds' passes | 0.22 |
+| every other pass | under 0.03 each |
+
+By branch of `render`, the terrain alone took 1.17 ms: its chunks with
+water 0.62, its dry ground 0.53, its trees 0.20.
+
+**The chunks with water were most of it.** They shared the dry ground's
+front-to-back bin, so the two terrain shaders (177 inputs each) alternated
+from chunk to chunk, and every chunk was a whole state change. Drawn in a
+bin of their own (`TERRAIN_SEA_BIN`) while their shader differs, the frame
+took 0.33 ms less over the forest and 0.36 ms less skimming the cloud
+tops, with the same pixels; the GPU also took 0.5 ms less on both flights.
+Without the near look (one shader) they stay in the dry ground's bin:
+apart, near wet ground drawn after the far land cost 0.3 ms more of GPU
+over the volcanic planet. The terrain's share is now 0.84 ms (water 0.30,
+trees 0.20).
+
+**What was ruled out:**
+
+- **Skipping the reflection when no water is in view.** The view holds
+  water in every frame of both flights that draw the reflection.
+- **Chunk nodes without transforms** (each chunk's offset from its cell
+  added in `terrain.vert` from the chunk table instead): 0.03 ms. An
+  experiment that flattened the chunks' transforms into their vertices had
+  promised 0.5 ms, but the chunks' fixed bounds then no longer matched
+  their vertices, and most chunks were culled.
+- **`perf`** is not allowed for users here (`perf_event_paranoid` 4), so
+  there is no native profile of Panda's GL backend.
 
 ## Not covered
 

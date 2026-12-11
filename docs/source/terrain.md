@@ -404,9 +404,12 @@ planet's surface by day the moon is a pale disc in a blue sky (see
 - **LOD and culling.** The LOD measures the ground's own range, seabed
   included, so open sea stays coarse. Each chunk's culling box covers what
   is drawn: the water and its swell.
-- **Draw order.** The chunks draw front to back in their own cull bin
-  (`terrain.TERRAIN_BIN`, before the opaque bin), so near ground and water
-  hide what lies behind them before it is shaded.
+- **Draw order.** The chunks draw front to back in their own cull bins,
+  before the opaque bin, so near ground hides what lies behind it before
+  that is shaded: the dry ground's (`terrain.TERRAIN_BIN`), then the chunks
+  with water's (`TERRAIN_SEA_BIN`). In one bin sorted by distance alone, the
+  two shaders alternated from chunk to chunk, each chunk a whole state
+  change (0.3 ms of the main thread a frame low over the sea).
 - **One state for every chunk.** A chunk's own shader values (centre and
   swell band, uv origin and step, skirt depth, level, face) are in the
   terrain's chunk table, a float texture with one slot per uploaded chunk;

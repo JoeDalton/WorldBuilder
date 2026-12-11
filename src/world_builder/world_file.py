@@ -84,6 +84,7 @@ from world_builder.config import (
     to_config,
 )
 from world_builder.depth import ReversedDepthCamera
+from world_builder.perf.cpu_spans import span
 from world_builder.settings import WorldSettings
 from world_builder.terrain.chart import BodyChart
 from world_builder.terrain.planet import PlanetSpec
@@ -525,7 +526,8 @@ class GameWorld:
         if self.depth is None:
             self.world.update(origin_world, views=views)
             return
-        self.depth.update(self.world.far_distance(origin_world))
+        with span("depth and post"):
+            self.depth.update(self.world.far_distance(origin_world))
         self.world.update(origin_world, far=self.depth.far, views=views)
 
     def load_steps(

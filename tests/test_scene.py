@@ -6,6 +6,7 @@ clouds' bookkeeping. The shaders' output is checked by
 scripts/terrain_shots.py, not here.
 """
 
+import dataclasses
 import math
 from pathlib import Path
 
@@ -23,10 +24,18 @@ from world_builder.depth import (
     ReversedDepthCamera,
 )
 from world_builder.ocean import OceanSettings, aces_tonemap
+from world_builder.post.settings import NATIVE, RenderSettings
 from world_builder.sky import Sky
 from world_builder.terrain.chart import TangentFrame
+from world_builder.terrain.terrain import TERRAIN_SEA_BIN
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
+
+
+def _render(**changes) -> RenderSettings:
+    """Render settings: the view as it is (NATIVE), with *changes*."""
+    return dataclasses.replace(NATIVE, **changes)
+
 
 R = 600e3
 
@@ -131,6 +140,10 @@ def test_sea_updates_and_mirrors_the_camera(window, sea):
     made.update(camera)
     assert made.near == 1.0
     assert terrain.sea_root.get_shader() is not None  # the near look's variant
+    # drawn after the dry ground, in a bin of its own: in one bin by distance
+    # alone, the two shaders alternated from chunk to chunk (each a whole
+    # state change)
+    assert terrain.sea_root.get_bin_name() == TERRAIN_SEA_BIN
     # The frame is the tangent plane at the nadir's sea level: the camera
     # 30 m above it, its mirror image 30 m below.
     np.testing.assert_allclose(
@@ -168,6 +181,9 @@ def test_the_near_look_stops_above_its_band(window, sea):
     assert made.near == 0.0 and not made.refl_buffer.is_active()
     assert made._frame_inputs["uSeaNear"][0] == 0.0
     assert terrain.sea_root.get_shader() is None  # the root's, without it
+    # one shader: front to back with the dry ground again (apart, the near
+    # wet ground drawn after the far land took 0.3 ms more of GPU)
+    assert not terrain.sea_root.has_bin()
 
 
 def test_reflection_follows_the_main_field_of_view(window, sea):
@@ -746,11 +762,10 @@ def test_the_sea_reflection_follows_the_render_scale(window, sea):
     removal back at the window's. Made again on the first update, before
     the old buffer ever drew, the pass still runs (the sea showed no
     reflection: the old buffer's is_active() is False until opened)."""
-    from world_builder.post import RenderSettings
 
     made, _terrain, camera = sea
     width = made.refl_buffer.get_x_size()
-    depth = ReversedDepthCamera(window, render=RenderSettings(scale=0.5))
+    depth = ReversedDepthCamera(window, render=_render(scale=0.5))
     try:
         made.update(camera)
         assert made.near > 0.0  # 30 m over the water: the pass runs

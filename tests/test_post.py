@@ -5,6 +5,7 @@ stays flat through every chain, pure black and white make no NaN, the
 passes take the view's and the output's sizes, RCAS's sharpness shows.
 """
 
+import dataclasses
 import math
 
 import numpy as np
@@ -27,40 +28,63 @@ from world_builder.post import (
     PostChain,
     RenderSettings,
 )
+from world_builder.post.settings import NATIVE
 from world_builder.quality import QualityLevel
 from world_builder.settings import WorldSettings
+
+
+def _render(**changes) -> RenderSettings:
+    """Render settings: the view as it is (NATIVE), with *changes*."""
+    return dataclasses.replace(NATIVE, **changes)
+
 
 # ── settings ─────────────────────────────────────────────────────────────
 
 
-def test_the_default_draws_the_view_as_it_was():
-    settings = RenderSettings()
+def test_native_draws_the_view_as_it_is():
+    settings = NATIVE
     assert settings.scale == 1.0 and settings.msaa == 0
     assert not settings.fxaa and settings.upscaler == BILINEAR
     assert not settings.needs_chain
-    assert WorldSettings().render == settings
+
+
+def test_each_preset_is_an_fsr_mode_with_msaa():
+    """ULTRA native with 8x, HIGH (the default) ultra quality with 8x, MID
+    quality with 4x, LOW performance with 2x: FSR 1 upscales them all."""
+    expected = {
+        QualityLevel.ULTRA: (1.0, 8),
+        QualityLevel.HIGH: (FSR_MODES["Ultra quality"], 8),
+        QualityLevel.MID: (FSR_MODES["Quality"], 4),
+        QualityLevel.LOW: (FSR_MODES["Performance"], 2),
+    }
+    for level, (scale, msaa) in expected.items():
+        settings = RenderSettings.preset(level)
+        assert (settings.scale, settings.msaa) == (scale, msaa)
+        assert settings.fsr and not settings.fxaa_active and settings.needs_chain
+        assert RenderSettings.level_of(settings) is level
+    assert WorldSettings().render == RenderSettings.preset(QualityLevel.HIGH)
 
 
 def test_fsr_without_msaa_forces_fxaa():
-    fsr = RenderSettings(upscaler=FSR1)
+    fsr = _render(upscaler=FSR1)
     assert fsr.fsr and fsr.fxaa_forced and fsr.fxaa_active
-    with_msaa = RenderSettings(upscaler=FSR1, msaa=4)
+    with_msaa = _render(upscaler=FSR1, msaa=4)
     assert not with_msaa.fxaa_forced and not with_msaa.fxaa_active
-    assert RenderSettings(upscaler=FSR1, msaa=4, fxaa=True).fxaa_active
-    assert not RenderSettings(msaa=0).fxaa_forced  # bilinear never forces it
+    assert _render(upscaler=FSR1, msaa=4, fxaa=True).fxaa_active
+    assert not _render(msaa=0).fxaa_forced  # bilinear never forces it
 
 
 def test_render_size_rounds_each_axis_and_keeps_a_pixel():
-    settings = RenderSettings(scale=0.67)
+    settings = _render(scale=0.67)
     assert settings.render_size((1600, 900)) == (1072, 603)
-    assert RenderSettings(scale=MIN_SCALE).render_size((1, 1)) == (1, 1)
-    assert RenderSettings().render_size((1600, 900)) == (1600, 900)
+    assert _render(scale=MIN_SCALE).render_size((1, 1)) == (1, 1)
+    assert NATIVE.render_size((1600, 900)) == (1600, 900)
 
 
 def test_the_fsr_modes_are_within_the_scale_range():
     for scale in FSR_MODES.values():
         assert MIN_SCALE <= scale < 1.0
-        RenderSettings(scale=scale)  # strict: in range
+        _render(scale=scale)  # strict: in range
 
 
 def test_the_scale_presets_run_from_native_to_ultra_performance():
@@ -73,25 +97,35 @@ def test_the_scale_presets_run_from_native_to_ultra_performance():
     assert min(FSR_MODES.values()) == 0.5
 
 
-def test_the_render_section_is_kept_by_every_preset_and_saved():
-    """A choice, as the display's: no level of its own, kept when the world
-    moves to a preset, saved and read back by label."""
-    assert not RenderSettings.LEVELLED
-    assert all(k.kept for _, k in RenderSettings.knobs())
+def test_the_render_section_follows_the_presets_and_is_saved():
+    """Scale, MSAA and the upscaler are quality: a preset sets them, a change
+    makes the world custom, saved and read back by label. FXAA, the
+    sharpening and the heat shimmer are choices, kept by every preset."""
+    assert RenderSettings.LEVELLED
+    kept = {name for name, k in RenderSettings.knobs() if k.kept}
+    assert kept == {"fxaa", "sharpness", "heat_shimmer"}
     world = (
         WorldSettings()
         .with_value("render", "scale", 0.59)
-        .with_value("render", "upscaler", "FSR 1")
+        .with_value("render", "upscaler", "Bilinear")
         .with_value("render", "msaa", "4x")
+        .with_value("render", "sharpness", 1.0)
     )
-    assert world.render == RenderSettings(scale=0.59, upscaler=FSR1, msaa=4)
-    assert world.with_level(QualityLevel.LOW).render == world.render
-    assert not world.is_custom()
+    assert world.render == RenderSettings(
+        scale=0.59, upscaler=BILINEAR, msaa=4, sharpness=1.0
+    )
+    assert world.is_custom()
+    # moving to a preset sets the quality, keeps the choices
+    low = world.with_level(QualityLevel.LOW).render
+    assert low == dataclasses.replace(
+        RenderSettings.preset(QualityLevel.LOW), sharpness=1.0
+    )
     saved = world.to_dict()
     assert saved["overrides"]["render"] == {
         "scale": 0.59,
         "msaa": "4x",
-        "upscaler": "FSR 1",
+        "upscaler": "Bilinear",
+        "sharpness": 1.0,
     }
     assert WorldSettings.from_dict(saved).render == world.render
 
@@ -99,14 +133,15 @@ def test_the_render_section_is_kept_by_every_preset_and_saved():
 def test_out_of_range_render_values_are_clamped_or_refused():
     world = WorldSettings().with_value("render", "scale", 0.1)
     assert world.render.scale == MIN_SCALE
-    assert WorldSettings().with_value("render", "msaa", 3).render.msaa == 0
+    kept = WorldSettings().render.msaa
+    assert WorldSettings().with_value("render", "msaa", 3).render.msaa == kept
     with pytest.raises(ValueError):
-        RenderSettings(scale=1.5)
+        _render(scale=1.5)
 
 
 def test_only_the_sharpness_applies_live():
-    changes = RenderSettings().changes(
-        RenderSettings(scale=0.5, msaa=2, fxaa=True, upscaler=FSR1, sharpness=1.0)
+    changes = NATIVE.changes(
+        _render(scale=0.5, msaa=2, fxaa=True, upscaler=FSR1, sharpness=1.0)
     )
     assert changes == {
         "scale": "rebuild",
@@ -215,13 +250,13 @@ def _chain(window, target, settings, pixels, alpha=None):
 
 
 CHAINS = {
-    "copy": RenderSettings(),
-    "bilinear": RenderSettings(scale=0.67),
-    "fxaa": RenderSettings(scale=0.67, fxaa=True),
-    "fsr_forced_fxaa": RenderSettings(scale=0.67, upscaler=FSR1),
-    "fsr_over_msaa": RenderSettings(scale=0.5, upscaler=FSR1, msaa=4),
-    "fsr_native": RenderSettings(upscaler=FSR1),
-    "fsr_ultra_performance": RenderSettings(scale=ULTRA_PERFORMANCE, upscaler=FSR1),
+    "copy": NATIVE,
+    "bilinear": _render(scale=0.67),
+    "fxaa": _render(scale=0.67, fxaa=True),
+    "fsr_forced_fxaa": _render(scale=0.67, upscaler=FSR1),
+    "fsr_over_msaa": _render(scale=0.5, upscaler=FSR1, msaa=4),
+    "fsr_native": _render(upscaler=FSR1),
+    "fsr_ultra_performance": _render(scale=ULTRA_PERFORMANCE, upscaler=FSR1),
 }
 
 
@@ -262,7 +297,7 @@ def test_pure_black_and_white_make_no_nan(window, target, name):
 
 
 def test_the_passes_take_the_view_and_output_sizes(window, target):
-    settings = RenderSettings(scale=0.67, upscaler=FSR1)
+    settings = _render(scale=0.67, upscaler=FSR1)
     size = settings.render_size(OUT)
     chain = _chain(window, target, settings, np.full((size[1], size[0]), 0.5))
     try:
@@ -291,7 +326,7 @@ def test_destroy_removes_the_region_and_the_buffers(window, target):
     engine.render_frame()  # new outputs are counted from the next frame
     windows = engine.get_num_windows()
     regions = target.output.get_num_display_regions()
-    settings = RenderSettings(scale=0.5, upscaler=FSR1)
+    settings = _render(scale=0.5, upscaler=FSR1)
     size = settings.render_size(OUT)
     chain = _chain(window, target, settings, np.full((size[1], size[0]), 0.5))
     engine.render_frame()
@@ -325,7 +360,7 @@ def _stripes(width: int, height: int) -> np.ndarray:
 def test_rcas_sharpness_shows_and_applies_live(window, target):
     """Sharper (fewer stops) means more contrast; set_sharpness changes the
     drawn image without a rebuild."""
-    settings = RenderSettings(scale=0.5, upscaler=FSR1, msaa=4, sharpness=2.0)
+    settings = _render(scale=0.5, upscaler=FSR1, msaa=4, sharpness=2.0)
     width, height = settings.render_size(OUT)
     chain = _chain(window, target, settings, _stripes(width, height))
     try:
@@ -419,10 +454,8 @@ def test_set_active_stops_and_restarts_every_pass(window):
 
 
 def test_the_heat_shimmer_is_a_live_render_choice():
-    assert RenderSettings().heat_shimmer
-    assert RenderSettings().changes(RenderSettings(heat_shimmer=False)) == {
-        "heat_shimmer": "live"
-    }
+    assert NATIVE.heat_shimmer
+    assert NATIVE.changes(_render(heat_shimmer=False)) == {"heat_shimmer": "live"}
 
 
 def _settled(target, chain) -> np.ndarray:
@@ -524,15 +557,15 @@ def test_the_depth_camera_keeps_the_shimmer_across_a_new_chain(window):
     stops where the render settings turn it off."""
     from world_builder.depth import ReversedDepthCamera
 
-    depth = ReversedDepthCamera(window, render=RenderSettings(scale=0.5))
+    depth = ReversedDepthCamera(window, render=_render(scale=0.5))
     try:
         depth.set_heat(3.0, 40.0, 1.0, 2.0)
         assert depth.chain.heat
-        depth.set_settings(RenderSettings(scale=0.75))  # a new chain
+        depth.set_settings(_render(scale=0.75))  # a new chain
         assert depth.chain.heat
-        depth.set_settings(RenderSettings(scale=0.75, heat_shimmer=False))
+        depth.set_settings(_render(scale=0.75, heat_shimmer=False))
         assert not depth.chain.heat
-        depth.set_settings(RenderSettings(scale=0.75))
+        depth.set_settings(_render(scale=0.75))
         assert depth.chain.heat
         depth.set_heat(0.0)
         assert not depth.chain.heat

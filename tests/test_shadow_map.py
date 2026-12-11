@@ -157,8 +157,10 @@ def test_a_shadow_map_bakes_in_the_pool_and_again_for_a_new_sun():
         node = NodePath("ground")
         shadow.bind(node)
         assert shadow.loading and not shadow.current
-        for _ in range(3):
+        for _ in range(8):  # the heights, their top, then the bake
             shadow.update()
+            if not shadow.loading:
+                break
         assert not shadow.loading and shadow.current
         assert shadow.cube.shape == (6, 32, 32, 2)
         assert node.get_shader_input("uTerrainShadow").get_texture().get_x_size() == 32
@@ -687,9 +689,11 @@ def test_a_shadow_map_bakes_on_the_gpu_for_each_sun(window):
         assert shadow._gpu.buffer is not None and shadow.local._gpu is not None
         camera = np.array([0.0, 0.0, spec.radius_m + 500.0])
         assert shadow.loading and not shadow.current
-        for _ in range(4):
+        for _ in range(12):  # the heights' faces a frame each, then the bake
             shadow.update(camera)
             engine.render_frame()
+            if not shadow.loading:
+                break
         assert not shadow.loading and shadow.current
         assert shadow.cube is None and shadow._on[0] == 1
         texture = node.get_shader_input("uTerrainShadow").get_texture()

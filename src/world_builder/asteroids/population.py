@@ -14,10 +14,15 @@ drawn this frame at which level of detail. Pure numpy (the Panda side is
   When the camera crosses a cell, only the cells entering the window are
   scattered, and the rocks of the cells leaving it are freed (found in the
   class's cell index: its slots sorted by cell key). A window grows
-  toward its range at most about :data:`CELLS_PER_FRAME` new cells a frame
-  (over all classes), so a first frame in a ring 20,000 km wide, or a
-  budget's step, is spread over frames; windows that only follow the camera
-  move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
+  toward its range by as many new cells a frame (over all classes) as
+  :data:`GROW_MS` milliseconds scatter, at the cost per cell measured so
+  far (at most :data:`CELLS_PER_FRAME`; a class whose least step is more
+  waits while another grows, and goes first the next frame), so a first
+  frame in a ring 20,000 km wide, or a budget's step, is spread over frames.
+  A window lowered (the held budget) shrinks the same way, its cells freed
+  within the frame's, before any window grows; its least step either way is
+  a shell :data:`MIN_STEP_CELLS` of a cell thick. Windows that only follow the
+  camera move :data:`MOVES_PER_FRAME` a frame, the smallest classes first (the
   cells nest: a big class crossing a cell would move every smaller one on
   that frame), a window :data:`MOVE_LAG_CELLS` cells behind at once.
   :attr:`Population.settled` tells when every window has reached its range.
@@ -36,6 +41,7 @@ from __future__ import annotations
 import ctypes
 import functools
 import math
+import time
 from dataclasses import dataclass
 
 import numpy as np
@@ -47,9 +53,19 @@ from world_builder.terrain import noise
 #: A window this near its range counts as settled (its last cells come in
 #: over the next frames, the haze standing in for their rocks meanwhile).
 SETTLED = 0.9
-#: New cells scattered per frame to grow the windows, shared by the classes:
-#: about 7 ms of native scatter.
+#: New cells scattered per frame to grow the windows, shared by the classes,
+#: at most (about 7 ms of native scatter on a Ryzen 5600X)...
 CELLS_PER_FRAME = 30_000
+#: ... and as many as this many milliseconds scatter, at the cost per cell
+#: measured (:attr:`Population.ms_per_cell`): 30,000 took 45-55 ms a frame
+#: with four cores busy loading a world (over 150 ms at ULTRA's ranges)
+GROW_MS = 4.0
+#: The fewest new cells a growing frame takes (the windows still fill)
+MIN_CELLS_PER_FRAME = 500
+#: The least step a window grows or shrinks by, in its cells' widths: a
+#: shell this thin (a whole cell's width was thousands of cells for a wide
+#: window: 2,000-10,000 at ULTRA's ranges, 15-65 ms a frame on a 6700K)
+MIN_STEP_CELLS = 0.125
 #: Windows that only follow the camera (no growth, no jump) moved a frame,
 #: the smallest classes first: the cells nest (each class's twice the last),
 #: so a big class crossing a cell moved every smaller one on that frame too,
@@ -73,6 +89,10 @@ SLOT_DTYPE = np.dtype(
 )
 #: The table's floats per slot: 4 RGBA texels.
 SLOT_FLOATS = 16
+#: The cell index's blocks, cells a side (visible.c's BLOCK_CELLS): a
+#: block's cells have consecutive keys (:func:`_cell_keys`)
+KEY_BLOCK = 8
+_BLOCK_BITS = 3
 
 
 @dataclass
@@ -123,8 +143,22 @@ class Population:
         #: added up over the classes moving on one frame)
         self._keys = [np.zeros(0, dtype=np.int64) for _ in range(classes)]
         self._keyed = [np.zeros(0, dtype=np.int64) for _ in range(classes)]
+        self._boxes: tuple[np.ndarray, np.ndarray] | None = None
         #: whether every window has reached its range
         self.settled = False
+        #: whether every window has reached its whole range (settled is
+        #: 90 % of it: a quarter of the rocks still to come)
+        self.grown = False
+        #: whether some window is still wider than its range (shrunk over
+        #: frames, within the frame's cells: its rocks still held)
+        self.shrinking = False
+        #: the class whose step waited first last frame: it steps this frame
+        #: whatever the others took (or the smaller classes, changing every
+        #: frame, kept a big one waiting for good)
+        self._waiting: int | None = None
+        #: milliseconds a new cell costs (scatter, slots, index), measured
+        #: on the frames that grow the windows (first guess: 7 ms / 30,000)
+        self.ms_per_cell = 7.0 / CELLS_PER_FRAME
 
     # ── slots ─────────────────────────────────────────────────────────────
 
@@ -180,7 +214,7 @@ class Population:
         self,
         camera: np.ndarray,
         ranges: np.ndarray,
-        cells_per_frame: int = CELLS_PER_FRAME,
+        cells_per_frame: int | None = None,
         moves_per_frame: int = MOVES_PER_FRAME,
     ) -> tuple[np.ndarray, np.ndarray]:
         """Move each class's window toward the cells within its range of the
@@ -190,7 +224,8 @@ class Population:
         :param ranges: (classes,) from :meth:`ranges`; 0 releases a class
             (all its rocks freed, no window: the haze stands in)
         :param cells_per_frame: new cells to grow the windows, at most,
-            shared by the classes (moving with the camera is always done)
+            shared by the classes (moving with the camera is always done);
+            None: :data:`GROW_MS` worth, at :attr:`ms_per_cell`
         :param moves_per_frame: windows that only follow the camera moved,
             at most, the smallest classes first (the others wait, at most
             :data:`MOVE_LAG_CELLS` cells behind)
@@ -199,22 +234,43 @@ class Population:
         camera = np.asarray(camera, dtype=np.float64)
         b_lo, b_hi = self.scatter.spec.shape.bounds()
         added, removed = [], []
-        settled = True
+        settled = grown = True
+        shrinking = False
+        waiting = None
+        start = time.perf_counter()
+        if cells_per_frame is None:
+            cells_per_frame = int(
+                np.clip(
+                    GROW_MS / self.ms_per_cell, MIN_CELLS_PER_FRAME, CELLS_PER_FRAME
+                )
+            )
+        scattered = 0
         left = cells_per_frame  # what a class leaves goes to the next
         moves = 0  # windows that followed the camera this frame
         classes = len(self.scatter.classes)
         for cls, c in enumerate(self.scatter.classes):
+            old = self._windows[cls]
+            target = float(ranges[cls])
+            key = home_cell(camera, c.cell)
+            if unchanged(old, target, key):
+                continue  # settled and grown, not shrinking: as it is
             quota = max(1, left // (classes - cls))
             first = np.floor(b_lo / c.cell).astype(np.int64)
             last = np.floor(b_hi / c.cell).astype(np.int64)
-            old = self._windows[cls]
-            target = float(ranges[cls])
-            if target <= 0.0:
-                # Released (a range of 0: the field's fast flight): every
+            home = np.array(key, dtype=np.int64)
+            jumped = (
+                old is not None
+                and float(np.max(np.abs(home - old.home))) * c.cell
+                > old.radius + target + c.cell
+            )
+            if target <= 0.0 or jumped:
+                # Released (a range of 0: the field's fast flight), or the
+                # camera jumped so far no cell of the window stays: every
                 # rock of the class freed from its index at once, no window
-                # (its cells listed as leaving were up to millions)
+                # (its cells listed as leaving were up to millions; ~30 ms a
+                # class freed cell by cell)
                 if old is not None:
-                    free = self._keyed[cls]
+                    free = self._row_order(cls, self._keyed[cls])
                     if len(free):
                         self.live[free] = False
                         self.lod[free] = -1
@@ -223,10 +279,13 @@ class Population:
                     self._keys[cls] = np.zeros(0, dtype=np.int64)
                     self._keyed[cls] = np.zeros(0, dtype=np.int64)
                     self._windows[cls] = None
-                continue
-            home = np.floor(camera / c.cell).astype(np.int64)
+                if target <= 0.0:
+                    continue
+                old = None
             window = _toward(old, target, home, c.cell, first, last, quota)
             settled &= window.radius >= SETTLED * target
+            grown &= window.radius >= target
+            shrinking |= window.radius > target
             if window == old:
                 continue  # (its cells counted first cost 1 ms every frame)
             if old is not None and window.radius == old.radius:
@@ -236,17 +295,43 @@ class Population:
                     continue
                 moves += 1
             new = _difference(window, old)  # its length the count
-            left -= min(len(new), quota)
-            self._windows[cls] = window
-            # Only a window that lost cells frees rocks
+            # Only a window that lost cells frees rocks: the cells leaving,
+            # those of the old window not in the new
             grew = (
                 old is not None
                 and np.array_equal(old.home, window.home)
                 and window.radius >= old.radius
             )
-            if old is not None and not grew:
-                # The cells leaving: those of the old window not in the new
-                gone = _difference(old, window)
+            gone = _difference(old, window) if old is not None and not grew else None
+            # Cells handled: scattered in, or freed (a range lowered by the
+            # held budget shrank a window at once: a shell of thousands of
+            # cells freed, 55-65 ms a frame at ULTRA)
+            cost = len(new) + (0 if gone is None else len(gone))
+            resized = old is None or window.radius != old.radius
+            if self.shrinking and (old is None or window.radius > old.radius):
+                # Some window shrinks: its rocks freed first, before any
+                # grows (the rocks of both held at once outgrew the slots:
+                # every array copied, 100-150 ms a frame at ULTRA)
+                settled = grown = False
+                continue
+            if resized and scattered and cost > max(left, 0) and cls != self._waiting:
+                # Its least step is more than the frame has left, and a class
+                # changed already: next frame. (Every class's step on one
+                # frame took 15-30 ms.)
+                if old is None or window.radius > old.radius:
+                    settled = grown = False
+                else:
+                    shrinking = True
+                if waiting is None:
+                    waiting = cls
+                continue
+            # Its whole step, not the quota alone: a step over the quota
+            # left room for the next classes' (3,500 cells and 16 ms a
+            # frame against a quota of 800)
+            left -= cost
+            scattered += cost
+            self._windows[cls] = window
+            if gone is not None:
                 free = self._take(cls, _cell_keys(gone, first, last))
                 if len(free):
                     self.live[free] = False
@@ -267,6 +352,16 @@ class Population:
                 self._put(cls, _cell_keys(cells, first, last), slots)
                 added.append(slots)
         self.settled = settled
+        self.grown = grown
+        self.shrinking = shrinking
+        self._waiting = waiting
+        if scattered >= MIN_CELLS_PER_FRAME:
+            # Slower: at once; faster: by degrees (one quick frame is luck)
+            sample = (time.perf_counter() - start) * 1e3 / scattered
+            if sample > self.ms_per_cell:
+                self.ms_per_cell = sample
+            else:
+                self.ms_per_cell += 0.25 * (sample - self.ms_per_cell)
         empty = np.zeros(0, dtype=np.int64)
         return (
             np.concatenate(added) if added else empty,
@@ -274,6 +369,36 @@ class Population:
         )
 
     # ── the GPU's table ───────────────────────────────────────────────────
+
+    def cell_index(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """:returns: each class's cell index for the native visible pass: the
+        addresses of its keys and of its slots (uintp, (classes,)), and
+        their lengths"""
+        keys = np.array([k.ctypes.data for k in self._keys], dtype=np.uintp)
+        keyed = np.array([k.ctypes.data for k in self._keyed], dtype=np.uintp)
+        lengths = np.array([len(k) for k in self._keys], dtype=np.int64)
+        return keys, keyed, lengths
+
+    def class_boxes(self) -> tuple[np.ndarray, np.ndarray]:
+        """:returns: per class, its first cell and its blocks' count along x,
+        y, z ((classes, 6) int64: what its cell keys count in), and its
+        cells' edge, least and greatest radius ((classes, 3))"""
+        if self._boxes is None:
+            b_lo, b_hi = self.scatter.spec.shape.bounds()
+            boxes, sizes = [], []
+            self._firsts, self._lasts = [], []
+            for c in self.scatter.classes:
+                first = np.floor(b_lo / c.cell).astype(np.int64)
+                last = np.floor(b_hi / c.cell).astype(np.int64)
+                self._firsts.append(first)
+                self._lasts.append(last)
+                boxes.append(np.concatenate((first, _blocks(first, last))))
+                sizes.append((c.cell, c.lo, c.hi))
+            self._boxes = (
+                np.ascontiguousarray(boxes, dtype=np.int64),
+                np.ascontiguousarray(sizes, dtype=np.float64),
+            )
+        return self._boxes
 
     def _put(self, cls: int, keys: np.ndarray, slots: np.ndarray) -> None:
         """Index *slots* of class *cls* under their cells' *keys*."""
@@ -304,7 +429,23 @@ class Population:
         slots = self._keyed[cls][at]
         self._keys[cls] = np.delete(index, at)
         self._keyed[cls] = np.delete(self._keyed[cls], at)
-        return slots
+        return self._row_order(cls, slots)
+
+    def _row_order(self, cls: int, slots: np.ndarray) -> np.ndarray:
+        """:returns: *slots* of class *cls* (a cell's together, in the order
+        they were put) ordered by their cells row-major, as the index once
+        kept them: they are freed in that order, so a new rock takes the
+        slot it took then"""
+        if len(slots) < 2:
+            return slots
+        first, last = self._class_first_last(cls)
+        order = np.argsort(_row_keys(self.cells[slots], first, last), kind="stable")
+        return slots[order]
+
+    def _class_first_last(self, cls: int) -> tuple[np.ndarray, np.ndarray]:
+        """:returns: the first and the last cell of class *cls* in the field"""
+        self.class_boxes()
+        return self._firsts[cls], self._lasts[cls]
 
     def table_rows(self, slots: np.ndarray, epoch: float) -> np.ndarray:
         """The instance table's rows for *slots*: per slot, 4 RGBA texels
@@ -364,6 +505,8 @@ class Population:
         native: bool | None = None,
         near_radius: float = math.inf,
         near_factor: float = 0.0,
+        hidden: np.ndarray | None = None,
+        count_range: bool = True,
     ) -> Visible:
         """The rocks drawn this frame (``native/visible.c``, or numpy).
 
@@ -382,8 +525,11 @@ class Population:
         :param near_radius: list the rocks held at least this big ...
         :param near_factor: ... closer than this many radii
             (:attr:`Visible.near`)
+        :param hidden: (n,) slots not drawn (drawn as terrain); None = none
+        :param count_range: count the rocks in range (:attr:`Visible.in_range`,
+            None otherwise: the native pass then passes over the cells out of
+            every view without testing their rocks)
         """
-        usable = self.live if ready is None else self.live & ready
         limits = self.limits(far)
         lib = _native_visible() if native is not False else None
         if native and lib is None:
@@ -391,14 +537,19 @@ class Population:
         if lib is not None:
             return lib(
                 self,
-                usable,
+                ready,
+                hidden,
                 camera,
                 planes,
                 (pixels_per_radian, min_pixels, lod_error_px),
                 errors,
                 limits,
                 (near_radius, near_factor),
+                count_range,
             )
+        usable = self.live if ready is None else self.live & ready[: self.capacity]
+        if hidden is not None:
+            usable = usable & ~hidden[: self.capacity]
         prototypes, levels = errors.shape
         held = np.flatnonzero(self.live)
         centre = self.compact["centre"][held]
@@ -435,14 +586,20 @@ class Population:
         bucket = proto * levels + lod
         order = np.argsort(bucket, kind="stable")
         counts = np.bincount(bucket, minlength=prototypes * levels)
-        return Visible(slots=slots[order], counts=counts, in_range=in_range, near=near)
+        return Visible(
+            slots=slots[order],
+            counts=counts,
+            in_range=in_range if count_range else None,
+            near=near,
+        )
 
 
 # ── the native pass ─────────────────────────────────────────────────────────
 
 
 class _NativeVisible:
-    """ctypes binding of ``native/visible.c``."""
+    """ctypes binding of ``native/visible.c``, with its buffers kept from
+    frame to frame (no capacity-sized array made per frame)."""
 
     def __init__(self, lib: ctypes.CDLL):
         self._call = lib.wb_asteroid_visible
@@ -453,44 +610,77 @@ class _NativeVisible:
             ctypes.c_int32,
             ctypes.c_int64,
         )
-        # slots live usable n lod camera planes views ppr min_px lod_error
+        # slots ready hidden n lod camera planes views ppr min_px lod_error
         # hysteresis errors prototypes levels limits near_radius near_factor
-        # near near_count out counts in_range
+        # classes keys keyed lengths boxes sizes count_range drawn_bits
+        # bucket_of next near near_count out counts in_range
         self._call.argtypes = [p, p, p, i64, p, p, p, i32, f8, f8, f8, f8, p, i32,
-                               i32, p, f8, f8, p, p, p, p, p]  # fmt: skip
+                               i32, p, f8, f8, i32, p, p, p, p, p, i32, p, p, p,
+                               p, p, p, p, p]  # fmt: skip
+        self._size = -1
+        self._buckets = -1
+
+    def _buffers(self, n: int, buckets: int) -> None:
+        if n != self._size:
+            self._size = n
+            self._bits = np.zeros((n + 63) // 64, dtype=np.uint64)
+            self._bucket_of = np.empty(n, dtype=np.int32)
+            self._out = np.empty(n, dtype=np.int64)
+            self._near = np.empty(n, dtype=np.int64)
+        if buckets != self._buckets:
+            self._buckets = buckets
+            self._next = np.empty(buckets, dtype=np.int64)
 
     def __call__(
-        self, pop, usable, camera, planes, scales, errors, limits, near_args
+        self,
+        pop,
+        ready,
+        hidden,
+        camera,
+        planes,
+        scales,
+        errors,
+        limits,
+        near_args,
+        count_range,
     ) -> Visible:
         ppr, min_pixels, lod_error_px = scales
         near_radius, near_factor = near_args
         prototypes, levels = errors.shape
-        live = pop.live.view(np.uint8)
-        usable = np.ascontiguousarray(usable, dtype=np.uint8)
+        n = pop.capacity
+        self._buffers(n, prototypes * levels)
+        if ready is None:
+            ready = np.ones(n, dtype=bool)
+        ready = np.ascontiguousarray(ready[:n], dtype=bool).view(np.uint8)
+        hidden_at = None
+        if hidden is not None:
+            hidden = np.ascontiguousarray(hidden[:n], dtype=bool).view(np.uint8)
+            hidden_at = hidden.ctypes.data
         camera = np.ascontiguousarray(camera, dtype=np.float64)
         planes = np.ascontiguousarray(planes, dtype=np.float64).reshape(-1, 4, 3)
         errors = np.ascontiguousarray(errors, dtype=np.float64)
         limits = np.ascontiguousarray(limits, dtype=np.float64)
-        out = np.empty(pop.capacity, dtype=np.int64)
-        near = np.empty(pop.capacity, dtype=np.int64)
+        keys, keyed, lengths = pop.cell_index()
+        boxes, sizes = pop.class_boxes()
         counts = np.empty(prototypes * levels, dtype=np.int64)
         in_range, near_count = ctypes.c_int64(), ctypes.c_int64()
         drawn = self._call(
-            pop.compact.ctypes.data, live.ctypes.data, usable.ctypes.data,
-            pop.capacity, pop.lod.ctypes.data, camera.ctypes.data,
-            planes.ctypes.data, len(planes), ppr, min_pixels, lod_error_px,
-            LOD_HYSTERESIS, errors.ctypes.data, prototypes, levels,
-            limits.ctypes.data, near_radius, near_factor, near.ctypes.data,
-            ctypes.byref(near_count), out.ctypes.data, counts.ctypes.data,
-            ctypes.byref(in_range),
+            pop.compact.ctypes.data, ready.ctypes.data, hidden_at, n,
+            pop.lod.ctypes.data, camera.ctypes.data, planes.ctypes.data,
+            len(planes), ppr, min_pixels, lod_error_px, LOD_HYSTERESIS,
+            errors.ctypes.data, prototypes, levels, limits.ctypes.data,
+            near_radius, near_factor, len(lengths), keys.ctypes.data,
+            keyed.ctypes.data, lengths.ctypes.data, boxes.ctypes.data,
+            sizes.ctypes.data, int(count_range), self._bits.ctypes.data,
+            self._bucket_of.ctypes.data, self._next.ctypes.data,
+            self._near.ctypes.data, ctypes.byref(near_count),
+            self._out.ctypes.data, counts.ctypes.data, ctypes.byref(in_range),
         )  # fmt: skip
-        if drawn < 0:
-            raise MemoryError("the native visible pass ran out of memory")
         return Visible(
-            slots=out[:drawn].copy(),
+            slots=self._out[:drawn].copy(),
             counts=counts,
-            in_range=in_range.value,
-            near=near[: near_count.value].copy(),
+            in_range=in_range.value if count_range else None,
+            near=self._near[: near_count.value].copy(),
         )
 
 
@@ -510,10 +700,13 @@ class _Ball:
     from home is in if sum((max(|o| - 1, 0) * cell)^2) <= radius^2. Each row
     of cells along x is one interval."""
 
-    __slots__ = ("home", "radius", "cell", "first", "last")
+    __slots__ = ("home", "home_key", "radius", "cell", "first", "last")
 
     def __init__(self, home, radius: float, cell: float, first, last):
         self.home = np.asarray(home, dtype=np.int64)
+        #: the home cell as a tuple (an unchanged window found per frame
+        #: without numpy: :func:`unchanged`)
+        self.home_key = tuple(self.home.tolist())
         self.radius = float(radius)
         self.cell = float(cell)
         self.first = np.asarray(first, dtype=np.int64)
@@ -573,10 +766,32 @@ class _Ball:
 
 def _cell_keys(cells: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
     """:returns: (n,) one int64 per cell of *cells* (n, 3), in the field's
-    cells *first* to *last* (the class's): its index in that box, row-major"""
+    cells *first* to *last* (the class's): its block's index in that box
+    (blocks :data:`KEY_BLOCK` cells a side, row-major), then its index in
+    the block (row-major): a block's cells have consecutive keys, so the
+    native visible pass passes over a block's rocks at once"""
     cells = np.asarray(cells, dtype=np.int64).reshape(-1, 3)
-    size = last - first + 1
+    blocks = _blocks(first, last)
     rel = cells - first
+    block = rel >> _BLOCK_BITS
+    local = rel & (KEY_BLOCK - 1)
+    index = (block[:, 0] * blocks[1] + block[:, 1]) * blocks[2] + block[:, 2]
+    within = (local[:, 0] * KEY_BLOCK + local[:, 1]) * KEY_BLOCK + local[:, 2]
+    return (index << (3 * _BLOCK_BITS)) | within
+
+
+def _blocks(first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """:returns: (3,) the blocks of :data:`KEY_BLOCK` cells along x, y, z
+    over the cells *first* to *last*"""
+    return (last - first + KEY_BLOCK) >> _BLOCK_BITS
+
+
+def _row_keys(cells: np.ndarray, first: np.ndarray, last: np.ndarray) -> np.ndarray:
+    """:returns: (n,) each cell's index in the box *first* to *last*,
+    row-major: the order freed slots go back to the free list in (which
+    slot a new rock takes)"""
+    size = last - first + 1
+    rel = np.asarray(cells, dtype=np.int64).reshape(-1, 3) - first
     return (rel[:, 0] * size[1] + rel[:, 1]) * size[2] + rel[:, 2]
 
 
@@ -616,6 +831,23 @@ def _difference(new: _Ball, old: _Ball | None) -> np.ndarray:
     return np.stack((i, j[row], k[row]), axis=1)
 
 
+def home_cell(camera: np.ndarray, cell: float) -> tuple[int, int, int]:
+    """:returns: the cell of edge *cell* the point *camera* is in (numpy's
+    ``floor(camera / cell)``, in Python: per class per frame)"""
+    return (
+        math.floor(camera[0] / cell),
+        math.floor(camera[1] / cell),
+        math.floor(camera[2] / cell),
+    )
+
+
+def unchanged(old: _Ball | None, target: float, home: tuple) -> bool:
+    """:returns: whether the window *old* stays as it is this frame: it has
+    reached *target* (over 0) and the camera is still in its home cell
+    (what :func:`_toward` would give is *old* again)"""
+    return old is not None and 0.0 < target == old.radius and home == old.home_key
+
+
 def _toward(
     old: _Ball | None,
     target: float,
@@ -626,25 +858,73 @@ def _toward(
     budget: int,
 ) -> _Ball:
     """The window this frame: around the camera's cell (*home*), as wide as
-    *old* was (no wider than *target*, the range), grown toward *target*
-    while its new cells stay within *budget* (beyond those of the move
-    itself), by a cell's width at least. Starts again from the camera's cell
-    where it jumped farther than *old*'s radius (the camera's cell may lie
-    outside the field: above a ring)."""
+    *old* was, grown or shrunk toward *target* (the range) while its cells
+    coming in or leaving stay within *budget* (beyond those of the move
+    itself), by :data:`MIN_STEP_CELLS` at least. Starts again from the
+    camera's cell where it jumped farther than *old*'s radius (the camera's
+    cell may lie outside the field: above a ring)."""
     radius = 0.0
     if old is not None:
         jump = float(np.max(np.abs(home - old.home))) * cell
         if jump <= old.radius:
-            radius = min(old.radius, target)
+            radius = old.radius
     moved = _Ball(home, radius, cell, first, last)
-    if radius >= target:
+    if radius == target:
         return moved
+    least = MIN_STEP_CELLS * cell
+    if old is None or np.array_equal(old.home, home):
+        # Not moved: the balls nest, so the cells in or out are differences
+        # of their sizes (cached: the window's own and its target's are
+        # known from the frames before). The step is guessed from the
+        # shell's area and narrowed: a count or two a frame (twelve, each
+        # over every row of a wide window, took most of the growth's time)
+        key = (tuple(home.tolist()), cell, tuple(first.tolist()), tuple(last.tolist()))
+        base = _size(*key, radius) if old is not None else 0
+        far = target
+        for _ in range(8):
+            changed = abs(_size(*key, far) - base)
+            if changed <= budget:
+                return _Ball(home, far, cell, first, last)
+            if abs(far - radius) <= least:
+                break
+            # Cells about even over the radius squared (a ring's disc; a
+            # sphere's shell over-guessed, then narrowed)
+            share = 0.9 * budget / changed
+            r2 = radius * radius + share * (far * far - radius * radius)
+            guess = math.sqrt(max(r2, 0.0))
+            if abs(guess - radius) < least:
+                guess = radius + math.copysign(least, target - radius)
+            far = guess
+        return _Ball(home, far, cell, first, last)
+    steps = [target]
+    while abs(steps[-1] - radius) > least:
+        steps.append(radius + 0.5 * (steps[-1] - radius))
+    if radius > target:
+        # Shrunk by the cells leaving (*old*'s not in the window)
+        allowed = max(budget, _count(old, moved))
+        for shrunk in steps:
+            window = _Ball(home, shrunk, cell, first, last)
+            if _count(old, window) <= allowed:
+                return window
+        return window
     allowed = max(budget, _count(moved, old))
-    grown = target
-    while True:
+    for grown in steps:
         window = _Ball(home, grown, cell, first, last)
         if _count(window, old) <= allowed:
             return window
-        if grown - radius <= cell:  # a cell's width at least
-            return window
-        grown = radius + 0.5 * (grown - radius)
+    return window
+
+
+@functools.lru_cache(maxsize=512)
+def _size(
+    home: tuple[int, ...],
+    cell: float,
+    first: tuple[int, ...],
+    last: tuple[int, ...],
+    radius: float,
+) -> int:
+    """:returns: how many cells the ball of *radius* around *home* holds
+    (:class:`_Ball`), cached (a window's size is asked again frame after
+    frame as it grows)"""
+    ball = _Ball(np.array(home), radius, cell, np.array(first), np.array(last))
+    return _count(ball, None)

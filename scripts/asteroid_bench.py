@@ -200,6 +200,7 @@ class InstancedField:
             far_m=CAMERA_FAR_M,
             position_m=-np.array(ORIGINS.get(Path(preset).stem, (0.0, 0.0, 0.0))),
         )
+        self.field.count_in_range = True  # the report's "in range"
         self.updates: list[float] = []
         self.in_range: list[int] = []
 

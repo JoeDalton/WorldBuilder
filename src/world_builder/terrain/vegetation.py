@@ -56,7 +56,7 @@ class VegetationSettings(QualitySettings):
     #: Old knobs (the ray-marched canopy's, removed) are dropped on load.
     PRESETS: ClassVar = {
         QualityLevel.LOW: {"mesh_range": 80.0, "tree_range": 1200.0},
-        QualityLevel.MID: {"mesh_range": 140.0, "tree_range": 2000.0},
+        QualityLevel.MID: {"mesh_range": 80.0, "tree_range": 2000.0},
         QualityLevel.ULTRA: {"mesh_range": 350.0, "tree_range": 6000.0},
     }
 

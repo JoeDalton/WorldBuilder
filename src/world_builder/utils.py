@@ -1,6 +1,10 @@
-"""Small numeric helpers shared by the ocean, the clouds and the shadows."""
+"""Small helpers shared by the ocean, the clouds, the shadows and the
+fields: numbers, filled arrays, work spread over frames."""
 
 import math
+import time
+from collections.abc import Generator, Iterator
+from typing import Any
 
 import numpy as np
 
@@ -88,3 +92,59 @@ def filled(kind, size: int):
     for index in range(size):
         array[index] = value
     return array
+
+
+class Stages:
+    """Work spread over frames: a generator that yields after each stage
+    (its name, for the ``world_builder.perf`` spans), :data:`WAIT` to leave
+    the rest to the next frame (the pool still at work, or the frame's
+    render to do what a stage queued: a texture's upload, a shader's
+    compiling).
+
+    :meth:`step` runs stages for at most *budget_ms* a frame (one at
+    least); :meth:`finish` runs what is left at once.
+    """
+
+    #: What a stage yields to stop for this frame.
+    WAIT = ""
+
+    def __init__(self, stages: Iterator[str], label: str, budget_ms: float = 4.0):
+        self._stages = stages
+        self._label = label
+        self._budget_ms = budget_ms
+        self.done = False
+
+    def step(self) -> bool:
+        """Run this frame's stages. :returns: whether all are done"""
+        from world_builder.perf.cpu_spans import SPANS
+
+        start = time.perf_counter()
+        while not self.done:
+            began = time.perf_counter()
+            name = next(self._stages, None)
+            if name is None:
+                self.done = True
+                break
+            if name == Stages.WAIT:
+                break
+            SPANS.add(f"{self._label} {name}", (time.perf_counter() - began) * 1e3)
+            if (time.perf_counter() - start) * 1e3 >= self._budget_ms:
+                break
+        return self.done
+
+    def finish(self) -> None:
+        """Run every stage left now (waiting for the pool if need be)."""
+        for name in self._stages:
+            if name == Stages.WAIT:
+                time.sleep(0.001)
+        self.done = True
+
+
+def run_all[T](steps: Generator[Any, None, T]) -> T:
+    """:returns: what a staged computation (a generator, a ``yield``
+    between two stages) returns, run all at once"""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value

@@ -368,6 +368,18 @@ def genus_sun_depth(
             share_at=share_at,
         )
 
+    # The weather's channels read at once per set of points (the chords'
+    # entries are read for the depth and the spread, then again with the
+    # shift): each channel's values are those of its own read
+    reads: dict[bytes, np.ndarray] = {}
+
+    def channels_at(p: np.ndarray) -> np.ndarray:
+        p = np.ascontiguousarray(p, dtype=np.float64)
+        key = p.tobytes() + str(p.shape).encode()
+        if key not in reads:
+            reads[key] = sample_cube_smooth(weather[..., 1:], p)  # cubeBSpline
+        return reads[key]
+
     def channel(k):
         if source is not None:
             if k != 1:
@@ -376,7 +388,7 @@ def genus_sun_depth(
             return lambda p: genus_weather_at(cube, index, table, p)[1]
         if weather.shape[-1] <= k:
             return None
-        return lambda p: sample_cube_smooth(weather[..., k], p)  # cubeBSpline
+        return lambda p: channels_at(p)[..., k - 1]
 
     return cloud_shadow_on_sphere(
         _noise(genus._seed),

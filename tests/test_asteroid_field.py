@@ -123,6 +123,104 @@ def test_windows_grow_within_the_quota():
     assert np.all(ball.contains(cells[inside]))
 
 
+def test_windows_shrink_within_the_quota_by_thin_steps():
+    """A range lowered (the held budget) frees its shell over frames, within
+    the budget; a wide window's least step is a thin shell, not a cell's
+    width all round (thousands of cells)."""
+    from world_builder.asteroids.population import (
+        MIN_STEP_CELLS,
+        _Ball,
+        _count,
+        _toward,
+    )
+
+    first, last = np.array([-80, -80, -2]), np.array([80, 80, 2])
+    home = np.array([0, 0, 0])
+    window = _Ball(home, 7000.0, 100.0, first, last)
+    frames = 0
+    while window.radius > 5000.0:
+        before = window
+        window = _toward(before, 5000.0, home, 100.0, first, last, 300)
+        frames += 1
+        assert window.radius < before.radius
+        assert _count(before, window) <= 300 or (
+            before.radius - window.radius <= MIN_STEP_CELLS * 100.0
+        )
+    assert window.radius == 5000.0 and frames > 3
+    # growing again by the least step only: far fewer than a cell's width
+    thin = _toward(window, 9000.0, home, 100.0, first, last, 1)
+    whole = _Ball(home, window.radius + 100.0, 100.0, first, last)
+    assert 0 < _count(thin, window) < _count(whole, window) / 4
+
+
+def test_a_window_that_stays_put_steps_within_the_quota():
+    """Not moved, the step is guessed from the balls' sizes: within the
+    budget, toward the range, a least step if nothing fits."""
+    from world_builder.asteroids.population import (
+        MIN_STEP_CELLS,
+        _Ball,
+        _count,
+        _toward,
+    )
+
+    first, last = np.array([-80, -80, -6]), np.array([80, 80, 6])
+    home = np.array([2, -3, 0])
+    for budget in (50, 700, 5000):
+        window = _Ball(home, 900.0, 100.0, first, last)
+        for target in (6000.0, 300.0):
+            steps = 0
+            while window.radius != target:
+                before = window
+                window = _toward(before, target, home, 100.0, first, last, budget)
+                steps += 1
+                moved = abs(window.radius - before.radius)
+                assert moved > 0.0
+                assert (window.radius - before.radius) * (target - before.radius) > 0
+                changed = _count(window, before) + _count(before, window)
+                assert changed <= budget or moved <= MIN_STEP_CELLS * 100.0 + 1e-9
+                assert steps < 2000
+
+
+def test_a_step_over_the_quota_uses_the_frames_cells():
+    """A class's step counts whole against the frame's cells: the next
+    classes wait rather than each stepping on the same frame."""
+    scatter = Scatter(_small_field())
+    camera = np.array([100.0, -200.0, 50.0])
+    ranges = np.full(len(scatter.classes), 1500.0)
+    pop = Population(scatter)
+    budget = 40
+    while not pop.grown:
+        before = [None if w is None else w.radius for w in pop._windows]
+        added, removed = pop.update(camera, ranges, cells_per_frame=budget)
+        after = [None if w is None else w.radius for w in pop._windows]
+        stepped = sum(b != a for b, a in zip(before, after))
+        # one class over the budget, or several within it
+        cells = len(np.unique(pop.cells[added], axis=0)) if len(added) else 0
+        assert stepped <= 1 or cells <= budget
+
+
+def test_the_fill_takes_what_a_few_milliseconds_scatter(monkeypatch):
+    """Unbounded, a frame grows the windows by what GROW_MS scatters at the
+    cost per cell measured: a slow machine takes fewer cells a frame."""
+    from world_builder.asteroids import population as population_module
+
+    monkeypatch.setattr(population_module, "MIN_CELLS_PER_FRAME", 1)
+    scatter = Scatter(_small_field())
+    camera = np.array([100.0, -200.0, 50.0])
+    ranges = np.full(len(scatter.classes), 1500.0)
+    pop = Population(scatter)
+    pop.ms_per_cell = population_module.GROW_MS  # a cell a frame, as guessed
+    pop.update(camera, ranges)
+    assert not pop.settled  # one cell per class at most
+    assert pop.ms_per_cell < population_module.GROW_MS  # measured: cheaper
+    frames = 1
+    while not pop.settled:
+        pop.update(camera, ranges)
+        frames += 1
+        assert frames < 1000
+    assert frames > 2
+
+
 def test_a_gradual_fill_holds_the_same_rocks():
     scatter = Scatter(_small_field())
     camera = np.array([100.0, -200.0, 50.0])
@@ -135,9 +233,11 @@ def test_a_gradual_fill_holds_the_same_rocks():
     while not np.array_equal(gradual.limits(), ranges):
         gradual.update(camera, ranges, cells_per_frame=len(scatter.classes) * 30)
         frames += 1
-        # settled (loaded) once each window is within 10 % of its range
+        # settled (loaded) once each window is within 10 % of its range,
+        # grown once it is at it
         assert gradual.settled == bool(np.all(gradual.limits() >= 0.9 * ranges))
-    assert frames > 2
+        assert gradual.grown == bool(np.all(gradual.limits() >= ranges))
+    assert frames > 2 and gradual.grown
     assert sorted(gradual.rocks[gradual.live]["id"]) == sorted(
         whole.rocks[whole.live]["id"]
     )
@@ -156,9 +256,13 @@ def test_the_population_holds_the_rocks_in_range():
     near = scatter.rocks_near(camera, 1000.0)
     assert set(near["id"].tolist()) <= set(held["id"].tolist())
     # moving away frees the cells left behind and fills new ones (the
-    # windows that only follow the camera one a frame: a few frames)
+    # windows that only follow the camera one a frame, those that start
+    # again regrown within the frame's budget: a few frames)
     camera2 = np.array([2500.0, 0.0, 0.0])
     moves = [pop.update(camera2, ranges) for _ in range(len(scatter.classes))]
+    while not pop.grown:
+        moves.append(pop.update(camera2, ranges))
+        assert len(moves) < 100
     added2 = np.concatenate([a for a, _ in moves])
     removed2 = np.concatenate([r for _, r in moves])
     assert len(added2) and len(removed2)
@@ -215,6 +319,47 @@ def test_the_cell_index_follows_every_window_move():
                 assert np.all(window.contains(pop.cells[live]))
 
 
+def test_the_block_index_frees_slots_as_the_row_index_did(monkeypatch):
+    """The cell index runs block by block (the native visible pass passes
+    over a block at once), but the slots of the cells leaving are freed in
+    the order the row-major index freed them: a new rock takes the slot it
+    took before, so the table and the draws are the same. Through steps,
+    jumps, a growing and a shrinking range, a released class: the same
+    slots filled and freed, frame after frame."""
+    from world_builder.asteroids import population as module
+
+    def fly(pop):
+        rng = np.random.default_rng(7)
+        camera = np.zeros(3)
+        ranges = np.full(len(pop.scatter.classes), 1200.0)
+        frames = []
+        for step in range(50):
+            if step % 13 == 12:
+                camera = rng.uniform(-2000.0, 2000.0, 3)  # a jump
+            else:
+                camera = camera + rng.normal(0.0, 200.0, 3)
+            if step == 20:
+                ranges = ranges * 1.5
+            if step == 30:
+                ranges = ranges * 0.5
+            if step == 40:
+                ranges[0] = 0.0  # released
+            added, removed = pop.update(camera, ranges, cells_per_frame=10**9)
+            frames.append((added.copy(), removed.copy()))
+        return frames, pop.live.copy(), pop.rocks.copy()
+
+    scatter = Scatter(_small_field())
+    new = fly(Population(scatter, capacity=16))
+    monkeypatch.setattr(module, "_cell_keys", module._row_keys)
+    old = fly(Population(scatter, capacity=16))
+    assert sum(len(removed) for _, removed in old[0]) > 100
+    for (a_add, a_rem), (b_add, b_rem) in zip(new[0], old[0]):
+        np.testing.assert_array_equal(a_add, b_add)
+        np.testing.assert_array_equal(a_rem, b_rem)
+    np.testing.assert_array_equal(new[1], old[1])
+    np.testing.assert_array_equal(new[2], old[2])
+
+
 def test_windows_following_the_camera_move_one_a_frame():
     """The cells nest (each class's twice the last), so a big class crossing
     a cell moved every smaller one on that frame: their scatter and freeing
@@ -268,6 +413,29 @@ def test_a_class_given_no_range_is_let_go_and_comes_back():
     assert np.any(pop.live & (pop.slot_cls == 1))  # the others kept
     pop.update(np.zeros(3), ranges, cells_per_frame=10**9)
     assert int(np.count_nonzero(pop.live & (pop.slot_cls == 0))) == held
+
+
+def test_a_jump_frees_a_class_at_once_and_fills_as_a_new_start():
+    """The camera jumping so far that no cell of a window stays frees its
+    rocks at once (not cell by cell: ~30 ms a class); the windows then fill
+    with the rocks a population started there holds."""
+    scatter = Scatter(_small_field())
+    small = scatter.classes[0]
+    ranges = np.full(len(scatter.classes), 500.0)
+    pop = Population(scatter)
+    start, end = np.array([-1400.0, 0.0, 0.0]), np.array([1400.0, 0.0, 0.0])
+    pop.update(start, ranges, cells_per_frame=10**9)
+    held = int(np.count_nonzero(pop.live & (pop.slot_cls == 0)))
+    _, removed = pop.update(end, ranges, cells_per_frame=10**9)
+    assert held and np.count_nonzero(pop.slot_cls[removed] == 0) == held
+    assert pop._windows[0].home[0] == np.floor(end[0] / small.cell)
+    fresh = Population(scatter)
+    fresh.update(end, ranges, cells_per_frame=10**9)
+
+    def ids(p):
+        return sorted(p.rocks["id"][p.live].tolist())
+
+    assert ids(pop) == ids(fresh)
 
 
 def test_classes_crossed_too_fast_are_let_go_after_a_few_frames():
@@ -414,13 +582,25 @@ def test_the_native_visible_pass_is_numpys():
         )
         args = (camera, planes, PPR, 1.5, 0.4 + 0.3 * frame, errors, ready, 2200.0)
         near = {"near_radius": 100.0, "near_factor": 8.0}
-        a = pops[0].visible(*args, native=True, **near)
-        b = pops[1].visible(*args, native=False, **near)
+        hidden = rng.uniform(size=pops[0].capacity) < 0.05
+        # (the native pass without the count passes over the blocks of
+        # cells out of every view: the same rocks drawn)
+        lod = pops[0].lod.copy()
+        c = pops[0].visible(
+            *args, native=True, hidden=hidden, count_range=False, **near
+        )
+        pops[0].lod[:] = lod
+        a = pops[0].visible(*args, native=True, hidden=hidden, **near)
+        b = pops[1].visible(*args, native=False, hidden=hidden, **near)
         np.testing.assert_array_equal(a.near, b.near)
         np.testing.assert_array_equal(a.slots, b.slots)
         np.testing.assert_array_equal(a.counts, b.counts)
         assert a.in_range == b.in_range > 0
         np.testing.assert_array_equal(pops[0].lod, pops[1].lod)
+        np.testing.assert_array_equal(c.slots, a.slots)
+        np.testing.assert_array_equal(c.counts, a.counts)
+        np.testing.assert_array_equal(c.near, a.near)
+        assert c.in_range is None
 
 
 def test_nearer_rocks_get_finer_levels_with_hysteresis():
@@ -570,6 +750,27 @@ def built_field(window):
     executor.shutdown()
 
 
+def test_a_field_holds_its_budget_from_the_start_and_a_grown_table_keeps_its_rows(
+    built_field,
+):
+    """Its slots are allocated for the held budget when built (each doubling
+    copied the table: ~400 ms in one frame at ULTRA); a table made bigger
+    later keeps the rows written, in the texture's BGRA order."""
+    from world_builder.asteroids.field import _BGRA, initial_capacity
+
+    field, _ = built_field
+    budget = field.settings.held_budget
+    assert field.population.capacity >= initial_capacity(budget) >= budget
+    values = field._table_values.copy()
+    rows = len(values)
+    field._make_table(2 * field.population.capacity)
+    assert np.array_equal(field._table_values[:rows], values)
+    ram = np.frombuffer(bytes(field._table.get_ram_image()), np.float32)
+    ram = ram.reshape(-1, values.shape[1])
+    assert np.array_equal(ram[:rows], values[:, _BGRA])
+    assert not ram[rows:].any()
+
+
 def _look_at_rock(window, field):
     """Put the camera 4 radii in front of a rock, looking at it.
 
@@ -667,10 +868,16 @@ def test_the_rocks_held_keep_to_their_budget(showbase):
             field.update(np.zeros(3), cameras=[])
         unbounded = field.population.count
         limits = field.population.limits().copy()
-        field.set_settings(replace(settings, held_budget=unbounded // 3))
-        for _ in range(200):
+        budget = unbounded // 3
+        field.set_settings(replace(settings, held_budget=budget))
+        # Each step as far as the count needs (the ranges' cube): a few
+        # frames, not a 3 % step per shrink (hundreds); never far under it
+        frames = 0
+        while field.population.count > budget or field.population.shrinking:
             field.update(np.zeros(3), cameras=[])
-        assert field.population.count <= unbounded // 3
+            frames += 1
+            assert frames < 60
+        assert field.population.count > 0.4 * budget
         assert field.stats["held_pixels"] > settings.min_pixels
         assert np.all(field.population.limits() <= limits)
     finally:

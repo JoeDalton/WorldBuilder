@@ -131,7 +131,7 @@ labels and ranges below are what the schema gives.
 
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
-| `min_level` | Finest detail dropped | live | 0 to 8 levels | 4 | 2 | 1 | 0 |
+| `min_level` | Finest detail dropped | live | 0 to 8 levels | 4 | 3 | 1 | 0 |
 | `split_factor` | Detail distance | live | 1.25 to 3 x | 1.5 | 1.75 | 2 | 2.5 |
 | `detail_far` | Texture distance | live | 500 to 10000 m | 1500 | 2500 | 4000 | 6000 |
 | `anisotropy` | Texture filtering | live | 1x, 2x, 4x, 8x, 16x | 2x | 4x | 8x | 16x |
@@ -246,16 +246,18 @@ and `octave_bands` how many bands before the deck's far field takes over.
 
 ### `render`: Render (`RenderSettings`)
 
-No presets: every knob is kept by LOW to ULTRA. See
+Each preset is one of AMD's FSR 1 modes with MSAA, upscaled by FSR 1. FXAA,
+the sharpening and the heat shimmer are choices, kept by every preset. See
 [Render scale, anti-aliasing and FSR 1](render_pipeline.md).
 
-| Id | Label | Applies | Range or choices | Default |
-|---|---|---|---|---|
-| `scale` | Render scale | rebuild | 0.33 to 1 | 1 |
-| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | Off |
-| `fxaa` | FXAA | rebuild | on / off | off |
-| `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | Bilinear |
-| `sharpness` | FSR sharpness | live | 0 to 2 stops | 0.1 |
+| Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
+|---|---|---|---|---|---|---|---|
+| `scale` | Render scale | rebuild | 0.33 to 1 | 0.5 (performance) | 0.67 (quality) | 0.77 (ultra quality) | 1 (native) |
+| `msaa` | MSAA | rebuild | Off, 2x, 4x, 8x, 16x | 2x | 4x | 8x | 8x |
+| `fxaa` | FXAA (kept) | rebuild | on / off | off | off | off | off |
+| `upscaler` | Upscaler | rebuild | Bilinear, FSR 1 | FSR 1 | FSR 1 | FSR 1 | FSR 1 |
+| `sharpness` | FSR sharpness (kept) | live | 0 to 2 stops | 0.1 | 0.1 | 0.1 | 0.1 |
+| `heat_shimmer` | Heat shimmer (kept) | live | on / off | on | on | on | on |
 
 ## Notes
 
@@ -273,8 +275,9 @@ No presets: every knob is kept by LOW to ULTRA. See
 - **The terrain's finest detail** (`min_level`) counts levels dropped below
   the finest. Level 0 is about 2 m of vertex spacing at any planet radius,
   so the knob means the same on every planet.
-  - HIGH drops one level (about 3.6 m), MID two (about 7 m) and LOW four
-    (about 29 m); ULTRA keeps the finest.
+  - HIGH drops one level (about 3.6 m), MID three (about 14 m) and LOW four
+    (about 29 m); ULTRA keeps the finest. MID dropped two until the GTX 1070
+    sweep: three saves about 3 ms of its GPU frame low over the forest.
   - Collision queries follow it, because they read the drawn grid, so the
     ground a ship hits stays the one on screen.
 - **The air's steps** are a uniform, not a `#define`. They are written in

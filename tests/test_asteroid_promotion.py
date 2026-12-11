@@ -257,6 +257,10 @@ def test_leaving_gives_the_rock_back_to_its_instance(field):
     pool = len(made.terrain_rocks._pool)
     _fly(made, [0.0, 0.0, 2.0e5], frames=2)
     assert made.terrain_rocks.terrains == []
+    # an idle terrain is not updated: its work is dropped from the shared
+    # pool, whose slots it would hold for good (every planet stalled)
+    for idle in made.terrain_rocks._pool:
+        assert idle._channel not in made.executor._channels
     # back near: the pooled terrains are reused
     _fly(made, rock["centre"] + direction * (rock["radius"] + 0.5 * show))
     assert len(made.terrain_rocks._pool) == pool

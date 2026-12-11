@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import functools
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -162,7 +162,6 @@ from world_builder.clouds.noise import (
     recipe_resolved,
     sample_cells,
     sample_volume,
-    top_fraction,
 )
 from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
@@ -173,13 +172,17 @@ from world_builder.clouds.shadow_defaults import (
     no_pyro,
     still_swirls,
 )
+from world_builder.clouds.tops import (
+    CLOUD_TOP_SIZE,
+    cloud_top_job,
+)
 from world_builder.clouds.weather import (
-    build_coverage_texture,
-    build_high_wind_texture,
     build_shift_texture,
-    build_weather_texture,
+    coverage_texture_pages,
     coverage_to_shift,
+    high_wind_texture_pages,
     shift_table,
+    weather_texture_pages,
 )
 from world_builder.depth import (
     DEPTH_REVERSED_01,
@@ -194,19 +197,21 @@ from world_builder.depth import (
 )
 from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
-from world_builder.sky.starfield import (
-    CUBE_FACES,
-    cube_directions,
-    directions_to_texels,
-)
 from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.cubesphere import grid_for
-from world_builder.utils import filled
+from world_builder.utils import Stages, filled
 
 if TYPE_CHECKING:
     from world_builder.terrain.workers import ChunkExecutor
 
 _SHADERS = Path(__file__).parent / "shaders"
+#: The clouds' set-up stages a frame runs, at most this long (ms; one stage
+#: at least): its textures, cloud tops, inputs, shaders, spread over frames.
+FINISH_MS = 4.0
+#: What a set-up stage yields while it waits for the pool, and to leave
+#: the rest of the stages to the next frame: the frame's render does the
+#: work it queued (a texture's upload, a shader's compiling).
+WAIT = NEXT_FRAME = Stages.WAIT
 #: The shortest step, near the camera, as a share of the finest octave's
 #: feature (~125 m for cumulus: 50 m steps).
 MIN_STEP_FEATURE = 0.4
@@ -352,11 +357,6 @@ def _merged(slabs: list[tuple[float, float]]) -> list[list[float]]:
     return out
 
 
-#: The cloud-top map's texels a face (cloud_march.glsl's ``uCloudTops``):
-#: about 14 km on a 600 km planet. Coarse: it only says where the march
-#: need not look, so it is built once with the weather.
-CLOUD_TOP_SIZE = 64
-
 #: The shortest angle across a cube map's texel, over its texels a face:
 #: the gnomonic face's at its corners (sqrt(2) / 3 of a radian a unit of the
 #: face's coordinate, a face 2 units wide), cut by a margin for the offsets
@@ -374,99 +374,6 @@ def cloud_top_skip(radius: float, size: int = CLOUD_TOP_SIZE) -> float:
     :returns: metres
     """
     return _TEXEL_ANGLE / size * radius
-
-
-def genus_tops(field: Any, weather: np.ndarray, full: bool = False) -> np.ndarray:
-    """The highest a genus's clouds reach over each of its weather's
-    texels: its slab's top, or for a convective field (``min_top`` under 1)
-    its clouds' local top at the convective depth (``noise.top_fraction``,
-    the slab's top where an anvil's shelf spreads), the march's own
-    (cloud_field.glsl's ``thresholdLift``); 0 where the genus has no
-    coverage and no anvil shelf spreads (the march reads nothing there).
-
-    :param field: its :class:`noise.DensityField` (``slab``, ``min_top``,
-        ``anvil``)
-    :param weather: (6, n, n, c) its weather: coverage, then the shift, the
-        convective depth and the anvil's (channels 2 and 3, if any)
-    :param full: the slab's top wherever it has coverage (a genus whose
-        weather holds no depth)
-    :returns: (6, n, n) metres above sea level
-    """
-    base, thickness = field.slab
-    coverage = weather[..., 0]
-    top = np.full(coverage.shape, base + thickness, dtype=np.float64)
-    # The anvil's shelf spreads past the columns, over air without coverage
-    # (a cumulonimbus's plume downwind): cloud there too, to the slab's top
-    shelf = np.zeros(coverage.shape, dtype=bool)
-    if field.anvil > 0.0 and weather.shape[-1] >= 4:
-        shelf = weather[..., 3] > 0.0
-    if not full and field.min_top < 1.0 and weather.shape[-1] >= 3:
-        fraction = top_fraction(field, weather[..., 2])
-        fraction = np.where(shelf, 1.0, fraction)
-        top = base + thickness * fraction
-    return np.where((coverage > 0.0) | shelf, top, 0.0)
-
-
-def pool_cube_max(cube: np.ndarray, size: int) -> np.ndarray:
-    """The highest value of a (6, n, n) cube's texels in each texel of a
-    (6, size, size) one (each texel's centre falls in one)."""
-    n = cube.shape[1]
-    face, row, column = directions_to_texels(cube_directions(n).reshape(-1, 3), size)
-    out = np.zeros((6, size, size), dtype=np.float64)
-    at = (
-        face,
-        np.clip(row.astype(np.int64), 0, size - 1),
-        np.clip(column.astype(np.int64), 0, size - 1),
-    )
-    np.maximum.at(out, at, cube.reshape(-1))
-    return out
-
-
-def dilate_cube_max(cube: np.ndarray, reach: int = 7) -> np.ndarray:
-    """Each texel of a (6, size, size) cube the highest of its own and its
-    neighbours' (a texel all round, across the faces' seams too): read on a
-    *reach* x *reach* grid over the 3 x 3 texels around it, in its face's
-    plane extended past its edges."""
-    size = cube.shape[1]
-    centre = (np.arange(size) + 0.5) / size * 2.0 - 1.0
-    offsets = np.linspace(-1.5, 1.5, reach) * 2.0 / size
-    tc, sc, dt, ds = np.meshgrid(centre, centre, offsets, offsets, indexing="ij")
-    out = np.empty_like(cube)
-    for face, (major, s_axis, t_axis) in enumerate(CUBE_FACES):
-        d = major + (sc + ds)[..., None] * s_axis + (tc + dt)[..., None] * t_axis
-        f, row, column = directions_to_texels(d.reshape(-1, 3), size)
-        values = cube[
-            f,
-            np.clip(row.astype(np.int64), 0, size - 1),
-            np.clip(column.astype(np.int64), 0, size - 1),
-        ]
-        out[face] = values.reshape(size, size, -1).max(axis=-1)
-    return out
-
-
-def cloud_top_cube(
-    tops: list[np.ndarray], masks: list[int], size: int = CLOUD_TOP_SIZE
-) -> np.ndarray:
-    """The march's cloud-top map (``uCloudTops``): for each sky band (a
-    channel), the highest its genera's clouds reach over each texel and its
-    neighbours, metres above sea level, 0 where none has coverage. A sample
-    above it is in clear air, and so is all the sky within
-    :func:`cloud_top_skip` of it at that height: the march skips it
-    (cloud_march.glsl's ``emptySkip``).
-
-    :param tops: each genus's :func:`genus_tops`
-    :param masks: each band's genera (:func:`band_masks`)
-    :returns: (6, size, size, 4) float32
-    """
-    pooled = [pool_cube_max(t, size) for t in tops]
-    out = np.zeros((6, size, size, 4), dtype=np.float32)
-    for band, mask in enumerate(masks[:4]):
-        band_top = np.zeros((6, size, size))
-        for g, top in enumerate(pooled):
-            if (mask >> g) & 1:
-                band_top = np.maximum(band_top, top)
-        out[..., band] = dilate_cube_max(band_top)
-    return out
 
 
 def build_cloud_top_texture(cube: np.ndarray) -> Texture:
@@ -1560,11 +1467,43 @@ def flash_fragment(recipes: bool) -> str:
     return "cloud_flash_march" + ("_recipes" if recipes else "") + ".frag"
 
 
+#: The shaders :func:`_shader` loaded, by their pointer: what the clouds'
+#: set-up prepares (a node hands its shader back read-only).
+_LOADED: dict[int, Shader] = {}
+
+
 @functools.cache
 def _shader(vertex: str, fragment: str) -> Shader:
-    return Shader.load(
+    shader = Shader.load(
         Shader.SL_GLSL, vertex=_SHADERS / vertex, fragment=_SHADERS / fragment
     )
+    _LOADED[shader.this] = shader
+    return shader
+
+
+def _stage[T](steps: Generator[None, None, T], name: str) -> Generator[str, None, T]:
+    """:returns: what *steps* return, yielding *name* for each of its
+    steps (a set-up stage made of a page-at-a-time build)"""
+    while True:
+        try:
+            next(steps)
+        except StopIteration as done:
+            return done.value
+        yield name
+
+
+def _node_shaders(roots: list[NodePath]) -> list[Shader]:
+    """:returns: the shaders :func:`_shader` loaded that are set on *roots*
+    and under them (stashed nodes too), each once"""
+    found: dict[int, Shader] = {}
+    for root in roots:
+        if root.is_empty():
+            continue
+        for node in [root, *root.find_all_matches("**/+PandaNode;+s")]:
+            shader = node.get_shader()
+            if shader is not None and shader.this in _LOADED:
+                found.setdefault(shader.this, _LOADED[shader.this])
+    return list(found.values())
 
 
 def _target(name: str, linear: bool = False) -> Texture:
@@ -2469,6 +2408,9 @@ class CloudMarch:
         self._peaks = first.peaks
         self._table = first.table
         self._weather_job = first.weather_job
+        #: The set-up's last stages, once the pool's jobs are done
+        #: (:meth:`_finish_stages`): a few a frame (:data:`FINISH_MS`)
+        self._stages: Stages | None = None
         self.weather: np.ndarray | None = None
         self._settings = settings
         #: The shadow's layer (uCloudShadowLayer: genus 0's far level; genus
@@ -3303,13 +3245,14 @@ class CloudMarch:
         :param camera_render: camera in the render frame
         """
         if self._weather_job is not None:
-            if not all(
+            self.stats["pending"] = 1
+            if self._stages is None and not all(
                 job.done()
                 for job in [f.weather_job for f in self._genera] + self._deck_jobs
             ):
-                self.stats["pending"] = 1
                 return
-            self._finish()
+            if not self._step_finish():
+                return
         cam = np.asarray(camera_world, dtype=np.float64) - self.position
         render_cam = np.asarray(camera_render, dtype=np.float64)
         self._camera_planet[0] = LVecBase3f(*cam)
@@ -3366,23 +3309,42 @@ class CloudMarch:
         self.detach()
         self.root.remove_node()
 
-    def _cloud_tops(self) -> np.ndarray:
-        """:returns: the march's cloud-top map (:func:`cloud_top_cube`) of
-        the genera's weathers, once they are made"""
-        tops = [
-            genus_tops(genus.field, genus.weather, full=index > 0)
-            for index, genus in enumerate(self._genera)
-        ]
-        slabs = [tuple(g.field.slab) for g in self._genera]
-        return cloud_top_cube(tops, band_masks(slabs, self.sky_bands))
-
     def _finish(self) -> None:
-        """Finish the set-up begun in the pool (waiting for it if need be)."""
+        """Finish the set-up begun in the pool, all at once (waiting for the
+        pool if need be): what a settings change needs before it."""
         if self._weather_job is None:
             return
+        if self._stages is None:
+            self._stages = Stages(self._finish_stages(), "clouds finish", FINISH_MS)
+        self._stages.finish()
+        self._stages = None
+
+    def _step_finish(self) -> bool:
+        """Run the set-up's next stages for at most :data:`FINISH_MS` (one
+        at least), each timed as a ``clouds finish <stage>`` span.
+
+        :returns: whether the set-up is done
+        """
+        if self._stages is None:
+            self._stages = Stages(self._finish_stages(), "clouds finish", FINISH_MS)
+        if not self._stages.step():
+            return False
+        self._stages = None
+        return True
+
+    def _finish_stages(self) -> Iterator[str]:
+        """The set-up's last part, once the pool's jobs are done: the
+        weathers' textures, the cloud tops, the deck's light, the inputs,
+        the shaders and textures prepared, then shown. Yields each stage's
+        name when done: a frame takes a few (:meth:`_step_finish`), so no
+        frame takes it whole (it took ~0.6 s in one)."""
         first = self._genera[0]
         first.weather = first.weather_job.result()
-        self._textures = {"weatherMap": build_weather_texture(first.weather)}
+        self._textures = {
+            "weatherMap": (
+                yield from _stage(weather_texture_pages(first.weather), "weather")
+            )
+        }
         tables = [()] * len(self._genera)  # genusShift: genus 0's row unused
         for index, genus in enumerate(self._genera[1:], start=1):
             # A genus on coverage cube A: its coverage and the shift its
@@ -3394,19 +3356,26 @@ class CloudMarch:
             depth = np.zeros_like(coverage)
             genus.weather = np.stack([coverage, shift, depth], -1).astype(np.float32)
             tables[index] = genus.table
+            yield "genus weather"
             # Each coverage cube once (genusCoverA, genusCoverB).
             name = "genusCover" + genus.coverage[0]
             if name not in self._textures:
-                self._textures[name] = build_coverage_texture(genus.cover)
+                self._textures[name] = yield from _stage(
+                    coverage_texture_pages(genus.cover), "coverage texture"
+                )
         if self._high_job is not None and "genusCoverB" not in self._textures:
             # The high genera's channels of cube B, with no genus on it
-            self._textures["genusCoverB"] = build_coverage_texture(
-                self._high_job.result()
+            while not self._high_job.done():
+                yield WAIT
+            self._textures["genusCoverB"] = yield from _stage(
+                coverage_texture_pages(self._high_job.result()), "coverage texture"
             )
         self._high_job = None
         if self._wind_job is not None:
-            self._textures["highWind"] = build_high_wind_texture(
-                self._wind_job.result()
+            while not self._wind_job.done():
+                yield WAIT
+            self._textures["highWind"] = yield from _stage(
+                high_wind_texture_pages(self._wind_job.result()), "high wind"
             )
         self._wind_job = None
         for genus in self._genera:
@@ -3415,17 +3384,51 @@ class CloudMarch:
             self._textures["genusShift"] = build_shift_texture(
                 [t if t else np.zeros(len(self._genera[1].table)) for t in tables]
             )
-        self._textures["uCloudTops"] = build_cloud_top_texture(self._cloud_tops())
+        # The cloud tops in the pool (~0.3 s of numpy a planet).
+        others = []
+        for genus in self._genera[1:]:
+            others.append((tuple(genus.field.slab), genus.weather[..., 0] > 0.0))
+            yield "cloud tops"
+        slabs = [tuple(g.field.slab) for g in self._genera]
+        job = self.executor.submit_once(
+            cloud_top_job,
+            (first.field, first.weather),
+            others,
+            band_masks(slabs, self.sky_bands),
+        )
+        while not job.done():
+            yield WAIT
+        self._textures["uCloudTops"] = build_cloud_top_texture(job.result())
+        yield "cloud tops texture"
         self._textures.update(
             self._deck_textures([job.result() for job in self._deck_jobs])
         )
+        yield "deck light"
         self.weather = first.weather
-        self._weather_job = self._deck_jobs = None
+        self._deck_jobs = None
         for node in self._nodes:
             node.set_shader_inputs(**self._textures)
         self._inputs.update(self._textures)
-        self.stats["pending"] = 0
         self._update_shadow_nodes()
+        yield "inputs"
+        # The textures sent to the GPU, then the shaders compiled, a few a
+        # frame, before anything shows them: the first frame that draws the
+        # clouds would do it all (a 10 s frame with no shader cache).
+        gsg = getattr(self._app, "win", None) and self._app.win.get_gsg()
+        if gsg is not None:
+            prepared = gsg.get_prepared_objects()
+            for texture in self._textures.values():
+                if isinstance(texture, Texture):
+                    texture.prepare(prepared)
+                    yield "prepare textures"
+                    yield NEXT_FRAME  # sent at the frame's render
+            for shader in _node_shaders(self._nodes + [self.root]):
+                shader.prepare(prepared)
+                yield "prepare shaders"
+                yield NEXT_FRAME  # compiled at the frame's render
+        self._weather_job = None
+        self.stats["pending"] = 0
         self.root.unstash()
         for layer in self._layers:
             layer.set_active(self._visible)
+        yield "shown"

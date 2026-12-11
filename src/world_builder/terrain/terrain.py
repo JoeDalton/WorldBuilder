@@ -118,6 +118,10 @@ def _ensure_terrain_bin() -> None:
     manager = CullBinManager.get_global_ptr()
     if manager.find_bin(TERRAIN_BIN) == -1:
         manager.add_bin(TERRAIN_BIN, CullBinManager.BT_front_to_back, TERRAIN_BIN_SORT)
+    if manager.find_bin(TERRAIN_SEA_BIN) == -1:
+        manager.add_bin(
+            TERRAIN_SEA_BIN, CullBinManager.BT_front_to_back, TERRAIN_SEA_BIN_SORT
+        )
 
 
 #: The terrain root is re-based to the camera snapped to this grid, metres;
@@ -137,7 +141,18 @@ LOGGER = logging.getLogger(__name__)
 #: Panda's opaque bin sorts by state, which chunks share, so its order was
 #: arbitrary: front to back saves 1-1.6 ms a frame low over the sea.
 TERRAIN_BIN = "terrain"
-TERRAIN_BIN_SORT = 19
+TERRAIN_BIN_SORT = 18
+#: The chunks with water's bin while the sea's near look shades them
+#: (:meth:`Terrain.set_sea_near`), front to back too, right after the dry
+#: ground's (and before the opaque bin). In one bin with the dry chunks,
+#: sorted by distance alone, the two shaders (terrain.frag and the sea's
+#: terrain_sea.frag, 177 inputs each) alternated from chunk to chunk: every
+#: chunk was a whole state change (its inputs and textures bound again),
+#: in the view and in the sea's reflection. Apart, 0.33-0.36 ms less of the
+#: main thread a frame low over the forest and the sea (MID). The water,
+#: drawn after the land, is not shaded where land hides it.
+TERRAIN_SEA_BIN = "terrain_sea"
+TERRAIN_SEA_BIN_SORT = 19
 #: Chunks whose refinement lag :attr:`Terrain.refine_lags` keeps.
 LAG_SAMPLES = 2000
 #: Below the caps (``TerrainSettings.store_size``, ``node_cache_size``), a
@@ -301,7 +316,7 @@ class TerrainSettings(QualitySettings):
             "texture_size": 512,
         },
         QualityLevel.MID: {
-            "min_level": 2,
+            "min_level": 3,
             "split_factor": 1.75,
             "detail_far": 2500.0,
             "anisotropy": 4,
@@ -840,10 +855,16 @@ class Terrain:
         band), or with the far look only (the plain shader)."""
         if on != getattr(self, "_sea_near", False):
             self._sea_near = on
+            # In a bin of their own while their shader differs
+            # (TERRAIN_SEA_BIN); in the ground's otherwise, front to back
+            # with it (apart, near wet ground drawn after the far land cost
+            # 0.3 ms of GPU over the volcanic planet)
             if on:
                 self.sea_root.set_shader(_shader("terrain_sea.frag"))
+                self.sea_root.set_bin(TERRAIN_SEA_BIN, 0)
             else:
                 self.sea_root.clear_shader()  # the root's
+                self.sea_root.clear_bin()
 
     def set_shallow_water(self, colour: ArrayLike, depth: float) -> None:
         """The sea's tint over shallow seabed, near and far (a
@@ -908,7 +929,17 @@ class Terrain:
         self.disable_collision()
         if self._owns_executor:
             self.executor.shutdown()
+        else:
+            self.stop_loading()
         self.root.remove_node()
+
+    def stop_loading(self) -> None:
+        """Drop the chunks still asked for, before the terrain stops being
+        updated (a rock's, released to its pool): its work leaves the shared
+        pool (:meth:`ChunkExecutor.close`), whose slots it would otherwise
+        hold for good. What is stored and drawn stays; :meth:`set_spec`
+        loads again."""
+        self.executor.close(self._channel)
 
     # ── internals ──────────────────────────────────────────────────────────────
 

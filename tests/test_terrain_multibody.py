@@ -100,6 +100,73 @@ def test_round_robin_serves_every_channel(counted, planet_spec, moon_spec):
     assert order.index("moon") <= 3, "the moon waited behind the whole planet"
 
 
+def test_a_closed_channel_gives_its_slots_back(counted, planet_spec, moon_spec):
+    # A channel nobody collects any more (a released rock's terrain): its
+    # finished tasks counted in flight until collected, and the pool
+    # submitted its other keys as slots freed. Every slot ended up held:
+    # the planets' terrains stalled for good.
+    executor = ChunkExecutor(backend="thread", workers=2, max_inflight=2)
+    executor.set_spec(moon_spec, "rock")
+    executor.set_spec(planet_spec, "planet")
+    executor.request([(9, 1, i, 0) for i in range(6)], "rock")
+    wait_until(
+        lambda: all(f.done() for f in executor._channels["rock"].pending.values()),
+        10.0,
+        "the rock's chunks never finished",
+    )
+    executor.close("rock")
+    assert executor.pending_for("rock") == 0
+    planet_keys = [(9, 0, i, 0) for i in range(3)]
+    executor.request(planet_keys, "planet")
+    done = _drain(executor, ("planet",), len(planet_keys))
+    assert sorted(c.key for c in done["planet"]) == planet_keys
+    # and the closed channel's other keys were never submitted
+    assert sum(name == moon_spec.name for name, _ in counted) == 2
+    executor.shutdown()
+
+
+def _all_done(executor, channel):
+    return lambda: all(f.done() for f in executor._channels[channel].pending.values())
+
+
+def test_uncollected_chunks_take_no_slot(counted, planet_spec, moon_spec):
+    # A channel whose owner forgot it, neither collected nor closed: its
+    # finished chunks do not count in flight, so the others still load.
+    executor = ChunkExecutor(backend="thread", workers=2, max_inflight=2)
+    executor.set_spec(moon_spec, "forgotten")
+    executor.set_spec(planet_spec, "planet")
+    executor.request([(9, 1, i, 0) for i in range(2)], "forgotten")
+    wait_until(_all_done(executor, "forgotten"), 10.0, "never finished")
+    planet_keys = [(9, 0, i, 0) for i in range(3)]
+    executor.request(planet_keys, "planet")
+    done = _drain(executor, ("planet",), len(planet_keys))
+    assert sorted(c.key for c in done["planet"]) == planet_keys
+    executor.shutdown()
+
+
+def test_uncollected_chunks_are_dropped_after_a_while(counted, planet_spec, moon_spec):
+    executor = ChunkExecutor(backend="thread", workers=2, max_inflight=4)
+    now = [100.0]
+    executor._clock = lambda: now[0]
+    executor.set_spec(moon_spec, "forgotten")
+    executor.set_spec(planet_spec, "planet")
+    executor.request([(9, 1, i, 0) for i in range(2)], "forgotten")
+    wait_until(_all_done(executor, "forgotten"), 10.0, "never finished")
+    executor.request([(9, 0, 0, 0)], "planet")  # seen finished now
+    _drain(executor, ("planet",), 1)
+    now[0] += workers.UNCOLLECTED_S - 1.0
+    executor.request([(9, 0, 1, 0)], "planet")
+    assert executor.pending_for("forgotten") == 2  # kept a while
+    _drain(executor, ("planet",), 1)
+    now[0] += 2.0
+    executor.request([(9, 0, 2, 0)], "planet")
+    assert executor.pending_for("forgotten") == 0  # then dropped
+    _drain(executor, ("planet",), 1)
+    # and not asked for again
+    assert sum(name == moon_spec.name for name, _ in counted) == 2
+    executor.shutdown()
+
+
 def test_a_spec_change_on_one_channel_keeps_the_other(planet_spec, moon_spec):
     executor = ChunkExecutor(backend="inline", inline_budget=4)
     executor.set_spec(planet_spec, "planet")
