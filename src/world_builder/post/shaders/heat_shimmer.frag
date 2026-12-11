@@ -1,4 +1,5 @@
 #version 140
+#pragma include "../../shaders/noise_2d.glsl"
 // Heat shimmer over lava: the view's pixels pushed about by hot air.
 //
 // The heat is in the view's alpha, as 1 - heat: the lava shader writes it
@@ -25,23 +26,6 @@ const int RISE_TAPS = 6;
 // The noise's cell, pixels (scaled with uHeat.x: the size of the eddies)
 const float CELL_PER_STRENGTH = 6.0;
 
-float hash(vec2 p) {
-    p = fract(p * vec2(0.1031, 0.1030));
-    p += dot(p, p.yx + 33.33);
-    return fract((p.x + p.y) * p.x);
-}
-
-float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    float a = hash(i);
-    float b = hash(i + vec2(1.0, 0.0));
-    float c = hash(i + vec2(0.0, 1.0));
-    float d = hash(i + vec2(1.0, 1.0));
-    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) * 2.0 - 1.0;
-}
-
 float heatAt(vec2 uv) {
     return 1.0 - texture(sceneTex, uv * texScale).a;
 }
@@ -59,8 +43,8 @@ void main() {
         vec2 pixel = texcoord * texScale / rcpFrame;   // the pixel's position
         float cell = max(CELL_PER_STRENGTH * uHeat.x, 1.0);
         vec2 p = pixel / cell - vec2(0.0, uHeat.w * uHeat.y);
-        vec2 n = vec2(valueNoise(p), valueNoise(p + vec2(17.3, 5.1)))
-               + 0.5 * vec2(valueNoise(2.03 * p + 31.7), valueNoise(2.03 * p + 7.9));
+        vec2 n = vec2(shimmerNoise(p), shimmerNoise(p + vec2(17.3, 5.1)))
+               + 0.5 * vec2(shimmerNoise(2.03 * p + 31.7), shimmerNoise(2.03 * p + 7.9));
         uv += n * (uHeat.x / 1.5) * heat * rcpFrame / texScale;
     }
     p3d_FragColour = vec4(texture(sceneTex, uv * texScale).rgb, 1.0);

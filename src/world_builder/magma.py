@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.hash_noise import value_noise
+from world_builder.noise.value import value_noise
+from world_builder.noise.volumes import sample_rgba_volume
 from world_builder.utils import filled
 from world_builder.utils.maths import (
     axis_angle_matrix,
@@ -51,7 +52,7 @@ __all__ = [
     "magma_volume",
     "make_blackbody_texture",
     "make_volume_texture",
-    "sample_volume",
+    "sample_rgba_volume",
 ]
 
 #: The most scales a look may have (the shader's arrays)
@@ -334,33 +335,6 @@ def magma_volume(
     volume = np.round(out * 255.0).astype(np.uint8)
     volume.flags.writeable = False
     return volume
-
-
-def sample_volume(volume: np.ndarray, coords: ArrayLike) -> np.ndarray:
-    """The twin of ``texture(sampler3D, coords / size)`` (linear, repeat, no
-    mipmaps): *coords* (..., 3) in texels (x, y, z), texel i's centre at
-    i + 0.5.
-
-    :returns: (..., 4) in [0, 1]
-    """
-    size = volume.shape[0]
-    c = np.asarray(coords, dtype=np.float64) - 0.5
-    base = np.floor(c)
-    t = c - base
-    i0 = base.astype(np.int64) % size
-    i1 = (i0 + 1) % size
-    out = 0.0
-    for dz in (0, 1):
-        z = i1[..., 2] if dz else i0[..., 2]
-        wz = t[..., 2] if dz else 1.0 - t[..., 2]
-        for dy in (0, 1):
-            y = i1[..., 1] if dy else i0[..., 1]
-            wy = t[..., 1] if dy else 1.0 - t[..., 1]
-            for dx in (0, 1):
-                x = i1[..., 0] if dx else i0[..., 0]
-                wx = t[..., 0] if dx else 1.0 - t[..., 0]
-                out = out + (wz * wy * wx)[..., None] * volume[z, y, x]
-    return out / 255.0
 
 
 # ── textures ─────────────────────────────────────────────────────────────────
@@ -701,13 +675,13 @@ def _flowed_mean(flow: float, steering_noise_scale: float) -> float:
     q = rng.uniform(0.0, MAGMA_VOLUME_SIZE * steering_noise_scale, size=(n, 3))
     normal = rng.normal(size=(n, 3))
     normal /= np.linalg.norm(normal, axis=1, keepdims=True)
-    slow = sample_volume(magma_volume(), q / steering_noise_scale)
+    slow = sample_rgba_volume(magma_volume(), q / steering_noise_scale)
     phase = np.mod(rng.uniform(0.0, 1.0, n) + MAGMA_STAGGER * slow[..., 3], 1.0)
     return float(_flowed(q, slow, normal, phase, flow).mean())
 
 
 def _read(q: np.ndarray) -> np.ndarray:
-    return sample_volume(magma_volume(), q)[..., 3]
+    return sample_rgba_volume(magma_volume(), q)[..., 3]
 
 
 def _flowed(q, slow, normal, phase, flow, turn=None, drift=None):
@@ -756,7 +730,7 @@ def _scale_heights(
             noise = [value_noise(cell + offset, seed) for offset in (0.0, 17.0, 31.0)]
             warp = MAGMA_WARP_TEXELS * (2.0 * np.stack(noise, axis=-1) - 1.0)
         q = origins[i] + local @ rotation.T + warp
-        slow = sample_volume(inputs.volume, q / look.steering_noise_scale)
+        slow = sample_rgba_volume(inputs.volume, q / look.steering_noise_scale)
         nr = normal @ rotation.T
         phase = np.mod(np.mod(time * inverse, 1.0) + MAGMA_STAGGER * slow[..., 3], 1.0)
         bias = None if drift is None else np.asarray(drift) @ rotation.T

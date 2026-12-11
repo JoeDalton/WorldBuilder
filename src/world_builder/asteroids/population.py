@@ -48,7 +48,7 @@ import numpy as np
 
 from world_builder.asteroids.motion import orientation
 from world_builder.asteroids.scatter import ROCK_DTYPE, Scatter
-from world_builder.terrain import noise
+from world_builder.noise.native import native_library
 
 #: A window this near its range counts as settled (its last cells come in
 #: over the next frames, the haze standing in for their rocks meanwhile).
@@ -687,7 +687,7 @@ class _NativeVisible:
 @functools.cache
 def _native_visible() -> _NativeVisible | None:
     """:returns: the native visible pass, or None (numpy runs)"""
-    library = noise.native_library()
+    library = native_library()
     return None if library is None else _NativeVisible(library.lib)
 
 

@@ -123,29 +123,8 @@ uniform float     uFoamStrength;
 #define FAR_SCHLICK_GAIN  0.53
 #define FRESNEL_LUT_SIZE  32.0
 
-// ---------------------------------------------------------------------------
-// Noise
-// ---------------------------------------------------------------------------
-float hash(vec2 p) {
-    p = fract(p * vec2(127.1, 311.7));
-    p += dot(p, p + 19.19);
-    return fract(p.x * p.y);
-}
-
-float smoothNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    return mix(
-        mix(hash(i + vec2(0,0)), hash(i + vec2(1,0)), u.x),
-        mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x),
-        u.y);
-}
-
-float fbmNoise(vec2 p) {
-    return smoothNoise(p) * 0.6
-         + smoothNoise(p * 2.1 + vec2(5.3, 1.7)) * 0.4;
-}
+// The streaks' and the foam's noise: noise_2d.glsl's seaFbm.
+#pragma include "../../shaders/noise_2d.glsl"
 
 // ---------------------------------------------------------------------------
 // Waves
@@ -365,7 +344,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
                                        6.2831853 * NOISE_SCALE * 2.1 * footMax);
     float noise = NOISE_MEAN;
     if (noiseFade > 0.0) {
-        noise = mix(NOISE_MEAN, fbmNoise(wp * NOISE_SCALE + iTime * 0.002), noiseFade);
+        noise = mix(NOISE_MEAN, seaFbm(wp * NOISE_SCALE + iTime * 0.002), noiseFade);
     }
     float calm  = 1.0 - noise * NOISE_STRENGTH;
     N = normalize(mix(vec3(0.0, 0.0, 1.0), N, calm));
@@ -447,7 +426,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
             float n = NOISE_MEAN;
             if (fade > 0.0) {
                 n = mix(NOISE_MEAN,
-                        fbmNoise(wp * FOAM_NOISE_SCALE + iTime * 0.3 * iWindDir), fade);
+                        seaFbm(wp * FOAM_NOISE_SCALE + iTime * 0.3 * iWindDir), fade);
             }
             foam *= smoothstep(0.3, 0.7, n);
         }

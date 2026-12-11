@@ -28,7 +28,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from world_builder.terrain.noise import fbm, octave_weight
+from world_builder.noise.simplex import fbm, octave_weight
 from world_builder.utils.chart import dirs_from_latlon
 from world_builder.utils.maths import east_north, smoothstep
 

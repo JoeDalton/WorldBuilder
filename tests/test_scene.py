@@ -338,7 +338,7 @@ def test_the_shader_swell_is_the_cpus(window):
     import world_builder.ocean
 
     shaders = Path(world_builder.ocean.__file__).parent / "shaders"
-    swell_glsl = (shaders / "swell.glsl").read_text()
+    swell_glsl = f'#pragma include "{shaders / "swell.glsl"}"'
     vertex = f"""#version 330
 in vec4 p3d_Vertex;
 uniform float uMaxFreq;

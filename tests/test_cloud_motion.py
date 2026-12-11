@@ -23,12 +23,8 @@ from world_builder.clouds.motion import (
     turned_since,
     wind_frame,
 )
-from world_builder.clouds.noise import (
-    NOISE_SIZE,
-    DensityField,
-    field_coords,
-    octave_offsets,
-)
+from world_builder.clouds.noise import DensityField, field_coords, octave_offsets
+from world_builder.noise.volumes import NOISE_SIZE
 from world_builder.utils.chart import TangentFrame
 
 RADIUS = 600e3

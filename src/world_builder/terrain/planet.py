@@ -50,10 +50,11 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
+from world_builder.noise.native import native_library
+from world_builder.noise.simplex import fbm, ridged, warp
 from world_builder.terrain import landforms
 from world_builder.terrain.biomes import BIOMES, aridity
 from world_builder.terrain.cubesphere import face_dirs, grid_for
-from world_builder.terrain.noise import fbm, native_library, ridged, warp
 from world_builder.terrain.plates import PlateFields, make_plates, plate_fields
 from world_builder.terrain.rivers import (
     Liquids,

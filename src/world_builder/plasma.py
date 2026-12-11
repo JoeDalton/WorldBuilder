@@ -19,8 +19,8 @@ while none is struck.
 The parts:
 
 - the shader's maths and their NumPy twins (``shaders/plasma_bolt.glsl``:
-  :func:`bolt_hash`, :func:`bolt_noise_1d`, :func:`bolt_fbm`,
-  :func:`bolt_glow`, :func:`flash_glow`, :func:`plasma_colour`);
+  :func:`bolt_glow`, :func:`flash_glow`, :func:`plasma_colour`; the channel's
+  noise is :mod:`world_builder.noise.perlin`'s);
 - a bolt's shape (:class:`BoltShape`, :func:`bolt_polyline`,
   :func:`bolt_branches`) and its timeline (:class:`BoltTimeline`);
 - its look (:class:`BoltLook`);
@@ -57,6 +57,7 @@ from panda3d.core import (
     TransparencyAttrib,
 )
 
+from world_builder.noise.perlin import bolt_fbm
 from world_builder.utils import filled
 from world_builder.utils.maths import smoothstep64
 from world_builder.utils.panda import load_shader
@@ -69,10 +70,7 @@ __all__ = [
     "BoltTimeline",
     "PlasmaBolts",
     "bolt_branches",
-    "bolt_fbm",
     "bolt_glow",
-    "bolt_hash",
-    "bolt_noise_1d",
     "bolt_polyline",
     "flash_glow",
     "plasma_colour",
@@ -85,47 +83,6 @@ SHADER_PATH = Path(__file__).resolve().parent / "shaders"
 PLASMA_TINT = (0.3, 0.6, 1.0)
 
 # ── the shader's maths (plasma_bolt.glsl's twins) ──────────────────────────
-
-
-def _fract(x: np.ndarray) -> np.ndarray:
-    return x - np.floor(x)
-
-
-def bolt_hash(p: ArrayLike) -> np.ndarray:
-    """``boltHash``: numbers in [0, 1), float32 as the GPU's."""
-    p = np.asarray(p, dtype=np.float32)
-    p3 = _fract(p[..., None] * np.float32(0.1031) * np.ones(3, np.float32))
-    p3 = p3 + np.sum(p3 * (p3[..., [1, 2, 0]] + np.float32(19.19)), -1)[..., None]
-    return _fract((p3[..., 0] + p3[..., 1]) * p3[..., 2]).astype(np.float32)
-
-
-def bolt_noise_1d(p: ArrayLike) -> np.ndarray:
-    """``boltNoise1D``: 1D Perlin noise, about [-1, 1]."""
-    p = np.asarray(p, dtype=np.float32)
-    i = np.floor(p)
-    f = p - i
-    w = f * f * f * (f * (6.0 * f - 15.0) + 10.0)
-    even0 = (np.float32(1e4) * bolt_hash(i)).astype(np.int64) & 1
-    even1 = (np.float32(1e4) * bolt_hash(i + np.float32(1.0))).astype(np.int64) & 1
-    g0 = np.where(even0 == 0, f, -f)
-    g1 = np.where(even1 == 0, f - 1.0, 1.0 - f)
-    return ((g0 + (g1 - g0) * w) * 2.0).astype(np.float32)
-
-
-def bolt_fbm(p: ArrayLike, octaves: int, time: float = 0.0) -> np.ndarray:
-    """``boltFbm``: *octaves* of :func:`bolt_noise_1d`, each twice the
-    frequency and half the weight; the octaves past the third drift with
-    *time*."""
-    p = np.asarray(p, dtype=np.float32).copy()
-    total = np.zeros_like(p)
-    frequency, amplitude = 1.0, 1.0
-    for i in range(octaves):
-        if i > 2:
-            p = p + np.float32(0.5 * time)
-        total += bolt_noise_1d(p * np.float32(frequency)) * np.float32(amplitude)
-        amplitude *= 0.5
-        frequency *= 2.0
-    return total
 
 
 def bolt_glow(distance: ArrayLike, radius: float, power: float) -> np.ndarray:

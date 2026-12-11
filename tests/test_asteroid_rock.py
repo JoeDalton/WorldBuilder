@@ -18,7 +18,7 @@ from world_builder.asteroids.shape import (
     prototype_shape,
 )
 from world_builder.asteroids.spec import ShapeSpec
-from world_builder.terrain import noise
+from world_builder.noise.native import native_library
 from world_builder.terrain.biomes import BIOMES
 from world_builder.terrain.chunkgen import generate_chunk, planet_for
 from world_builder.terrain.cubesphere import UV_PERIOD, grid_for
@@ -159,7 +159,7 @@ def test_a_small_body_is_culled_by_its_own_bounds(radius):
 
 
 def test_the_native_lod_pass_takes_the_bodys_bounds():
-    if noise.native_library() is None:
+    if native_library() is None:
         if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
             pytest.fail("native library required")
         pytest.skip("native library not built")

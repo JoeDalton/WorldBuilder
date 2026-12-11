@@ -1,32 +1,35 @@
 """
-Hashes and value noise on the CPU: the twins of ``shaders/hash_noise.glsl``'s
-functions (the GPU tests read the shader's back against them). The hash is
-pcg3d on 32-bit integers, the shader's exactly; its numbers keep 24 bits, so a
-float32 holds them exactly too.
+The noises' hashes. pcg3d on 32-bit integers: the twin of
+``shaders/hash_noise.glsl``'s (the GPU tests read the shader's back against
+it); its numbers keep 24 bits, so a float32 holds them exactly too.
 
-Also the 64-bit hashes of the terrain's noise and the asteroids' scatter (the
+The 64-bit hashes of the terrain's noise and the asteroids' scatter (the
 twins of ``terrain/native``'s and ``scatter.c``'s): splitmix64's finaliser,
 the lattice hash, a seed spread over 64 bits.
+
+The swell's 32-bit lattice hash (``swell.h``'s and ``swell.glsl``'s twin).
 """
 
 from __future__ import annotations
 
 import functools
+import math
 
 import numpy as np
 from numpy.typing import ArrayLike
 
 __all__ = [
-    "fbm",
+    "cell_hash",
     "hash01",
     "lattice_hash",
     "mix64",
     "mix_seed",
     "pcg3d",
     "pcg3d_xyz",
+    "sin_hash",
     "unit24",
     "unit53",
-    "value_noise",
+    "swell_lattice",
 ]
 
 _U32 = np.uint32
@@ -71,36 +74,6 @@ def hash01(cell: ArrayLike, seed: int) -> np.ndarray:
     with np.errstate(over="ignore"):
         v = c + (offset % np.uint64(2**32)).astype(_U32)
     return unit24(pcg3d(v))
-
-
-def value_noise(p: ArrayLike, seed: int) -> np.ndarray:
-    """``valueNoise``: (..., 3) points to (...) in [0, 1]."""
-    p = np.asarray(p, dtype=np.float64)
-    c = np.floor(p)
-    f = p - c
-    u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0)
-
-    def at(dx, dy, dz):
-        return hash01(c + np.array([dx, dy, dz], dtype=np.float64), seed)[..., 0]
-
-    ux, uy, uz = u[..., 0], u[..., 1], u[..., 2]
-    x00 = at(0, 0, 0) + (at(1, 0, 0) - at(0, 0, 0)) * ux
-    x10 = at(0, 1, 0) + (at(1, 1, 0) - at(0, 1, 0)) * ux
-    x01 = at(0, 0, 1) + (at(1, 0, 1) - at(0, 0, 1)) * ux
-    x11 = at(0, 1, 1) + (at(1, 1, 1) - at(0, 1, 1)) * ux
-    y0 = x00 + (x10 - x00) * uy
-    y1 = x01 + (x11 - x01) * uy
-    return y0 + (y1 - y0) * uz
-
-
-def fbm(p: ArrayLike, seed: int, octaves: int) -> np.ndarray:
-    """``valueFbm``: octaves of value noise, normalised to [0, 1]."""
-    p = np.asarray(p, dtype=np.float64)
-    total = sum(0.5 ** (i + 1) for i in range(octaves))
-    out = np.zeros(p.shape[:-1])
-    for i in range(octaves):
-        out += 0.5 ** (i + 1) * value_noise(p * 2.0**i, seed + i)
-    return out / total
 
 
 # ── 64-bit hashes ─────────────────────────────────────────────────────────────
@@ -151,3 +124,42 @@ def mix_seed(seed: int) -> np.uint64:
     """:returns: *seed* spread over 64 bits, so seeds 1 and 2 are unrelated"""
     s = np.array([seed], dtype=np.int64)
     return lattice_hash(s, s, s, np.uint64(0x5EED))[0]
+
+
+def swell_lattice(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """The swell's lattice hash (``swell.h``'s ``wb_swell_lattice``), in
+    uint32 arithmetic (wraps as C's does): [0, 1) per integer cell."""
+    with np.errstate(over="ignore"):
+        h = (
+            (x.astype(np.int32).view(np.uint32) * np.uint32(0x8DA6B343))
+            ^ (y.astype(np.int32).view(np.uint32) * np.uint32(0xD8163841))
+            ^ (z.astype(np.int32).view(np.uint32) * np.uint32(0xCB1AB31F))
+        )
+        h ^= h >> np.uint32(16)
+        h *= np.uint32(0x7FEB352D)
+        h ^= h >> np.uint32(15)
+        h *= np.uint32(0x846CA68B)
+        h ^= h >> np.uint32(16)
+    return (h >> np.uint32(8)).astype(np.float64) * (1.0 / 16777216.0)
+
+
+def cell_hash(cells: np.ndarray, seed: np.uint64) -> np.ndarray:
+    """A cell's 64-bit hash (``cell_hash`` in scatter.c): splitmix64 chained
+    over its three indices. Not the noise's lattice hash, whose xor of
+    products collides on small coordinates (cells (-1, 1, 0) and (1, -1, 0)
+    share one), which would repeat whole cells of rocks."""
+    with np.errstate(over="ignore"):
+        h = mix64(seed + cells[:, 0].astype(np.int64).view(np.uint64))
+        h = mix64(h + cells[:, 1].astype(np.int64).view(np.uint64))
+        return mix64(h + cells[:, 2].astype(np.int64).view(np.uint64))
+
+
+def sin_hash(*keys: float) -> float:
+    """A number in [0, 1) for *keys* (the lightning's slots), the classic
+    sin-fract hash chained over them: stable across runs (not Python's
+    salted hash)."""
+    x = 0.0
+    for k in keys:
+        x = math.sin(x * 12.9898 + float(k) * 78.233 + 37.719) * 43758.5453
+        x -= math.floor(x)
+    return x

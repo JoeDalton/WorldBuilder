@@ -86,7 +86,7 @@ def cliff_lake(n: int = 1024) -> tuple[np.ndarray, np.ndarray]:
     :returns: (heightmap (n, n) in [0, 1], paint (n, n, 3) uint8: forest on
         the plateau, away from the cliff edge)
     """
-    from world_builder.terrain.materials import tileable_noise
+    from world_builder.noise.spectral import tileable_noise
 
     coords = np.linspace(-1.0, 1.0, n)
     x, north = np.meshgrid(coords, -coords)  # image rows run north to south

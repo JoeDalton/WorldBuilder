@@ -175,10 +175,10 @@ def test_a_bad_river_says_what(changes, message):
 
 def test_a_river_chunk_packs_the_same_natively(volcanic, monkeypatch):
     """chunk.c packs a river's surface and lifts the box as numpy does."""
-    from world_builder.terrain import noise
+    from world_builder.noise.native import native_library
     from world_builder.terrain.chunkgen import generate_chunk, planet_for
 
-    if noise.native_library() is None:
+    if native_library() is None:
         pytest.skip("the native library is not built")
     spec = volcanic.spec
     planet = planet_for(spec)

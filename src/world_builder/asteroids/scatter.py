@@ -51,8 +51,9 @@ from world_builder.asteroids.spec import (
     KeepOut,
     Sphere,
 )
-from world_builder.hash_noise import mix64, mix_seed, unit53
-from world_builder.terrain import noise
+from world_builder.noise import simplex
+from world_builder.noise.hashing import cell_hash, mix64, mix_seed, unit53
+from world_builder.noise.native import native_library
 from world_builder.utils.maths import fibonacci_sphere, smoothstep01
 
 #: Entries of the round chance's table over the radius.
@@ -104,24 +105,13 @@ def _draw(h: np.ndarray, index: np.ndarray | int) -> np.ndarray:
         return mix64(h + np.asarray(index, dtype=np.uint64) * _GOLDEN)
 
 
-def _cell_hash(cells: np.ndarray, seed: np.uint64) -> np.ndarray:
-    """A cell's 64-bit hash (``cell_hash`` in scatter.c): splitmix64 chained
-    over its three indices. Not the noise's lattice hash, whose xor of
-    products collides on small coordinates (cells (-1, 1, 0) and (1, -1, 0)
-    share one), which would repeat whole cells of rocks."""
-    with np.errstate(over="ignore"):
-        h = mix64(seed + cells[:, 0].astype(np.int64).view(np.uint64))
-        h = mix64(h + cells[:, 1].astype(np.int64).view(np.uint64))
-        return mix64(h + cells[:, 2].astype(np.int64).view(np.uint64))
-
-
 @functools.cache
 def fbm_quantile(octaves: int, share: float) -> float:
-    """The value of :func:`noise.fbm` (default lacunarity and gain) that a
+    """The value of :func:`simplex.fbm` (default lacunarity and gain) that a
     share *share* of space lies below, measured over 100,000 points."""
     rng = np.random.default_rng(0xC1A3)
     points = rng.uniform(0.0, 64.0, size=(100_000, 3))
-    values = noise.fbm(points, 1.0, octaves, 0xC1A3)
+    values = simplex.fbm(points, 1.0, octaves, 0xC1A3)
     return float(np.quantile(values, share))
 
 
@@ -209,7 +199,7 @@ class _Tables:
         else:
             if clump.cluster_edge_softness <= 0.0:
                 raise ValueError("clumping softness must be positive")
-            self.clump_plan = noise.fbm_plan(
+            self.clump_plan = simplex.fbm_plan(
                 clump.scale_m, clump.octaves, spec.seed + _CLUMP_SEED, 2.0, 0.5, None
             )
             threshold = fbm_quantile(clump.octaves, 1.0 - clump.coverage)
@@ -261,7 +251,7 @@ class _Tables:
         if self.clump_plan is None:
             return np.ones(len(p))
         c = self.spec.density.clumping
-        v = noise.fbm(p, c.scale_m, c.octaves, self.spec.seed + _CLUMP_SEED)
+        v = simplex.fbm(p, c.scale_m, c.octaves, self.spec.seed + _CLUMP_SEED)
         return smoothstep01((v - self.clump_low) / self.clump_width)
 
     def density(self, p: np.ndarray) -> np.ndarray:
@@ -298,7 +288,7 @@ def _candidates(tables: _Tables, cls: int, cells: np.ndarray) -> dict[str, np.nd
     exists (thinning and keep-outs), before the hard core."""
     c = tables.classes[cls]
     cells = np.asarray(cells, dtype=np.int64).reshape(-1, 3)
-    h = _cell_hash(cells, tables.class_seeds[cls])
+    h = cell_hash(cells, tables.class_seeds[cls])
     counts = np.searchsorted(tables.poisson[cls], unit53(_draw(h, 0)), side="right")
     owner = np.repeat(np.arange(len(cells)), counts)
     starts = np.cumsum(counts) - counts
@@ -583,7 +573,7 @@ class _NativeScatter:
 
 def _native() -> _NativeScatter | None:
     """:returns: the native scatter, or None (numpy runs)"""
-    library = noise.native_library()
+    library = native_library()
     return None if library is None else _NativeScatter(library.lib)
 
 

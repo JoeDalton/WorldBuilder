@@ -19,8 +19,9 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder import magma
-from world_builder.hash_noise import fbm, hash01, pcg3d, value_noise
 from world_builder.magma import MagmaInputs
+from world_builder.noise.hashing import hash01, pcg3d
+from world_builder.noise.value import fbm, value_noise
 from world_builder.utils.maths import smoothstep64
 
 __all__ = [

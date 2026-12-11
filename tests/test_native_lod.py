@@ -14,7 +14,7 @@ import os
 import numpy as np
 import pytest
 
-from world_builder.terrain import noise
+from world_builder.noise.native import NATIVE_LIBRARY, _native
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.terrain.quadtree import (
     LodSelector,
@@ -28,11 +28,11 @@ GRID = grid_for(R)
 
 @pytest.fixture(scope="module")
 def native():
-    lib = noise._native()
+    lib = _native()
     if lib is None:
         if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
             pytest.fail("native noise library required")
-        pytest.skip(f"{noise.NATIVE_LIBRARY.name} is not built")
+        pytest.skip(f"{NATIVE_LIBRARY.name} is not built")
     return lib
 
 

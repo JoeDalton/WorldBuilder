@@ -658,7 +658,7 @@ a **recipe genus**: one generic density, `genusRecipeDensity` in `cloud_field.gl
 its `DensityField`'s own: window, noise scale, density):
 
 - **base value**: the field's value fbm and/or Worley cells at
-  `cell_size`, mixed in by `cell_fill`, from `noise.worley_volume` (a
+  `cell_size`, mixed in by `cell_fill`, from `noise.volumes.worley_volume` (a
   tileable F1/F2 volume, 8 cells of 8 texels a side, the `cloudCells`
   texture): `noise_kind` `"worley"` reads `1 - F1` (round blobs about the
   cells' points, which merge into one mass as the coverage rises), `"cells"`
@@ -1387,7 +1387,7 @@ cloud). Here each pixel steps along its own ray:
     as parallel streaks across every cloud. The first layer is also sampled
     through a rotation off the field's axes (`BILLOW_TURN`), which hides the
     value noise's lattice planes. Both layers are then **bent by a curl
-    noise** (`noise.curl_noise_volume`, 32³, the curl of three value-noise
+    noise** (`noise.volumes.curl_noise_volume`, 32³, the curl of three value-noise
     potentials; `CURL_STRENGTH` 2 of the billows' noise units, features about
     two billows across), as EVE-Redux bends its detail noise: wisps and small
     fragments curl into tufts instead of round lumps. Curl noise has no

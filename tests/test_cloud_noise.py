@@ -27,13 +27,10 @@ from world_builder.clouds.noise import (
     FORWARD_ANISOTROPY_MAX,
     LAYER_VEC4S,
     NOISE_FEATURE,
-    NOISE_LATTICE,
-    NOISE_SIZE,
     OCTAVE_OFFSETS,
     CloudOptics,
     DensityField,
     _turned,
-    build_noise_texture,
     density_on_sphere,
     fbm,
     fbm_sigma,
@@ -42,14 +39,19 @@ from world_builder.clouds.noise import (
     pack_layer_params,
     phase,
     phase_weights,
-    quantise,
-    sample_volume,
     shadow_calibration,
     sphere_column_peaks,
     threshold_from_peaks,
     threshold_lift,
-    value_noise_volume,
     with_threshold,
+)
+from world_builder.noise.volumes import (
+    NOISE_LATTICE,
+    NOISE_SIZE,
+    build_noise_texture,
+    quantise,
+    sample_volume,
+    value_noise_volume,
 )
 
 #: The planet the field is measured over, metres.
@@ -888,10 +890,10 @@ def test_feature_size_matches_the_lattice():
 
 
 def test_the_curl_noise_is_divergence_free_and_tiles():
-    """The billows' bend (noise.curl_noise_volume): the curl of three potentials,
-    so its divergence (by the same periodic differences) is nothing next to
+    """The billows' bend (noise.volumes.curl_noise_volume): the curl of three
+    potentials, so its divergence (by the same periodic differences) is nothing next to
     its size; it spans [-1, 1] and wraps."""
-    from world_builder.clouds.noise import CURL_SIZE, curl_noise_volume
+    from world_builder.noise.volumes import CURL_SIZE, curl_noise_volume
 
     curl = curl_noise_volume()
     assert curl.shape == (CURL_SIZE, CURL_SIZE, CURL_SIZE, 3)
@@ -910,7 +912,7 @@ def test_the_curl_noise_is_divergence_free_and_tiles():
 
 
 def test_the_curl_texture_keeps_its_components_in_order():
-    from world_builder.clouds.noise import build_curl_texture
+    from world_builder.noise.volumes import build_curl_texture
 
     curl = np.zeros((2, 2, 2, 3), dtype=np.float32)
     curl[..., 0], curl[..., 1], curl[..., 2] = -1.0, 0.0, 1.0

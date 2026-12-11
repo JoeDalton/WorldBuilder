@@ -50,7 +50,8 @@ from typing import Any
 import numpy as np
 
 from world_builder.datafiles import TREES_PATH
-from world_builder.hash_noise import pcg3d_xyz, unit24
+from world_builder.noise.hashing import pcg3d_xyz, unit24
+from world_builder.noise.value import value_noise_uv
 from world_builder.terrain.biomes import DESERT, FOREST, GRASS, ROCK, SNOW
 from world_builder.terrain.cubesphere import QUADS, UV_PERIOD, VERTS
 from world_builder.utils.maths import bilinear, smoothstep
@@ -301,26 +302,6 @@ SMALL_CELL = cell_size("small")
 # ── randoms and noise ───────────────────────────────────────────────────────
 
 
-def value_noise(
-    u: np.ndarray, v: np.ndarray, scale: float, face: int, seed: int
-) -> np.ndarray:
-    """Smooth value noise in [0, 1) on a lattice of *scale* uv metres (u, v:
-    global uv metres)."""
-    x, y = u / scale, v / scale
-    i, j = np.floor(x).astype(np.int64), np.floor(y).astype(np.int64)
-    fx, fy = x - i, y - j
-    fx = fx * fx * (3.0 - 2.0 * fx)
-    fy = fy * fy * (3.0 - 2.0 * fy)
-    z = np.full(i.shape, 977 + 16 * face + 4096 * seed, dtype=np.int64)
-
-    def lattice(a, b):
-        return unit24(pcg3d_xyz(a & 0xFFFFFFFF, b & 0xFFFFFFFF, z & 0xFFFFFFFF)[0])
-
-    top = lattice(i, j) * (1 - fx) + lattice(i + 1, j) * fx
-    bottom = lattice(i, j + 1) * (1 - fx) + lattice(i + 1, j + 1) * fx
-    return top * (1 - fy) + bottom * fy
-
-
 def _clump_factor(clump01: np.ndarray, clumped: np.ndarray) -> np.ndarray:
     """:returns: (n, groups) the clumping's thinning (clump01: (n,) in [0, 1])"""
     return np.clip(
@@ -339,7 +320,7 @@ def clump_means() -> np.ndarray:
     rng = np.random.default_rng(5)
     u = rng.uniform(0.0, 1e6, 200_000)
     v = rng.uniform(0.0, 1e6, 200_000)
-    noise = value_noise(u, v, CLUMP_SCALE, 0, 0)
+    noise = value_noise_uv(u, v, CLUMP_SCALE, 0, 0)
     clumped = np.array([g.clumped for g in SPECIES])
     return _clump_factor(_clump01(noise), clumped).mean(axis=0)
 
@@ -649,7 +630,7 @@ def place(
         u, v, gu, gv, inside = u[near], v[near], gu[near], gv[near], inside[near]
         # Groves and clearings.
         clump = _clump01(
-            value_noise(
+            value_noise_uv(
                 u + period[0] * UV_PERIOD,
                 v + period[1] * UV_PERIOD,
                 CLUMP_SCALE,

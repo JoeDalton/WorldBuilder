@@ -138,27 +138,19 @@ from world_builder.clouds.noise import (
     LAYER_VEC4S,
     MAX_GENERA,
     NOISE_FEATURE,
-    NOISE_SIZE,
-    WORLEY_CELLS,
     DensityField,
     GenusField,
-    build_cells_texture,
-    build_curl_texture,
     build_deck_light_array,
     build_deck_light_texture,
-    build_noise_texture,
     cell_means,
     cell_spreads,
     clamped_anisotropy,
-    curl_noise_volume,
     pack_genus_params,
     pack_layer_params,
     pack_recipe_cells,
     pack_recipe_frame,
     phase_weights,
     recipe_resolved,
-    sample_cells,
-    sample_volume,
 )
 from world_builder.clouds.passes import LAYER_BIN, composite_card
 from world_builder.clouds.shadow_defaults import (
@@ -191,6 +183,17 @@ from world_builder.depth import (
     ReversedDepthCamera,
     depth_mode_input,
     view_test,
+)
+from world_builder.noise.spectral import BLUE_NOISE_SIZE, blue_noise
+from world_builder.noise.volumes import (
+    NOISE_SIZE,
+    WORLEY_CELLS,
+    build_cells_texture,
+    build_curl_texture,
+    build_noise_texture,
+    curl_noise_volume,
+    sample_cells,
+    sample_volume,
 )
 from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
@@ -1261,63 +1264,6 @@ def billow_gain(volume: np.ndarray) -> float:
     ridged = float(np.std(1.0 - np.abs(2.0 * volume - 1.0)))
     layers = float(np.std(volume)) * math.sqrt(1.0 + BILLOW_FINER_WEIGHT**2)
     return ridged / max(layers, 1e-6)
-
-
-#: The blue noise's side, texels (cloud_march.frag's jitter reads it repeated).
-BLUE_NOISE_SIZE = 64
-
-
-@functools.cache
-def blue_noise(size: int = BLUE_NOISE_SIZE, sigma: float = 1.9) -> np.ndarray:
-    """A tileable blue noise (void and cluster: Ulichney's): *size* x *size* in
-    [0, 1), each value once, neighbours as unlike as can be, so the march's
-    jitter has no lattice and no clumps at any scale.
-
-    :returns: (size, size) float32, the ranks over their count
-    """
-    n = size * size
-    axis = np.minimum(np.arange(size), size - np.arange(size))
-    kernel = np.exp(-(axis[:, None] ** 2 + axis[None, :] ** 2) / (2.0 * sigma**2))
-    spectrum = np.fft.rfft2(kernel)
-
-    def energy(pattern: np.ndarray) -> np.ndarray:
-        return np.fft.irfft2(np.fft.rfft2(pattern) * spectrum, s=pattern.shape)
-
-    def shifted(y: int, x: int) -> np.ndarray:
-        return np.roll(kernel, (y, x), axis=(0, 1))
-
-    rng = np.random.default_rng(3)
-    pattern = np.zeros((size, size))
-    ones = max(n // 10, 1)
-    pattern.flat[rng.choice(n, ones, replace=False)] = 1.0
-    field = energy(pattern)
-    # Relax: the tightest cluster's point moves to the largest void, until it
-    # lands where it was.
-    for _ in range(4 * n):
-        tight = int(np.argmax(np.where(pattern > 0, field, -np.inf)))
-        pattern.flat[tight] = 0.0
-        field -= shifted(*divmod(tight, size))
-        void = int(np.argmin(np.where(pattern > 0, np.inf, field)))
-        pattern.flat[void] = 1.0
-        field += shifted(*divmod(void, size))
-        if void == tight:
-            break
-    rank = np.zeros(n)
-    # The ones, the tightest cluster's first, rank down from their count
-    work, work_field = pattern.copy(), field.copy()
-    for r in range(ones - 1, -1, -1):
-        tight = int(np.argmax(np.where(work > 0, work_field, -np.inf)))
-        rank[tight] = r
-        work.flat[tight] = 0.0
-        work_field -= shifted(*divmod(tight, size))
-    # The rest, the largest void's first, rank up from there
-    work, work_field = pattern.copy(), field.copy()
-    for r in range(ones, n):
-        void = int(np.argmin(np.where(work > 0, np.inf, work_field)))
-        rank[void] = r
-        work.flat[void] = 1.0
-        work_field += shifted(*divmod(void, size))
-    return (rank.reshape(size, size) / n).astype(np.float32)
 
 
 @functools.cache

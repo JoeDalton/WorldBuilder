@@ -43,12 +43,8 @@ from typing import Any
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.clouds.noise import (
-    NOISE_SIZE,
-    OCTAVE_TURNS,
-    SWIRL_SAMPLES,
-    DensityField,
-)
+from world_builder.clouds.noise import OCTAVE_TURNS, SWIRL_SAMPLES, DensityField
+from world_builder.noise.volumes import NOISE_SIZE
 from world_builder.utils import SUN_TOLERANCE
 from world_builder.utils.chart import TangentFrame
 from world_builder.utils.maths import cross_matrix, east_north, smoothstep

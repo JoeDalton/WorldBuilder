@@ -42,8 +42,8 @@ from dataclasses import dataclass, field
 import numpy as np
 from numpy.typing import ArrayLike
 
+from world_builder.noise.native import native_library
 from world_builder.terrain.cubesphere import CubeGrid, Key
-from world_builder.terrain.noise import native_library
 
 #: Height bounds assumed for a node nobody has generated yet, metres.
 UNKNOWN_BOUNDS = (-7000.0, 9000.0)

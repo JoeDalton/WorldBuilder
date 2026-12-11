@@ -606,7 +606,7 @@ def test_the_jitters_blue_noise_has_every_rank_once_and_no_low_frequencies():
     """The steps' jitter reads a tileable blue noise (void and cluster): each
     value once, almost no power at low frequencies (white noise has a few
     per cent of it in the lowest tenth of the band), the same pattern wrapped."""
-    from world_builder.clouds.march import BLUE_NOISE_SIZE, blue_noise
+    from world_builder.noise.spectral import BLUE_NOISE_SIZE, blue_noise
 
     noise = blue_noise()
     assert noise.shape == (BLUE_NOISE_SIZE, BLUE_NOISE_SIZE)

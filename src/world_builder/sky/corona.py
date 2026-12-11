@@ -25,7 +25,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike
 
-from world_builder.hash_noise import value_noise
+from world_builder.noise.value import value_noise
 from world_builder.utils.maths import smoothstep64
 
 __all__ = [

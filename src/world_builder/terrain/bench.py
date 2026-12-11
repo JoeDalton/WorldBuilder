@@ -12,8 +12,8 @@ from dataclasses import replace
 
 import numpy as np
 
+from world_builder.noise.simplex import simplex3
 from world_builder.terrain.chunkgen import VERTS, generate_chunk, planet_for
-from world_builder.terrain.noise import simplex3
 from world_builder.terrain.planet import PlanetSpec
 from world_builder.terrain.quadtree import LodSelector
 from world_builder.terrain.workers import ChunkExecutor, default_workers

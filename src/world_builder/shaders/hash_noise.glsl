@@ -1,6 +1,7 @@
 // Hashes and value noise shared by the shaders (the sun's surface, the
-// magma): pure functions; their NumPy twins are world_builder.hash_noise's
-// (pcg3d, hash01, value_noise, fbm). Include with #pragma include.
+// magma): pure functions; their NumPy twins are world_builder.noise's
+// (hashing: pcg3d, hash01; value: value_noise, fbm). Include with
+// #pragma include.
 
 #ifndef HASH_NOISE_GLSL
 #define HASH_NOISE_GLSL

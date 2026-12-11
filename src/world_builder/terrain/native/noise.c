@@ -1,4 +1,4 @@
-/* Native noise for world_builder.terrain.noise and clouds.noise (issue #20).
+/* Native noise for world_builder.noise (simplex, volumes; issue #20).
  *
  * The same 3D simplex noise as noise.py (hash, gradients, kernel, scale),
  * summed over octaves per point, so a chunk's noise is one call per field

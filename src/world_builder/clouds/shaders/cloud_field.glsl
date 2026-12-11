@@ -737,7 +737,7 @@ float cloudDensity(Field f, vec3 p) {
 // field's threshold lift, its edge eroded by small cells in a skin, through
 // its threshold window, times its vertical profile. noise.GenusField has
 // the knobs; clouds.md, "The recipe genera".
-// The Worley volume (noise.worley_volume): r F1, g F2, in cells, WORLEY_CELLS
+// The Worley volume (world_builder.noise.volumes.worley_volume): r F1, g F2, in cells, WORLEY_CELLS
 // cells a side, repeat-wrapped.
 uniform sampler3D cloudCells;
 const float WORLEY_CELLS = 8.0;                     // noise.WORLEY_CELLS

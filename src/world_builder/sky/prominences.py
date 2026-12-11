@@ -406,9 +406,10 @@ def shader_look(look: ProminenceLook) -> tuple[float, float, float, float]:
 
 
 def _threads(tex: np.ndarray, kept: ArrayLike, look: ProminenceLook) -> np.ndarray:
-    from world_builder.magma import magma_volume, sample_volume
+    from world_builder.magma import magma_volume
+    from world_builder.noise.volumes import sample_rgba_volume
 
-    h = sample_volume(magma_volume(), tex)[..., 3]
+    h = sample_rgba_volume(magma_volume(), tex)[..., 3]
     thread = smoothstep64(THREAD_LO, THREAD_HI, h)
     mean = thread_mean()
     t = (mean + (thread - mean) * kept) / mean

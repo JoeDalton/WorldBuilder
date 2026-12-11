@@ -10,16 +10,14 @@ import numpy as np
 import pytest
 from panda3d.core import NodePath
 
+from world_builder.noise.perlin import bolt_fbm, bolt_hash, bolt_noise_1d
 from world_builder.plasma import (
     SHADER_PATH,
     BoltShape,
     BoltTimeline,
     PlasmaBolts,
     bolt_branches,
-    bolt_fbm,
     bolt_glow,
-    bolt_hash,
-    bolt_noise_1d,
     bolt_polyline,
     flash_glow,
     plasma_colour,
@@ -153,6 +151,8 @@ def test_bolts_live_their_timeline():
 def test_shader_sources():
     glsl = (SHADER_PATH / "plasma_bolt.glsl").read_text()
     assert "#ifndef PLASMA_BOLT_GLSL" in glsl
+    assert '#pragma include "noise_1d.glsl"' in glsl
+    glsl += (SHADER_PATH / "noise_1d.glsl").read_text()
     for name in (
         "boltHash",
         "boltNoise1D",

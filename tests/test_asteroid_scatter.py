@@ -25,7 +25,8 @@ from world_builder.asteroids.spec import (
     SpinSpec,
     Tumble,
 )
-from world_builder.terrain import noise
+from world_builder.noise import simplex
+from world_builder.noise.native import native_library
 from world_builder.world_file import load_field
 
 FIELD_FILES = ("asteroid_cube", "asteroid_icy_ball", "ring")
@@ -34,7 +35,7 @@ FIELD_FILES = ("asteroid_cube", "asteroid_icy_ball", "ring")
 @pytest.fixture
 def native():
     """Skip where the native library is not built (fail when it must be)."""
-    if noise.native_library() is None:
+    if native_library() is None:
         if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
             pytest.fail("the native library is required but not built")
         pytest.skip("native library not built")
@@ -351,7 +352,7 @@ def test_numpy_noise_gives_nearly_the_same_field(native, monkeypatch):
     spec = load_field("asteroid_cube")
     lo, hi = [-4000.0] * 3, [4000.0] * 3
     with_native = Scatter(spec, native=False).rocks_in_box(lo, hi)
-    monkeypatch.setattr(noise, "_native", lambda: None)
+    monkeypatch.setattr(simplex, "_native", lambda: None)
     without = Scatter(spec, native=False).rocks_in_box(lo, hi)
     a, b = set(with_native["id"].tolist()), set(without["id"].tolist())
     assert len(a ^ b) <= max(2, len(a) // 1000)

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from world_builder.gravity import Gravity
-from world_builder.terrain import noise
+from world_builder.noise.native import _native, native_library
 
 POSITIONS = np.array([[0.0, 0.0, 0.0], [4e6, -1e6, 2e6], [-3e6, 5e6, 1e6]])
 MASSES = np.array([6e24, 7e22, 2e23])
@@ -21,15 +21,15 @@ RADII = np.array([6.4e6, 1.7e6, 2.5e6])
 def backend(request, monkeypatch):
     if request.param == "numpy":
         monkeypatch.setenv("WORLD_BUILDER_NO_NATIVE_NOISE", "1")
-        noise._native.cache_clear()
+        _native.cache_clear()
     else:
-        noise._native.cache_clear()
-        if noise.native_library() is None:
+        _native.cache_clear()
+        if native_library() is None:
             if os.environ.get("WORLD_BUILDER_REQUIRE_NATIVE"):
                 pytest.fail("the native library is not built")
             pytest.skip("the native library is not built")
     yield request.param
-    noise._native.cache_clear()
+    _native.cache_clear()
 
 
 def _reference(points, g=1.0):
@@ -87,8 +87,8 @@ def test_native_matches_numpy(monkeypatch):
     monkeypatch.setenv("WORLD_BUILDER_NO_NATIVE_NOISE", "1")
     reference = Gravity(POSITIONS, MASSES, RADII)
     monkeypatch.delenv("WORLD_BUILDER_NO_NATIVE_NOISE")
-    noise._native.cache_clear()
-    if noise.native_library() is None:
+    _native.cache_clear()
+    if native_library() is None:
         pytest.skip("the native library is not built")
     native = Gravity(POSITIONS, MASSES, RADII)
     points = np.random.default_rng(2).uniform(-1e7, 1e7, (1000, 3))

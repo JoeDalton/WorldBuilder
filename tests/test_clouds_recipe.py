@@ -27,7 +27,6 @@ from world_builder.clouds.noise import (
     RECIPE_ON,
     RECIPE_RESOLVED,
     RECIPE_WORLEY,
-    WORLEY_CELLS,
     GenusField,
     cell_means,
     cell_spreads,
@@ -39,6 +38,9 @@ from world_builder.clouds.noise import (
     recipe_flags,
     recipe_position,
     recipe_value,
+)
+from world_builder.noise.volumes import (
+    WORLEY_CELLS,
     sample_cells,
     worley_points,
     worley_volume,
@@ -572,7 +574,7 @@ def test_recipe_genera_render(window, recipe_genera):
 def test_closed_cells_are_zero_on_the_walls_and_highest_at_the_points(cells):
     """noise_kind "cells": F2 - F1, 0 where two points are equally near (the
     wall between their cells), highest at a point; its own flag and mean."""
-    from world_builder.clouds.noise import sample_cell_edges
+    from world_builder.noise.volumes import sample_cell_edges
 
     edges = cells[..., 1] - cells[..., 0]
     assert edges.min() < 0.02 and 0.01 < float((edges < 0.05).mean()) < 0.3

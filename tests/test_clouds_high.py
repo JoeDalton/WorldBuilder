@@ -1027,7 +1027,7 @@ def test_the_heads_are_fibrous_not_blobs(streak_sample):
     taps' fan splays the fibres there: without it the same points differ."""
     import world_builder.clouds.march as march
     from world_builder.clouds.march import CI_OFFSETS, CI_TUFT, cirrus_flow
-    from world_builder.clouds.noise import sample_volume
+    from world_builder.noise.volumes import sample_volume
 
     volume, q, psi, along, across = streak_sample
     core = (

@@ -44,7 +44,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.asteroids.spec import ShapeSpec
-from world_builder.terrain import noise
+from world_builder.noise import simplex
 from world_builder.terrain.cubesphere import face_dirs
 from world_builder.utils.maths import axis_angle_matrix, fibonacci_sphere, smoothstep
 
@@ -180,7 +180,7 @@ class PrototypeShape:
         relief = (
             amplitude
             * s.lump_amplitude
-            * noise.fbm(
+            * simplex.fbm(
                 dirs,
                 s.lump_scale_radii,
                 LUMP_OCTAVES,
@@ -189,7 +189,7 @@ class PrototypeShape:
             )
         )
         if s.ridge_amplitude > 0.0:
-            ridged = noise.ridged(
+            ridged = simplex.ridged(
                 dirs,
                 s.lump_scale_radii * RIDGE_SCALE,
                 RIDGE_OCTAVES,
@@ -226,7 +226,7 @@ class PrototypeShape:
             scale = s.lump_scale_radii * WARP_SCALE
             twist = np.column_stack(
                 [
-                    noise.fbm(bent, scale, WARP_OCTAVES, seed + 11 + k,
+                    simplex.fbm(bent, scale, WARP_OCTAVES, seed + 11 + k,
                               min_wavelength=min_wavelength)
                     for k in range(3)
                 ]
@@ -251,7 +251,7 @@ class PrototypeShape:
         points = dirs * body[:, None]
         relief = self._lumps(points, seed, min_wavelength)
         if s.bulge_amplitude > 0.0:
-            relief = relief + s.bulge_amplitude * noise.fbm(
+            relief = relief + s.bulge_amplitude * simplex.fbm(
                 points,
                 BULGE_SCALE,
                 BULGE_OCTAVES,
@@ -281,7 +281,7 @@ class PrototypeShape:
             # A crater shows on a mesh with about four samples across it:
             # whole down to a diameter of min_wavelength (four spacings),
             # gone at half that.
-            weight = noise.octave_weight(
+            weight = simplex.octave_weight(
                 1.0 / (2.0 * size),
                 None if min_wavelength is None else 2.0 / min_wavelength,
             )
@@ -352,7 +352,7 @@ class IcePatches:
         self._ranks = (np.arange(PATCH_SAMPLES) + 0.5) / PATCH_SAMPLES
 
     def _noise(self, dirs: np.ndarray) -> np.ndarray:
-        return noise.fbm(dirs, self.scale, PATCH_OCTAVES, self._seed)
+        return simplex.fbm(dirs, self.scale, PATCH_OCTAVES, self._seed)
 
     def rank(self, dirs: ArrayLike) -> np.ndarray:
         """:param dirs: (n, 3) unit directions, body frame

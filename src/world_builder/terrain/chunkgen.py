@@ -24,10 +24,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from world_builder.noise.native import native_library
+from world_builder.noise.simplex import fbm
 from world_builder.terrain import biomes, forest
 from world_builder.terrain.cubesphere import QUADS, VERTS, Key
 from world_builder.terrain.forest import FOREST_BYTES
-from world_builder.terrain.noise import fbm, native_library
 from world_builder.terrain.planet import Planet, PlanetSpec
 from world_builder.terrain.rivers import DRY
 

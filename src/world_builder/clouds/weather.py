@@ -67,7 +67,7 @@ from world_builder.clouds.synoptic.rules import (
 )
 from world_builder.clouds.synoptic.state import synoptic_state
 from world_builder.clouds.synoptic.systems import Kind, intensity, position
-from world_builder.terrain.noise import fbm
+from world_builder.noise.simplex import fbm
 from world_builder.terrain.planet import (
     Planet,
     PlanetSpec,

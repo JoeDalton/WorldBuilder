@@ -26,14 +26,8 @@ import itertools
 
 import numpy as np
 
-from world_builder.hash_noise import lattice_hash, mix_seed, unit53
-from world_builder.terrain.noise import (
-    fbm,
-    octave_frame,
-    octave_weight,
-    simplex3,
-    warp,
-)
+from world_builder.noise.hashing import lattice_hash, mix_seed, unit53
+from world_builder.noise.simplex import fbm, octave_frame, octave_weight, simplex3, warp
 from world_builder.terrain.strata import Strata
 from world_builder.utils.maths import smoothstep
 

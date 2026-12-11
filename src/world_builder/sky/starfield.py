@@ -29,7 +29,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import Filename, SamplerState, Texture
 
-from world_builder.terrain.noise import fbm
+from world_builder.noise.simplex import fbm
 from world_builder.utils.cube_map import cube_directions
 
 #: Nebula colour palettes: three linear colour stops the nebula's tint runs

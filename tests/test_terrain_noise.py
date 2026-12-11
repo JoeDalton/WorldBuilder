@@ -1,6 +1,6 @@
 """
 Unit tests for the terrain prototype's noise and chart
-(world_builder.terrain.noise / chart). Pure NumPy.
+(world_builder.noise.simplex / chart). Pure NumPy.
 """
 
 import math
@@ -8,13 +8,7 @@ import math
 import numpy as np
 import pytest
 
-from world_builder.terrain.noise import (
-    fbm,
-    octave_weight,
-    ridged,
-    simplex3,
-    warp,
-)
+from world_builder.noise.simplex import fbm, octave_weight, ridged, simplex3, warp
 from world_builder.utils.chart import (
     AzimuthalEquidistantChart,
     dirs_from_latlon,

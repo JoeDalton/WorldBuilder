@@ -67,7 +67,7 @@ uniform float uDetailErosion;
 uniform float uBillowMean;
 uniform float uBillowGain;       // march.billow_gain: the blobs' spread, as the ridged noise's
 uniform float uBillowRawMean;    // the noise volume's own mean
-// The billows bent by a curl noise (noise.curl_noise_volume, RGB as (c + 1) / 2):
+// The billows bent by a curl noise (noise.volumes.curl_noise_volume, RGB as (c + 1) / 2):
 // by up to uCurlStrength of the billows' noise units, its features uCurlFrequency
 // times the noise volume's tile.
 uniform sampler3D uCurlNoise;

@@ -39,7 +39,7 @@ no other library or wheel file.
 
 ## The noise library
 
-`world_builder.terrain.noise` sums the octaves of `fbm` and `ridged` in `libwb_noise.so` (`.dylib`, `.dll`) when it is there: about 5x faster than numpy, which pays ~150 array operations per octave. A terrain chunk takes ~8 ms instead of ~24, and the weather map, the Milky Way glow and the sea level follow.
+`world_builder.noise.simplex` sums the octaves of `fbm` and `ridged` in `libwb_noise.so` (`.dylib`, `.dll`) when it is there: about 5x faster than numpy, which pays ~150 array operations per octave. A terrain chunk takes ~8 ms instead of ~24, and the weather map, the Milky Way glow and the sea level follow.
 
 It also computes, natively when it can (`gravity.c`: the summed gravity of the world's bodies at many points, `world_builder.gravity`, 4-9x faster than numpy):
 
