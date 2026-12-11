@@ -28,8 +28,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from world_builder.terrain.chart import dirs_from_latlon
-from world_builder.terrain.noise import fbm, octave_weight, smoothstep
+from world_builder.terrain.noise import fbm, octave_weight
+from world_builder.utils.chart import dirs_from_latlon
+from world_builder.utils.maths import east_north, smoothstep
 
 __all__ = [
     "CONE_POWER",
@@ -212,11 +213,7 @@ def volcano_relief(
     angle = np.arccos(np.clip(cosine[near], -1.0, 1.0))
     r_crater = angle * radius_m / volcano.crater_radius_m  # crater radii
     # The angle about the centre: the outline's, the gullies'
-    east = np.cross((0.0, 0.0, 1.0), centre)
-    if np.linalg.norm(east) < 1e-9:  # a pole
-        east = np.array([1.0, 0.0, 0.0])
-    east /= np.linalg.norm(east)
-    north = np.cross(centre, east)
+    east, north = east_north(centre)
     theta = np.arctan2(d @ north, d @ east)
     # Base radii from the centre, against its outline there: round about
     # the crater, irregular down the flanks

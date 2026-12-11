@@ -196,7 +196,7 @@ rules live in the Python and in `cloud_shading.glsl` (included by the march's
 signature when broken:
 
 - **The display transform** is the sky's (`displayColour`,
-  `atmosphere/shaders/display.glsl`): ACES per channel and display gamma,
+  `shaders/display.glsl`): ACES per channel and display gamma,
   keeping the hue only above white, at the sky's exposure (0.9). With a soft
   knee instead (hue kept at every level, no gamma), the warm excess of lit
   tops seen through a long low path of air showed orange at noon, and hazed

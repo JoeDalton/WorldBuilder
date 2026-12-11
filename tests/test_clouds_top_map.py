@@ -17,7 +17,7 @@ from world_builder.clouds.tops import (
     genus_tops,
     pool_cube_max,
 )
-from world_builder.sky.starfield import directions_to_texels
+from world_builder.utils.cube_map import directions_to_texels
 
 RADIUS = 600e3
 

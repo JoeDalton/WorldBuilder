@@ -10,9 +10,10 @@
 #define MAGMA_GLSL
 
 #pragma include "hash_noise.glsl"
+#pragma include "constants.glsl"
+#pragma include "blackbody.glsl"
 
 uniform sampler3D uMagmaVolume;     // RGB the slope (signed, 0.5 = 0), A the height
-uniform sampler2D uBlackbody;       // the colour from t_min (0) to t_max (1)
 uniform sampler2D uMagmaMean;       // by footprint (u), scales drawn (v): RGB the light's divisor, A its blue (magma.MagmaInputs)
 uniform mat3  uMagmaRotation[4];    // each scale's frame
 uniform vec4  uMagmaScale[4];       // texels a surface unit, weight, 1 / period_s, mean height
@@ -115,8 +116,7 @@ vec2 magmaHeat(vec3 p, vec3 normal, float footprint, int scales) {
 
 // The blackbody table at heat h (linear, relative radiance).
 vec3 magmaColour(float h) {
-    float x = (clamp(h, 0.0, 1.0) * 255.0 + 0.5) / 256.0;
-    return texture(uBlackbody, vec2(x, 0.5)).rgb;
+    return blackbodyColour(h);
 }
 
 // The colour at heatColumn.x against the mean colour with the first scales
@@ -131,7 +131,7 @@ vec3 magmaLight(vec2 heatColumn, int scales) {
     float v = (float(clamp(scales, 1, uMagmaCount)) - 0.5) / MAGMA_MEAN_ROWS;
     vec4 mean = texture(uMagmaMean, vec2(u, v));
     vec3 light = magmaColour(heatColumn.x) / mean.rgb;
-    light.b += mean.a * dot(light, vec3(0.2126, 0.7152, 0.0722));
+    light.b += mean.a * dot(light, LUMINANCE_709);
     return light;
 }
 

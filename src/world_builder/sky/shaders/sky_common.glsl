@@ -1,7 +1,8 @@
 // What the sky shader and the star points share: the background's colour
 // and the tonemap. Include with #pragma include.
 
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
+#pragma include "../../shaders/constants.glsl"
 
 uniform samplerCube uStars;      // painted colours, or the glow's parameters
 uniform mat3  uStarRotation;     // world -> star map
@@ -30,7 +31,7 @@ vec3 skyBackground(vec3 texel) {
 // The eye adapts to a bright sky: stars fade out behind it, not just by the
 // little light the air absorbs.
 float starAdaptation(vec3 inscatter) {
-    return exp(-dot(inscatter, vec3(0.2126, 0.7152, 0.0722)) * uStarAdaptation);
+    return exp(-dot(inscatter, LUMINANCE_709) * uStarAdaptation);
 }
 
 // A sky colour (linear, before exposure) to display. The sun and the glow

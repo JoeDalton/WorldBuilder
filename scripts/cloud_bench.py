@@ -150,8 +150,8 @@ from world_builder.depth import (  # noqa: E402
 from world_builder.quality import QualityLevel  # noqa: E402
 from world_builder.settings import WorldSettings  # noqa: E402
 from world_builder.sky import Sky, Starfield  # noqa: E402
-from world_builder.terrain.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.terrain.workers import ChunkExecutor  # noqa: E402
+from world_builder.utils.chart import TangentFrame, latlon  # noqa: E402
 from world_builder.world_file import parse_world, shipped_start  # noqa: E402
 
 CLOUD_SKY_LIGHT = 0.35  # the clouds' sky-light share

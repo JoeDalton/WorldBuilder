@@ -50,7 +50,6 @@ from panda3d.core import (
     PTA_float,
     PTA_LVecBase4f,
     SamplerState,
-    Shader,
     ShaderAttrib,
     TexGenAttrib,
     Texture,
@@ -61,6 +60,7 @@ from panda3d.core import (
 from world_builder.datafiles import TREES_PATH, tree_assets
 from world_builder.terrain import forest
 from world_builder.utils import filled
+from world_builder.utils.panda import ensure_cull_bin, load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 IMPOSTORS_PATH = TREES_PATH / "impostors"
@@ -71,15 +71,6 @@ MESH_MARGIN = 60.0
 #: The trees' cull bin: front to back, before the ground's (18, 19).
 TREE_BIN = "trees"
 TREE_BIN_SORT = 17
-
-
-@functools.cache
-def _shader(name: str) -> Shader:
-    return Shader.load(
-        Shader.SL_GLSL,
-        vertex=SHADER_PATH / f"{name}.vert",
-        fragment=SHADER_PATH / f"{name}.frag",
-    )
 
 
 @functools.cache
@@ -113,9 +104,7 @@ class Trees:
 
     def __init__(self, terrain: Any):
         self._terrain = terrain
-        manager = CullBinManager.get_global_ptr()
-        if manager.find_bin(TREE_BIN) == -1:
-            manager.add_bin(TREE_BIN, CullBinManager.BT_front_to_back, TREE_BIN_SORT)
+        ensure_cull_bin(TREE_BIN, CullBinManager.BT_front_to_back, TREE_BIN_SORT)
         self._root = terrain.root.attach_new_node("trees")
         self._root.hide(BitMask32.all_on())
         self._root.show(_main_cameras())
@@ -182,7 +171,7 @@ class Trees:
 
     def _load_assets(self) -> None:
         by_name = {a.name: a for a in tree_assets()}
-        shader = _shader("tree_mesh")
+        shader = load_shader(SHADER_PATH, "tree_mesh.vert", "tree_mesh.frag")
         for name in forest.ASSETS:
             model = by_name[name].load()
             model.flatten_strong()
@@ -227,7 +216,9 @@ class Trees:
             tex.set_wrap_u(SamplerState.WM_clamp)
             tex.set_wrap_v(SamplerState.WM_clamp)
             arrays.append(tex)
-        attrib = ShaderAttrib.make(_shader("tree_impostor"))
+        attrib = ShaderAttrib.make(
+            load_shader(SHADER_PATH, "tree_impostor.vert", "tree_impostor.frag")
+        )
         attrib = attrib.set_flag(ShaderAttrib.F_shader_point_size, True)
         self._point_state = attrib
         root = self._terrain.root

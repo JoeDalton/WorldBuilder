@@ -33,9 +33,9 @@ from pathlib import Path
 import numpy as np
 
 from world_builder.terrain import biomes
-from world_builder.terrain.chart import AzimuthalEquidistantChart, dirs_from_latlon
 from world_builder.terrain.planet import Planet, PlanetSpec
 from world_builder.terrain.pngio import write_png
+from world_builder.utils.chart import AzimuthalEquidistantChart, dirs_from_latlon
 
 SCALES_M = (100e3, 20e3, 1e3)
 _LIGHT = np.array([-1.0, 1.0, 1.4]) / np.linalg.norm([-1.0, 1.0, 1.4])
@@ -175,9 +175,9 @@ def render_weather(
     from world_builder.clouds.weather import (
         SYNOPTIC_CHANNELS,
         WeatherSpec,
-        sample_cube,
         synoptic_cube,
     )
+    from world_builder.utils.cube_map import sample_cube
 
     spec = WeatherSpec(planet.spec, seed=seed, time_s=time_s, pins=tuple(pins))
     dirs = _globe_dirs(height)

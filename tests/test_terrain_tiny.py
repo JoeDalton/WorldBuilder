@@ -6,9 +6,9 @@ import numpy as np
 
 from world_builder.config import load_yaml
 from world_builder.terrain import biomes
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.cubesphere import grid_for
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import dirs_from_latlon
 from world_builder.world_file import WORLDS_PATH, load_planet, shipped_start
 
 #: The tiny planet over its test forest, grass and desert.

@@ -15,6 +15,7 @@ uniform vec4  uGenusMotion[44];  // (MAX_GENERA + 1) * MOTION_ROWS
 // ... and round tropical cyclones, the swirls (cloud_swirl.glsl): the noise
 // point turned about the eyes first.
 #pragma include "cloud_swirl.glsl"
+#pragma include "../../shaders/chart.glsl"
 uniform float noiseSize;         // volume resolution, for the coord → uvw divide
 uniform vec3  sunDir;            // FROM the scene TOWARD the sun, normalised
 
@@ -756,7 +757,9 @@ const int FAMILY_SHARE_CHANNEL = 2;
 // offset in cells (noise.RECIPE_EROSION_SCALE, RECIPE_EROSION_OFFSET).
 const float RECIPE_EROSION_SCALE = 6.0;
 const vec3 RECIPE_EROSION_OFFSET = vec3(0.21, 0.67, 0.43);
-// What a footprint resolves (cloud_march.frag's RESOLVED; noise.RECIPE_RESOLVED).
+// What a footprint resolves (noise.RECIPE_RESOLVED): how much of a feature of
+// this many metres a view pixel of footprint metres resolves, 1 wholly, 0 not
+// at all. The recipe genera's and the march's (cloud_march.glsl).
 const vec2 RECIPE_RESOLVED = vec2(2.0, 4.0);
 
 float recipeResolved(float feature, float footprint) {
@@ -1423,10 +1426,7 @@ vec2 skyChordAt(vec3 start, vec3 dir, vec2 distance, out float summed) {
 // texel (the depth toward the sun, then its levels: skyShadowLevels), and how much of it to keep (1 inside, 0 outside, faded over the
 // last eighth of its half-width).
 vec4 cloudMapTexel(sampler2D map, vec4 chart[4], vec3 dir, out float keep) {
-    vec2 across = vec2(dot(dir, chart[1].xyz), dot(dir, chart[2].xyz));
-    float sine = length(across);
-    float angle = atan(sine, dot(dir, chart[0].xyz));
-    vec2 xy = across * (sine > 1e-9 ? chart[0].w * angle / sine : chart[0].w);
+    vec2 xy = chartPlace(chart[0].xyz, chart[1].xyz, chart[2].xyz, chart[0].w, dir);
     float size = chart[2].w;
     float reach = 0.5 * (size - 1.0) * chart[1].w;
     keep = 1.0 - smoothstep(0.75 * reach, 0.875 * reach, max(abs(xy.x), abs(xy.y)));

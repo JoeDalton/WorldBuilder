@@ -8,6 +8,8 @@
 // world's), metres.
 
 #pragma include "../../shaders/sun.glsl"
+#pragma include "../../shaders/constants.glsl"
+#pragma include "../../shaders/chart.glsl"
 
 #define MAX_SHADOW_BODIES 8
 
@@ -66,7 +68,6 @@ uniform vec4  uCasterBias;
 uniform sampler2D uCasterDepth;
 uniform vec4  uCasterSoft;
 
-const float SHADOW_PI = 3.14159265;
 // The sky's light left in a total eclipse, as a share of its light by day:
 // multiply sky light by mix(ECLIPSE_SKY_FLOOR, 1.0, visibility).
 const float ECLIPSE_SKY_FLOOR = 0.15;
@@ -103,7 +104,7 @@ float capCoverage(float sunR, float occR, float sep) {
                                        * tan(0.5 * (s - occR)) * tan(0.5 * (s - sep)), 0.0)));
     float occCap = 2.0 * sin(0.5 * occR) * sin(0.5 * occR);
     float area = 2.0 * atSun * sunCap + 2.0 * atOcc * occCap - 2.0 * excess;
-    return clamp(area / (2.0 * SHADOW_PI * sunCap), 0.0, 1.0);
+    return clamp(area / (2.0 * WB_PI * sunCap), 0.0, 1.0);
 }
 
 float discCoverage(float sunR, float occR, float sep) {
@@ -123,7 +124,7 @@ float discCoverage(float sunR, float occR, float sep) {
     float beta = acos(clamp((s2 + b2 - a2) / (2.0 * sep * occR), -1.0, 1.0));
     float kite = 0.5 * sqrt(max((-sep + sunR + occR) * (sep + sunR - occR)
                                 * (sep - sunR + occR) * (sep + sunR + occR), 0.0));
-    return clamp((a2 * alpha + b2 * beta - kite) / (SHADOW_PI * a2), 0.0, 1.0);
+    return clamp((a2 * alpha + b2 * beta - kite) / (WB_PI * a2), 0.0, 1.0);
 }
 
 // Bodies whose shadow can reach a point of body self (-1: any point), as
@@ -177,6 +178,20 @@ float eclipseVisibility(vec3 rel, vec3 L, int self) {
     return visible;
 }
 
+// The share of a disc (radius 1) left above a straight edge x radii over
+// its centre, x in [-1, 1]: 1 at -1, 0.5 at 0, 0 at 1 (the sun's disc over a
+// horizon or a limb; utils.maths.disc_above_edge on the CPU).
+float discAboveEdge(float x) {
+    return 0.5 - (x * sqrt(1.0 - x * x) + asin(x)) / WB_PI;
+}
+
+// How far below the horizontal a sphere's (radius R) horizon lies, seen
+// from d off its centre (0 at or under its surface), radians: acos(R / d),
+// in its form well conditioned near the surface (utils.maths.horizon_dip).
+float horizonDip(float R, float d) {
+    return atan(sqrt(max((d - R) * (d + R), 0.0)), R);
+}
+
 // The share of the sun body self leaves a point of its own (over its
 // ground, or on it), rel from the camera: its horizon, with the sun's
 // penumbra. Its limb is a straight edge across the sun's disc (discCoverage
@@ -190,11 +205,11 @@ float ownShadow(vec3 rel, vec3 L, int self) {
     float d = length(p);
     float R = uShadowBodies[self].w;
     float elevation = asin(clamp(dot(p, L) / d, -1.0, 1.0));
-    float dip = atan(sqrt(max((d - R) * (d + R), 0.0)), R);
+    float dip = horizonDip(R, d);
     // How deep the limb cuts into the sun's disc, in its radii: the
     // covered segment's share.
     float x = clamp(-(elevation + dip) / sunAngularRadiusAt(rel), -1.0, 1.0);
-    return 0.5 - (x * sqrt(1.0 - x * x) + asin(x)) / SHADOW_PI;
+    return discAboveEdge(x);
 }
 
 // The share of the sun the mountains leave a point of the body's frame,
@@ -214,15 +229,13 @@ float globalTerrainShadow(vec3 planetDir, float altitude) {
 
 // The same from the local map: 1 outside it, faded out toward its edges
 // (the ground beyond them is unknown). Its chart is azimuthal equidistant
-// (terrain.chart): the angle from its centre by atan, precise near it.
+// (utils.chart): the angle from its centre by atan, precise near it.
 float localShadow(vec3 planetDir, float altitude) {
     if (uLocalShadowOn == 0) {
         return 1.0;
     }
-    vec2 across = vec2(dot(planetDir, uLocalChart[1].xyz), dot(planetDir, uLocalChart[2].xyz));
-    float sine = length(across);
-    float angle = atan(sine, dot(planetDir, uLocalChart[0].xyz));
-    vec2 xy = across * (sine > 1e-9 ? uLocalChart[0].w * angle / sine : uLocalChart[0].w);
+    vec2 xy = chartPlace(uLocalChart[0].xyz, uLocalChart[1].xyz, uLocalChart[2].xyz,
+                         uLocalChart[0].w, planetDir);
     float keep = 1.0 - smoothstep(uLocalChart[3].x, uLocalChart[3].y,
                                   max(abs(xy.x), abs(xy.y)));
     if (keep <= 0.0) {

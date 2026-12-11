@@ -9,7 +9,7 @@ its edges; RCAS then sharpens it. Shaders ported from AMD's ``ffx_fsr1.h``
 (MIT; its notice is in each).
 """
 
-from world_builder.post.chain import PostChain, target_texture
+from world_builder.post.chain import PostChain
 from world_builder.post.settings import (
     BILINEAR,
     FSR1,
@@ -31,5 +31,4 @@ __all__ = [
     "RenderSettings",
     "SCALE_PRESETS",
     "ULTRA_PERFORMANCE",
-    "target_texture",
 ]

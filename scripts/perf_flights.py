@@ -22,8 +22,8 @@ import numpy as np
 from panda3d.core import LQuaternionf
 
 import tools
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon
 
 #: Ground samples along a low flight's path.
 PATH_SAMPLES = 96

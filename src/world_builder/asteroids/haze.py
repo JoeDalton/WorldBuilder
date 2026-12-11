@@ -64,7 +64,6 @@ from panda3d.core import (
     OmniBoundingVolume,
     PTA_float,
     PTA_LVecBase3f,
-    Shader,
 )
 
 from world_builder.asteroids.distributions import interpolate
@@ -74,6 +73,7 @@ from world_builder.clouds.passes import LAYER_BIN, ensure_layer_bin
 from world_builder.depth import DEPTH_STANDARD, depth_mode_input, far_plane_test
 from world_builder.sky.sky import SKY_BIN, ensure_sky_bin
 from world_builder.utils import filled
+from world_builder.utils.panda import load_shader
 
 if TYPE_CHECKING:
     from world_builder.asteroids.field import AsteroidField
@@ -522,13 +522,7 @@ class FieldHaze:
         hull.instance_to(behind)
         self._clouds_top = filled(PTA_float, 1)
         node.set_shader_input("uCloudTop", self._clouds_top)
-        node.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=shader_path / "haze.vert",
-                fragment=shader_path / "haze.frag",
-            )
-        )
+        node.set_shader(load_shader(shader_path, "haze.vert", "haze.frag"))
         node.set_depth_write(False)
         # The hull's far vertices sit on the far plane (haze.vert): the
         # camera's test with equality, by the shared depth mode.

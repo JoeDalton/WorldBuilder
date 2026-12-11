@@ -27,8 +27,8 @@ from world_builder.clock import RealTimeClock
 from world_builder.post import FSR1
 from world_builder.quality import QualityLevel
 from world_builder.settings import SECTIONS, WorldSettings
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon, latlon
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon, latlon
 
 #: The world the scripts fly by default.
 WORLDS_PATH = Path(__file__).resolve().parents[1] / "src/world_builder/worlds"

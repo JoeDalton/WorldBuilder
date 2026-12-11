@@ -12,9 +12,9 @@ import pytest
 from timing import TIME_SCALE, unbudgeted, wait_until
 
 from world_builder.terrain import biomes, workers
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.chunkgen import generate_chunk
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils.chart import TangentFrame
 from world_builder.world_file import load_planet
 
 

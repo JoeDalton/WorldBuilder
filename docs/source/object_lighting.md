@@ -23,7 +23,7 @@ written, every one of them applies the same three steps:
    off gently toward white, so 2.0, 2.5 and 3.0 still come out as slightly
    different near-whites. (The sky and the clouds keep the hue of what is
    brighter than white, `displayColour` in
-   [display.glsl](../../src/world_builder/atmosphere/shaders/display.glsl);
+   [display.glsl](../../src/world_builder/shaders/display.glsl);
    see [atmosphere](atmosphere.md).)
 3. **Display encoding**: the `pow(…, 1/2.2)` at the end of `aces_tonemap`
    turns linear light into what a monitor expects.
@@ -81,14 +81,14 @@ of their own that:
 - lights with the same light values (the sun's colour and direction, the
   ambient), unclipped;
 - ends with the same exposure and tone map as the terrain (`uExposure`,
-  `aces_tonemap` from `atmosphere/shaders/display.glsl`, which the terrain
+  `aces_tonemap` from `shaders/display.glsl`, which the terrain
   includes too, so the two cannot drift);
 - optionally applies the atmosphere between the camera and the model
   (`atmosphere.glsl`'s `applyAtmospheres`, as the terrain does), for distant
   objects.
 
 The terrain's own lighting and textures are includes such a shader can share:
-`terrain/shaders/object_light.glsl` (`objectLight`: Lambert, the gloss
+`shaders/object_light.glsl` (`objectLight`: Lambert, the gloss
 highlight and the sky light, in linear light) and
 `terrain/shaders/terrain_material.glsl` (`layeredMaterial`: the biome texture
 layers blended by weight and height, with the rock projected from the sides
@@ -175,7 +175,7 @@ panda3d-simplepbr cannot draw the models as it is: `simplepbr.init()` puts
 its own shader on all of `render`, tonemaps in a post-process pass of its
 own, and lights by Panda3D lights alone: no world shadows, no air, a second
 tonemap over the world's. Its BRDF and its glTF material inputs are
-derived instead (`terrain/shaders/pbr_light.glsl`, shared with the ground's
+derived instead (`shaders/pbr_light.glsl`, shared with the ground's
 own BRDF, `TerrainSettings.pbr`; after simplepbr 0.13,
 itself after Khronos' glTF-Sample-Viewer), inside the model shader, so the
 sun, the shadows, the air and the tonemap stay the world's:

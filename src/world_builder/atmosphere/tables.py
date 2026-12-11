@@ -40,6 +40,8 @@ import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import SamplerState, Texture
 
+from world_builder.utils.maths import fibonacci_sphere
+
 #: Transmittance table texels per atmosphere: (mu, r).
 TRANSMITTANCE_SIZE = (256, 64)
 #: Multiple-scattering table texels per atmosphere: (mu_s, r).
@@ -226,16 +228,6 @@ def _sun_through(r, cos_sun, radius: float, params) -> np.ndarray:
     return np.where(depth[..., :1] >= 1e9, 0.0, through)
 
 
-def sphere_directions(n: int) -> np.ndarray:
-    """*n* unit vectors spread evenly over the sphere (a Fibonacci
-    lattice), (n, 3)."""
-    i = np.arange(n) + 0.5
-    z = 1.0 - 2.0 * i / n
-    phi = np.pi * (1.0 + 5.0**0.5) * i
-    ring = np.sqrt(1.0 - z * z)
-    return np.stack([ring * np.cos(phi), ring * np.sin(phi), z], axis=-1)
-
-
 def multiple_uv(r: ArrayLike, mu_s: ArrayLike, ground: float, top: float):
     """Where (r, mu_s) is in one atmosphere's multiple-scattering table:
     linear in the sun's cosine and the altitude, through the end texels'
@@ -261,7 +253,7 @@ def multiple_table(radius: float, params) -> np.ndarray:
     mu_s = np.linspace(-1.0, 1.0, width)
     # The bottom row a metre up (the ground's own rays all leave upward).
     altitudes = np.maximum(np.linspace(0.0, params.height_m, height), 1.0)
-    dirs = sphere_directions(MULTIPLE_DIRECTIONS)
+    dirs = fibonacci_sphere(MULTIPLE_DIRECTIONS, mirrored=True)
     steps = MULTIPLE_STEPS
     beta_r = np.asarray(params.rayleigh_per_m)
     isotropic = 1.0 / (4.0 * np.pi)

@@ -24,7 +24,8 @@
 // genus covered (march.march_fragment).
 #pragma include "../../shaders/depth_convention.glsl"
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
+#pragma include "../../shaders/dither.glsl"
 #pragma include "cloud_field.glsl"
 #pragma include "cloud_shading.glsl"
 
@@ -88,11 +89,11 @@ uniform vec4  uSwirlRect;
 layout(location = 0) out vec4 fragColour;
 layout(location = 1) out vec4 fragDistance;
 
-// What a pixel of the view resolves: a feature spanning fewer view pixels
-// than this fades to its mean (it would alias, a different value every
-// frame's jitter and every move), over to twice as many.
-const vec2 RESOLVED = vec2(2.0, 4.0);
-
+// What a pixel of the view resolves (cloud_field.glsl's recipeResolved): a
+// feature spanning fewer view pixels than RECIPE_RESOLVED.x fades to its
+// mean (it would alias, a different value every frame's jitter and every
+// move), over to twice as many.
+//
 // The view pixel alone decides what a sample resolves, not the step's length
 // as well. A fade by a share of the step's length (uStepFade, by the march's
 // block, 0.1-0.25) once kept far clouds from shimmering; with the resolve's
@@ -106,30 +107,9 @@ const vec2 RESOLVED = vec2(2.0, 4.0);
 // the sun march's local steps (cloud_field.glsl's cloudLightLocal).
 uniform float uLightLocalFootprint;
 
-// How much of a feature of this many metres a view pixel of footprint
-// metres resolves: 1 wholly, 0 not at all.
-float resolved(float feature, float footprint) {
-    return smoothstep(RESOLVED.x, RESOLVED.y, feature / max(footprint, 1e-3));
-}
-
 // The billows' spread (the ridged noise's they stand for: march.billow_gain;
 // the value noise's, uNoiseSigma, and edgeWidening are cloud_field.glsl's).
 uniform float uBillowSigma;
-
-// The light reaching cloud at p, once a pixel: the air's (planetCloudLight:
-// its reddening, twilight, the sky's fade), then what else hides the sun
-// there, as the deck (cloud.frag) and every other receiver take it: other
-// bodies (eclipses: the sky's light dims with them, never to nothing), the
-// planet's mountains (terrainShadow) and its rings (shadows.glsl; inputs
-// from the world's Shadows and ShadowMap, defaults: none).
-void cloudSunAndSky(vec3 p, out vec3 sunlight, out vec3 skylight, out vec3 twilight) {
-    planetCloudLight(uOwnAtmosphere, p, sunlight, skylight, twilight);
-    float eclipse = eclipseVisibility(p - camPos, sunDir, uShadowSelf);
-    sunlight *= eclipse * terrainShadow(normalize(p), length(p) - planetRadius)
-              * ringVisibility(p - camPos, sunDir);
-    twilight *= eclipse;
-    skylight *= mix(ECLIPSE_SKY_FLOOR, 1.0, eclipse);
-}
 
 // The billows' noise is turned off the field's axes: value noise has its
 // lattice's planes in it (flat spots and creases), which the ridged billows
@@ -161,14 +141,14 @@ float billowAt(Field f, vec3 p, float unit, float footprint, int phase);
 
 float marchDensity(Field f, vec3 p, vec3 weather, float footprint) {
     float unit = NOISE_FEATURE_UNITS / f.noiseScale.x;
-    vec2 kept = vec2(resolved(unit / f.octaveScales.z, footprint),
-                     resolved(unit / f.octaveScales.w, footprint));
+    vec2 kept = vec2(recipeResolved(unit / f.octaveScales.z, footprint),
+                     recipeResolved(unit / f.octaveScales.w, footprint));
     float shift = weather.x
                + dot((1.0 - kept) * f.octaveWeights.zw, vec2(f.octaveMean));
     // The faded octaves' spread (independent samples of one noise)
     float octaveSpread = length((1.0 - kept) * f.octaveWeights.zw) * uNoiseSigma;
     f.octaveWeights.zw *= kept;
-    float billows = resolved(unit / (f.octaveScales.x * uDetailScale), footprint);
+    float billows = recipeResolved(unit / (f.octaveScales.x * uDetailScale), footprint);
     float fullWindow = (uCloudDebug & 32) != 0 ? 0.0  // no billows (profiling)
                      : (f.threshHi - f.threshLo) * uDetailErosion;
     // None in a cumulonimbus's anvil (cloud_field.glsl's anvilWeight): it
@@ -223,7 +203,7 @@ float billowAt(Field f, vec3 p, float unit, float footprint, int phase) {
     // noise's, so the coverage and the erosion's depth stay.
     float finer = sampleNoise(coord.yzx * BILLOW_FINER_SCALE + BILLOW_FINER_OFFSET);
     finer = mix(uBillowRawMean, finer,
-                resolved(unit / (f.octaveScales.x * uDetailScale * BILLOW_FINER_SCALE),
+                recipeResolved(unit / (f.octaveScales.x * uDetailScale * BILLOW_FINER_SCALE),
                          footprint));
     return uBillowMean + uBillowGain * (sampleNoise(coord) - uBillowRawMean
                                         + BILLOW_FINER_WEIGHT * (finer - uBillowRawMean));
@@ -453,13 +433,13 @@ float cirrusStreaks(vec3 q, vec3 dir, float pixel, float cover) {
                                               CI_PATCH_LENGTH, vec3(0.13, 0.71, 0.37)));
     float patchy = smoothstep(CI_PATCH.x, CI_PATCH.y, patchNoise + CI_PATCH_COVER * cover);
     float patchMean = clamp(uHighCirrus.y + uHighCirrus.z * cover, 0.0, 1.0);
-    patchy = mix(patchMean, patchy, resolved(CI_PATCH_WIDTH, footAcross)
-                                    * resolved(CI_PATCH_LENGTH, footAlong));
+    patchy = mix(patchMean, patchy, recipeResolved(CI_PATCH_WIDTH, footAcross)
+                                    * recipeResolved(CI_PATCH_LENGTH, footAlong));
     if (patchy <= 0.0) {
         return 0.0;
     }
-    float detailSeen = resolved(CI_FIBRE_WIDTH, footAcross)
-                     * resolved(CI_FIBRE_LENGTH, footAlong);
+    float detailSeen = recipeResolved(CI_FIBRE_WIDTH, footAcross)
+                     * recipeResolved(CI_FIBRE_LENGTH, footAlong);
     float detail = uHighCirrus.x;
     if (detailSeen > 0.0) {
         // And finely, the fibres and the tufts' edges (they wiggle, merge
@@ -482,8 +462,8 @@ float cirrusStreaks(vec3 q, vec3 dir, float pixel, float cover) {
         float strandNoise = sampleNoise(cirrusFlow(q, psi, across, speed, fineWarp,
                                                    CI_SHEEN_WIDTH, CI_SHEEN_LENGTH,
                                                    vec3(0.91, 0.37, 0.53)));
-        float strandSeen = resolved(CI_SHEEN_WIDTH, footAcross)
-                         * resolved(CI_SHEEN_LENGTH, footAlong);
+        float strandSeen = recipeResolved(CI_SHEEN_WIDTH, footAcross)
+                         * recipeResolved(CI_SHEEN_LENGTH, footAlong);
         float strands = mix(uHighCirrus.w, smoothstep(CI_STRAND.x, CI_STRAND.y, strandNoise),
                             strandSeen);
         float fibrous = CI_STRAND_FLOOR + (1.0 - CI_STRAND_FLOOR) * strands;
@@ -498,7 +478,7 @@ float cirrusStreaks(vec3 q, vec3 dir, float pixel, float cover) {
         // noise (no outline), frayed along the fibres, striated by the
         // strands, at most CI_HEAD_GAIN (translucent). The tail: the tufts
         // downwind averaged along the hooked line (a line integral).
-        float tuftSeen = resolved(CI_TUFT_WIDTH, footprint);
+        float tuftSeen = recipeResolved(CI_TUFT_WIDTH, footprint);
         float tufts = uHighShape.w;
         if (tuftSeen > 0.0) {
             float fan = CI_FAN * 2.0 * (fibreNoise - uBillowRawMean);
@@ -550,8 +530,8 @@ float cirrostratusVeil(vec3 q, float footprint) {
     float fibre = sampleNoise(cirrusFlow(q, wind.w, across, speed, vec3(0.0), CS_FIBRE,
                                          CS_FIBRE * CS_FIBRE_STRETCH, vec3(0.17, 0.83, 0.29)))
                 - uBillowRawMean;
-    return max(0.0, 1.0 + CS_VEIL_GAIN * swell * resolved(CS_FEATURE, footprint))
-         * max(0.0, 1.0 + CS_FIBRE_GAIN * fibre * resolved(CS_FIBRE, footprint));
+    return max(0.0, 1.0 + CS_VEIL_GAIN * swell * recipeResolved(CS_FEATURE, footprint))
+         * max(0.0, 1.0 + CS_FIBRE_GAIN * fibre * recipeResolved(CS_FIBRE, footprint));
 }
 
 // The cirrocumulus's grains at the sheet point q, footprint metres there:
@@ -561,14 +541,14 @@ float cirrostratusVeil(vec3 q, float footprint) {
 float cirrocumulusGrains(vec3 q, float footprint) {
     float grain = smoothstep(CC_GRAIN.x, CC_GRAIN.y,
                              1.0 - texture(cloudCells, q / (CC_CELL * WORLEY_CELLS)).r);
-    grain = mix(uHighShape.x, grain, resolved(CC_CELL, footprint));
+    grain = mix(uHighShape.x, grain, recipeResolved(CC_CELL, footprint));
     float slow = sampleNoise(q * (NOISE_FEATURE_UNITS / CC_FILL)
                              + vec3(0.43, 0.11, 0.67) * noiseSize) - uBillowRawMean;
     // Narrow crests, empty troughs: (1 + sin)^2 / 4 scaled to a mean of 1
     float crest = 0.5 + 0.5 * sin(6.2831853 * (dot(q, uHighJet) / CC_RIPPLE + 2.0 * slow));
     float ripple = mix(1.0, crest * crest * (8.0 / 3.0),
-                       CC_RIPPLE_GAIN * resolved(CC_RIPPLE, footprint));
-    float fill = max(0.0, 1.0 + CC_FILL_GAIN * slow * resolved(CC_FILL, footprint));
+                       CC_RIPPLE_GAIN * recipeResolved(CC_RIPPLE, footprint));
+    float fill = max(0.0, 1.0 + CC_FILL_GAIN * slow * recipeResolved(CC_FILL, footprint));
     return grain * ripple * fill;
 }
 #endif
@@ -609,7 +589,7 @@ const float FAR_ALPHA = 0.92;
 // coverage), then stepped at a half: opaque masses with sharp, ragged
 // edges at 14-40 km and clear gaps, their insides varying in thickness with
 // the weather (macroThickness). Stepped only near the edges, translucent
-// fringes and rings showed beside them. Each octave fades in as the view pixel resolves it (resolved()).
+// fringes and rings showed beside them. Each octave fades in as the view pixel resolves it (recipeResolved()).
 // Thresholding the noise at the cover's own probit (every partial area the
 // same random spots, the weather's masses lost) was tried first.
 const vec2 MACRO_FEATURES = vec2(40000.0, 14000.0);
@@ -640,8 +620,8 @@ float macroCover(float c, vec3 p, float footprint, float mean) {
     if ((uCloudDebug & 16384) != 0 || c <= 0.0 || c >= 1.0) {
         return c;
     }
-    float k0 = MACRO_WEIGHTS.x * resolved(MACRO_FEATURES.x, footprint);
-    float k1 = MACRO_WEIGHTS.y * resolved(MACRO_FEATURES.y, footprint);
+    float k0 = MACRO_WEIGHTS.x * recipeResolved(MACRO_FEATURES.x, footprint);
+    float k1 = MACRO_WEIGHTS.y * recipeResolved(MACRO_FEATURES.y, footprint);
     float kept = length(vec2(k0, k1));
     if (kept < 0.02) {
         return c;
@@ -754,7 +734,7 @@ void highCrossing(vec2 seg, vec3 dir, inout float transmittance,
     float depth = cap * (1.0 - exp(-total / cap));
     float alpha = 1.0 - exp2(-depth);
     vec3 sunlight, skylight, twilight;
-    cloudSunAndSky(q, sunlight, skylight, twilight);
+    cloudSunAndSky(uOwnAtmosphere, camPos, q, sunlight, skylight, twilight);
     vec3 radiance = (uCloudDebug & 256) != 0 ? vec3(0.8)  // no lighting (profiling)
         : thinSlabRadiance(dot(uHighExtinction, density) * uHighSlab.y, up, dir,
                            cap, uHighPhase, uHighLight,
@@ -766,11 +746,6 @@ void highCrossing(vec2 seg, vec3 dir, inout float transmittance,
     transmittance *= 1.0 - alpha;
 }
 #endif
-
-vec3 unproject(vec3 ndc) {
-    vec4 p = uClipToRender * vec4(ndc, 1.0);
-    return p.xyz / p.w;
-}
 
 // The stretch of the ray c + t dir inside the sphere of radius r around the
 // planet's centre: (t0, t1), empty when t0 >= t1. Through the ray's closest
@@ -814,10 +789,6 @@ int layerAt(float t) {
 
 // The genera of a shared band whose weather the march keeps apart (main).
 const int BAND_WEATHER = 3;
-
-float interleavedGradient(vec2 pixel) {
-    return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
-}
 
 // Genus g's density at a sample t metres along the ray at p (lf its field
 // at the sample's level, weather its genusWeatherAt there): none where its
@@ -953,8 +924,8 @@ void main() {
 #else
     if (swirled) discard;
 #endif
-    vec3 nearPoint = unproject(vec3(ndc, depthNearZ()));
-    vec3 farPoint = unproject(vec3(ndc, depthFarNdc()));
+    vec3 nearPoint = depthUnproject(uClipToRender, vec3(ndc, depthNearZ()));
+    vec3 farPoint = depthUnproject(uClipToRender, vec3(ndc, depthFarNdc()));
     vec3 dir = normalize(farPoint - nearPoint);
     if (uDepthMode != DEPTH_STANDARD) {
         // Reversed and infinite: the far end is beyond any band.
@@ -966,7 +937,7 @@ void main() {
     ivec2 depthPixel = pixel / uDepthScale;
     float sceneDepth = texelFetch(uSceneDepth, depthPixel, 0).r;
     bool drawn = depthDrawn(sceneDepth);
-    vec3 end = drawn ? unproject(vec3(ndc, depthNdc(sceneDepth))) : farPoint;
+    vec3 end = drawn ? depthUnproject(uClipToRender, vec3(ndc, depthNdc(sceneDepth))) : farPoint;
     float tEnd = length(end - uCamRender);
     // The scene this sample stopped at, km from the near plane (0: none, the
     // sky), in the distance's g: cloud_resolve.frag weighs the samples by it
@@ -1179,7 +1150,7 @@ void main() {
             if (!lit || lightStale(t, litAt)) {
                 // The light (the air's, eclipses, mountains, rings), at the
                 // first cloud and again as the ray goes on (lightStale).
-                cloudSunAndSky(p, sunlight, skylight, twilight);
+                cloudSunAndSky(uOwnAtmosphere, camPos, p, sunlight, skylight, twilight);
                 lit = true;
                 litAt = t;
             }
@@ -1261,7 +1232,7 @@ void main() {
                     continue;
                 }
                 if (!lit || lightStale(t, litAt)) {
-                    cloudSunAndSky(p, sunlight, skylight, twilight);
+                    cloudSunAndSky(uOwnAtmosphere, camPos, p, sunlight, skylight, twilight);
                     lit = true;
                     litAt = t;
                 }

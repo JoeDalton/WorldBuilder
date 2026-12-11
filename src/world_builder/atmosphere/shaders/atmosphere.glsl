@@ -17,6 +17,7 @@
 // bodies (shadows.glsl), and the multiply scattered light dims with it.
 
 #pragma include "../../shadows/shaders/shadows.glsl"
+#pragma include "../../shaders/constants.glsl"
 
 // The atmospheres a shader takes (world_builder.atmosphere.MAX_ATMOSPHERES):
 // a world's bodies with air, every one drawn with its air wherever it is.
@@ -75,7 +76,6 @@ uniform vec4 uAerialRange;
 const float AERIAL_CELLS = 32.0;
 const vec2 AERIAL_ATLAS = vec2(256.0, 256.0);
 
-const float ATMO_PI = 3.14159265;
 // A sight line takes every sample once it climbs this many Mie scale heights,
 // or is this many long (atmoSegment); fewer below. Measured against always
 // taking them all: within one 8-bit level of colour.
@@ -92,7 +92,7 @@ vec2 atmoErfcx(vec2 y) {
 // Chapman function for a ray leaving radius x (in scale heights) at an angle
 // whose cosine is >= 0: optical depth / (scale height * local density).
 vec2 atmoChapman(vec2 x, float cosChi) {
-    return sqrt(1.5707963 * x) * atmoErfcx(sqrt(0.5 * x) * cosChi);
+    return sqrt(0.5 * WB_PI * x) * atmoErfcx(sqrt(0.5 * x) * cosChi);
 }
 
 // Optical depth (density-weighted metres) from radius r toward a direction
@@ -115,7 +115,7 @@ vec2 atmoDepthToward(float r, float cosChi, float R, vec2 H, float curve) {
     }
     // Both sides of the tangent point, minus the side behind the start. At
     // the tangent the ray is horizontal: Chapman is sqrt(pi x / 2) there.
-    return H * (2.0 * exp(-(tangent - R) / H) * sqrt(1.5707963 * (tangent * k))
+    return H * (2.0 * exp(-(tangent - R) / H) * sqrt(0.5 * WB_PI * (tangent * k))
                 - density * atmoChapman(r * k, -cosChi));
 }
 
@@ -365,10 +365,10 @@ void atmoSegment(int i, vec3 dir, float tmax, vec3 sunDir, int steps,
         depthO += 0.5 * densityO;
     }
     float mu = dot(dir, sunDir);
-    float phaseR = 3.0 / (16.0 * ATMO_PI) * (1.0 + mu * mu);
+    float phaseR = 3.0 / (16.0 * WB_PI) * (1.0 + mu * mu);
     float g = uAtmoMie[i].y;
     float g2 = g * g;
-    float phaseM = 3.0 / (8.0 * ATMO_PI) * (1.0 - g2) * (1.0 + mu * mu)
+    float phaseM = 3.0 / (8.0 * WB_PI) * (1.0 - g2) * (1.0 + mu * mu)
                  / ((2.0 + g2) * pow(max(1.0 + g2 - 2.0 * g * mu, 1e-4), 1.5));
     inscatter = uAtmoMie[i].z * (sumR * betaR * phaseR + sumM * betaM * phaseM
                                  + sumMultiple);
@@ -549,12 +549,11 @@ vec3 atmoSunlight(int i, vec3 p, vec3 sunDir) {
     float cosSun = dot(p, sunDir) / r;
     float share = 1.0;
     float a = uSunAngularRadius;
-    float ratio = shape.x / r;
-    float dip = acos(min(ratio, 1.0));  // the horizon under the horizontal
+    float dip = horizonDip(shape.x, r);  // the horizon under the horizontal
     float above = asin(clamp(cosSun, -1.0, 1.0)) + dip;  // the centre over it
     if (above < a) {
         float x = clamp(-above / a, -1.0, 1.0);
-        share = 0.5 - (x * sqrt(1.0 - x * x) + asin(x)) / 3.14159265;
+        share = discAboveEdge(x);
         if (share <= 0.0) {
             return vec3(0.0);
         }

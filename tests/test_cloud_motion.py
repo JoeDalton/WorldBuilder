@@ -29,7 +29,7 @@ from world_builder.clouds.noise import (
     field_coords,
     octave_offsets,
 )
-from world_builder.terrain.chart import TangentFrame
+from world_builder.utils.chart import TangentFrame
 
 RADIUS = 600e3
 SHADERS = Path(__file__).parents[1] / "src/world_builder/clouds/shaders"

@@ -28,6 +28,12 @@ from panda3d.core import SamplerState, Texture
 
 from world_builder.terrain.noise import native_library
 from world_builder.utils import clamp
+from world_builder.utils.maths import (
+    fibonacci_sphere,
+    rotate_about,
+    smoothstep,
+    smoothstep01,
+)
 
 # Volume resolution, and the random lattice it is upsampled from. NOISE_SIZE must be
 # a multiple of NOISE_LATTICE so the result tiles.
@@ -106,13 +112,9 @@ def swirl_points(points: ArrayLike, swirl: tuple | None) -> np.ndarray:
         inside = u < 1.0
         if not inside.any():
             continue
-        x = np.clip((u[inside] - SWIRL_TAPER[0]) / (1.0 - SWIRL_TAPER[0]), 0.0, 1.0)
-        taper = 1.0 - x * x * (3.0 - 2.0 * x)
+        taper = 1.0 - smoothstep(SWIRL_TAPER[0], 1.0, u[inside])
         angle = -np.interp(u[inside], grid, np.asarray(omega)) * taper * tau
-        q = flat[inside]
-        c, s = np.cos(angle)[:, None], np.sin(angle)[:, None]
-        along = (q @ e)[:, None] * e
-        flat[inside] = q * c + np.cross(e, q) * s + along * (1.0 - c)
+        flat[inside] = rotate_about(flat[inside], e, angle)
     return flat.reshape(points.shape)
 
 
@@ -644,11 +646,6 @@ def top_fraction(spec: DensityField, depth: ArrayLike = 0.0) -> np.ndarray | flo
     return spec.min_top + (1.0 - spec.min_top) * np.clip(depth, 0.0, 1.0)
 
 
-def _smoothstep(lo: float, hi: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x) - lo) / (hi - lo), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
 #: The anvil (:attr:`DensityField.anvil`): the convective depth it grows
 #: over, and the band under the local top it spreads in. MUST match
 #: cloud_field.glsl's thresholdLift.
@@ -706,7 +703,7 @@ def threshold_lift(
     exponent, erosion = deep_profile(spec, depth)
     lift = erosion * np.clip(local, 0.0, 1.0) ** exponent
     if spec.anvil:
-        lift = lift - spec.anvil * _smoothstep(*ANVIL_DEPTH, depth) * _smoothstep(
+        lift = lift - spec.anvil * smoothstep(*ANVIL_DEPTH, depth) * smoothstep(
             *ANVIL_BAND, local
         )
     if spec.min_top < 1.0:
@@ -727,7 +724,7 @@ def anvil_weight(
     if not spec.anvil:
         return np.zeros(np.broadcast(h, np.asarray(depth)).shape)
     local = h / top_fraction(spec, depth)
-    return _smoothstep(*ANVIL_DEPTH, depth) * _smoothstep(*ANVIL_SMOOTH_BAND, local)
+    return smoothstep(*ANVIL_DEPTH, depth) * smoothstep(*ANVIL_SMOOTH_BAND, local)
 
 
 def anvil_fbm(
@@ -804,7 +801,7 @@ def shelf_weight(h: ArrayLike, spread: ArrayLike = 1.0) -> np.ndarray:
     *spread*: 0 at its underside, 1 a rise of :data:`SHELF_BAND` over it"""
     under = shelf_underside(spread)
     rise = SHELF_BAND[1] - SHELF_BAND[0]
-    return _smoothstep(0.0, 1.0, (np.asarray(h) - under) / rise)
+    return smoothstep(0.0, 1.0, (np.asarray(h) - under) / rise)
 
 
 def shelf_lift(spec: DensityField, h: ArrayLike, spread: ArrayLike = 1.0) -> np.ndarray:
@@ -831,8 +828,8 @@ def _shelf_density(spec: DensityField, h: ArrayLike, value: np.ndarray) -> np.nd
     fading out over the top of :data:`SHELF_BAND`."""
     lo, hi = spec.threshold
     # The anvil's soft edge (ANVIL_SOFTEN): its window that much wider.
-    t = np.clip((value - lo) / max((hi - lo) * (1.0 + ANVIL_SOFTEN), 1e-9), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t) * (1.0 - _smoothstep(*SHELF_BAND[2:], h))
+    t = (value - lo) / max((hi - lo) * (1.0 + ANVIL_SOFTEN), 1e-9)
+    return smoothstep01(t) * (1.0 - smoothstep(*SHELF_BAND[2:], h))
 
 
 def with_shelf(spec: DensityField, volume: np.ndarray, radius: float) -> DensityField:
@@ -844,7 +841,7 @@ def with_shelf(spec: DensityField, volume: np.ndarray, radius: float) -> Density
     if not spec.anvil:
         return spec
     middle = 0.5 * (SHELF_BAND[1] + SHELF_BAND[2])
-    dirs = _fibonacci_dirs(COVERAGE_GRID * COVERAGE_GRID)
+    dirs = fibonacci_sphere(COVERAGE_GRID * COVERAGE_GRID, mirrored=True)
     points = dirs * (radius + spec.slab[0] + middle * spec.slab[1])
     coords = field_coords(points, spec)
     values = anvil_coarse(volume, coords, spec, float(volume.mean())) - shelf_lift(
@@ -916,7 +913,7 @@ def sphere_column_peaks(
         they still resolve the finest octave)
     :returns: (columns,) sorted peaks, in raw fbm units
     """
-    dirs = _fibonacci_dirs(columns)
+    dirs = fibonacci_sphere(columns, mirrored=True)
     base, thickness = spec.slab
     top = top_fraction(spec, depth)
     levels = int(math.ceil(levels * top / top_fraction(spec, 0.0)))
@@ -1143,7 +1140,7 @@ class GenusField:
         ``1 - cell_fill``)
     :ivar stretch: horizontal anisotropy (>= 1): features this many times
         longer along :attr:`east` (the local east of the genera's focus,
-        :class:`terrain.chart.TangentFrame`) than across it
+        :class:`utils.chart.TangentFrame`) than across it
     :ivar vertical_stretch: features this many times taller (> 0)
     :ivar profile: (bottom softness, top softness, lens): the density fades
         in over the slab's lowest share and out over its highest (0: a hard
@@ -1312,7 +1309,8 @@ WORLEY_SEED = 23
 #: cells. MUST match cloud_field.glsl's RECIPE_EROSION_*.
 RECIPE_EROSION_SCALE = 6.0
 RECIPE_EROSION_OFFSET = (0.21, 0.67, 0.43)
-#: What a pixel resolves (cloud_march.frag's RESOLVED): a feature spanning
+#: What a pixel resolves (cloud_field.glsl's RECIPE_RESOLVED, the recipe
+#: genera's and the march's): a feature spanning
 #: fewer footprints than the first fades to its mean, by the second whole.
 RECIPE_RESOLVED = (2.0, 4.0)
 
@@ -1398,7 +1396,7 @@ def recipe_resolved(feature: float, footprint: ArrayLike) -> np.ndarray:
     """How much of a feature *feature* metres wide a footprint resolves, 0 to 1
     (cloud_field.glsl's ``recipeResolved``)."""
     ratio = feature / np.maximum(np.asarray(footprint, dtype=np.float64), 1e-3)
-    return _smoothstep(*RECIPE_RESOLVED, ratio)
+    return smoothstep(*RECIPE_RESOLVED, ratio)
 
 
 def recipe_position(genus: GenusField, points: np.ndarray, radius: float) -> np.ndarray:
@@ -1433,9 +1431,9 @@ def recipe_profile(genus: GenusField, h: ArrayLike) -> np.ndarray:
     bottom, top, lens = genus.profile
     out = np.ones_like(h)
     if bottom > 0.0:
-        out = out * _smoothstep(0.0, bottom, h)
+        out = out * smoothstep(0.0, bottom, h)
     if top > 0.0:
-        out = out * (1.0 - _smoothstep(1.0 - top, 1.0, h))
+        out = out * (1.0 - smoothstep(1.0 - top, 1.0, h))
     if lens:
         out = out * 4.0 * h * (1.0 - h)
     return out
@@ -1452,7 +1450,7 @@ def sky_light_fade(
     sunlit above the planet's shadow; *scale_height* the Rayleigh one)."""
     r = np.asarray(radius, dtype=np.float64)
     mu = np.asarray(mu, dtype=np.float64)
-    fade = _smoothstep(-0.3, 0.1, mu)
+    fade = smoothstep(-0.3, 0.1, mu)
     lit = ground / np.sqrt(np.maximum(1.0 - mu * mu, 1e-6))
     shadow = np.exp(-np.maximum(lit - r, 0.0) / scale_height)
     return fade * np.where(mu < 0.0, shadow, 1.0)
@@ -1540,7 +1538,7 @@ def recipe_erosion_weight(genus: GenusField, h: ArrayLike) -> np.ndarray:
     h = np.asarray(h, dtype=np.float64)
     if genus.erosion_base <= 0.0:
         return np.ones_like(h)
-    return 1.0 - _smoothstep(0.0, genus.erosion_base, h)
+    return 1.0 - smoothstep(0.0, genus.erosion_base, h)
 
 
 def recipe_terms(
@@ -1607,8 +1605,8 @@ def recipe_density_from(
         t = (raw - lo) / window
         w = np.clip(1.0 - (t - 1.0) / max(skin, 1e-3), 0.0, 1.0)
         raw = raw - abs(amount) * window * w * deviation
-    t = np.clip((raw - lo) / max(window, 1e-9), 0.0, 1.0)
-    density = t * t * (3.0 - 2.0 * t) * recipe_profile(genus, np.clip(h, 0.0, 1.0))
+    t = (raw - lo) / max(window, 1e-9)
+    density = smoothstep01(t) * recipe_profile(genus, np.clip(h, 0.0, 1.0))
     if genus.family:
         density = density * family_range(share)[2]
     return np.where((h > 0.0) & (h < 1.0), density, 0.0)
@@ -1646,7 +1644,7 @@ def recipe_density_on_sphere(
         :attr:`GenusField.family`)
     :returns: (...) density in [0, 1]
     """
-    from world_builder.clouds.weather import sample_cube
+    from world_builder.utils.cube_map import sample_cube
 
     _require_resolved(genus.field)
     points = np.asarray(points, dtype=np.float64)
@@ -1690,7 +1688,7 @@ def recipe_column_peaks(
 
     :returns: (columns,) sorted peaks
     """
-    dirs = _fibonacci_dirs(columns)
+    dirs = fibonacci_sphere(columns, mirrored=True)
     base, thickness = genus.field.slab
     h = (np.arange(levels) + 0.5) / levels
     points = dirs[:, None, :] * (radius + base + h * thickness)[None, :, None]
@@ -1751,7 +1749,7 @@ def density_on_sphere(
         test checks; on the CPU only slower)
     :returns: (...) density in [0, 1]
     """
-    from world_builder.clouds.weather import sample_cube_smooth as sample_cube
+    from world_builder.utils.cube_map import sample_cube_smooth as sample_cube
 
     _require_resolved(spec)
     points = np.asarray(points, dtype=np.float64)
@@ -1822,9 +1820,8 @@ def _slab_density(
     hi = hi + ANVIL_SOFTEN * anvil_weight(spec, np.clip(h, 0.0, 1.0), depth) * (
         spec.threshold[1] - spec.threshold[0]
     )
-    t = np.clip((raw - lo) / np.maximum(hi - lo, 1e-9), 0.0, 1.0)
-    t = np.where(above, 0.0, t)
-    coverage = t * t * (3.0 - 2.0 * t)
+    t = np.where(above, 0.0, (raw - lo) / np.maximum(hi - lo, 1e-9))
+    coverage = smoothstep01(t)
     local = np.clip(h / top_fraction(spec, depth), 0.0, 1.0)
     base_fill = 1.0 - np.exp2(-spec.base_ramp * local)
     density = coverage * base_fill
@@ -2311,7 +2308,7 @@ def ground_shadow_table(
     _require_resolved(spec)
     if octave_mean is None:
         octave_mean = float(volume.mean())
-    up = _fibonacci_dirs(columns)
+    up = fibonacci_sphere(columns, mirrored=True)
     reference = np.where(
         (np.abs(up[:, 2]) < 0.9)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]
     )
@@ -2340,15 +2337,6 @@ def ground_shadow_table(
 #: The lowest sun cosine (at the cloud) of :func:`deck_light_table`: below
 #: it the planet's shadow has taken the sunlight at any cloud height.
 DECK_LIGHT_COS_MIN = -0.3
-
-
-def _fibonacci_dirs(count: int) -> np.ndarray:
-    """:returns: (count, 3) unit directions spread evenly over the sphere"""
-    index = np.arange(count) + 0.5
-    z = 1.0 - 2.0 * index / count
-    angle = np.pi * (1.0 + 5.0**0.5) * index
-    ring = np.sqrt(1.0 - z * z)
-    return np.stack([ring * np.cos(angle), ring * np.sin(angle), z], axis=1)
 
 
 def deck_light_table(
@@ -2399,7 +2387,7 @@ def deck_light_table(
     _require_resolved(spec)
     if octave_mean is None:
         octave_mean = float(volume.mean())
-    up = _fibonacci_dirs(columns)
+    up = fibonacci_sphere(columns, mirrored=True)
     base, thickness = spec.slab
     reference = np.where(
         (np.abs(up[:, 2]) < 0.9)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]
@@ -2522,7 +2510,7 @@ def recipe_shadow_on_sphere(
 def _table_frame(columns: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
     """The far tables' columns (a Fibonacci lattice) and, at each, a level
     direction at a random azimuth (the sun's): (columns, 3) each."""
-    up = _fibonacci_dirs(columns)
+    up = fibonacci_sphere(columns, mirrored=True)
     reference = np.where(
         (np.abs(up[:, 2]) < 0.9)[:, None], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]
     )

@@ -33,19 +33,14 @@ from numpy.typing import ArrayLike
 from panda3d.core import (
     BitMask32,
     Camera,
-    CardMaker,
-    FrameBufferProperties,
     GraphicsOutput,
     GraphicsPipe,
     LVecBase4f,
     NodePath,
-    OmniBoundingVolume,
     OrthographicLens,
     PTA_LVecBase4f,
     SamplerState,
-    Shader,
     Texture,
-    WindowProperties,
 )
 
 from world_builder.terrain.shadow_map import (
@@ -54,6 +49,13 @@ from world_builder.terrain.shadow_map import (
     march_limits,
 )
 from world_builder.utils import filled, run_all
+from world_builder.utils.panda import (
+    float_colour_props,
+    fullscreen_card,
+    fullscreen_maker,
+    load_shader,
+    offscreen_buffer,
+)
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The most texels a bake draws a frame: the global map's (~0.4 ms a frame
@@ -190,22 +192,15 @@ class CeilingBake(_Bake):
         # the views' draws), and without them the views cost the same
         # (orbit, stratosphere, the ground: within noise).
         self.texture.set_minfilter(SamplerState.FT_linear)
-        props = FrameBufferProperties()
-        props.set_rgba_bits(16, 16, 0, 0)
-        props.set_float_color(True)
-        engine = output.get_engine()
-        self.buffer = engine.make_output(
-            output.get_pipe(),
+        self.buffer = offscreen_buffer(
+            output,
             "terrain_shadow_bake",
             -500,  # before every camera that reads it
-            props,
-            WindowProperties.size(self.size, self.size),
+            float_colour_props(16, 16, 0, 0),
+            (self.size, self.size),
             GraphicsPipe.BF_refuse_window,
-            output.get_gsg(),
-            output,
+            "no offscreen buffer for the shadow bake",
         )
-        if self.buffer is None:
-            raise RuntimeError("no offscreen buffer for the shadow bake")
         mode = GraphicsOutput.RTM_bind_or_copy
         if to_ram:
             mode = GraphicsOutput.RTM_copy_ram
@@ -213,25 +208,15 @@ class CeilingBake(_Bake):
         self.buffer.set_clear_color_active(False)
         self.root = NodePath("terrain_shadow_bake")
         self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "shadow_bake.vert",
-                fragment=SHADER_PATH / "shadow_bake_cube.frag",
-            )
+            load_shader(SHADER_PATH, "shadow_bake.vert", "shadow_bake_cube.frag")
         )
-        maker = CardMaker("face")
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
+        maker = fullscreen_maker("face")
         self._regions = []
         self._frames = []
         self._next = 0
         for face in range(6):
             # Each face's camera sees its own card alone (their masks).
-            card = self.root.attach_new_node(maker.generate())
-            card.node().set_bounds(OmniBoundingVolume())
-            card.node().set_final(True)
-            card.set_two_sided(True)
-            card.set_depth_test(False)
-            card.set_depth_write(False)
+            card = fullscreen_card(self.root, maker)
             card.hide(BitMask32.all_on() & ~BitMask32.bit(face))
             card.set_shader_input("uFace", face)
             camera = self.root.attach_new_node(
@@ -322,22 +307,15 @@ class LocalBake(_Bake):
         self.texture.set_minfilter(SamplerState.FT_linear)
         self.texture.set_wrap_u(SamplerState.WM_clamp)
         self.texture.set_wrap_v(SamplerState.WM_clamp)
-        props = FrameBufferProperties()
-        props.set_rgba_bits(32, 32, 0, 0)
-        props.set_float_color(True)
-        engine = output.get_engine()
-        self.buffer = engine.make_output(
-            output.get_pipe(),
+        self.buffer = offscreen_buffer(
+            output,
             "local_terrain_shadow_bake",
             -500,
-            props,
-            WindowProperties.size(self.size, self.size),
+            float_colour_props(32, 32, 0, 0),
+            (self.size, self.size),
             GraphicsPipe.BF_refuse_window,
-            output.get_gsg(),
-            output,
+            "no offscreen buffer for the local shadow bake",
         )
-        if self.buffer is None:
-            raise RuntimeError("no offscreen buffer for the local shadow bake")
         mode = GraphicsOutput.RTM_bind_or_copy
         if to_ram:
             mode = GraphicsOutput.RTM_copy_ram
@@ -345,20 +323,9 @@ class LocalBake(_Bake):
         self.buffer.set_clear_color_active(False)
         self.root = NodePath("local_terrain_shadow_bake")
         self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "shadow_bake.vert",
-                fragment=SHADER_PATH / "shadow_bake_local.frag",
-            )
+            load_shader(SHADER_PATH, "shadow_bake.vert", "shadow_bake_local.frag")
         )
-        maker = CardMaker("chart")
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-        card = self.root.attach_new_node(maker.generate())
-        card.node().set_bounds(OmniBoundingVolume())
-        card.node().set_final(True)
-        card.set_two_sided(True)
-        card.set_depth_test(False)
-        card.set_depth_write(False)
+        fullscreen_card(self.root, "chart")
         camera = self.root.attach_new_node(Camera("local_shadow", OrthographicLens()))
         region = self.buffer.make_display_region()
         region.set_camera(camera)
@@ -383,7 +350,7 @@ class LocalBake(_Bake):
         with this frame: :meth:`step`).
 
         :param heights: its ground (:func:`local_heights_texture`)
-        :param chart: its chart (:class:`terrain.chart.AzimuthalEquidistantChart`)
+        :param chart: its chart (:class:`utils.chart.AzimuthalEquidistantChart`)
         :param spacing: metres between nodes
         :param sun: toward the sun, the planet's frame
         :param near: the nearest occluder counted, metres

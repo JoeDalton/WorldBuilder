@@ -13,12 +13,12 @@
 // to. The air between the camera and both (atmosphere.glsl) dims them and
 // adds its own light, as over the moon. Rocks fading out at their drawing distance are dithered away.
 
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"  // and shadows.glsl
 #pragma include "../../atmosphere/shaders/sky_view.glsl"
 #pragma include "../../terrain/shaders/terrain_material.glsl"
-#pragma include "../../terrain/shaders/object_light.glsl"
-#pragma include "../../terrain/shaders/pbr_light.glsl"
+#pragma include "../../shaders/object_light.glsl"
+#pragma include "../../shaders/pbr_light.glsl"
 
 uniform sampler2DArray uRockNormals;  // six layers per prototype
 uniform mat3 uFieldRot;
@@ -35,6 +35,7 @@ uniform float uRockUvPeriod;          // rock.ROCK_UV_PERIOD
 uniform int uVeil;                    // 1: veiled by the field's haze
 
 #pragma include "haze.glsl"
+#pragma include "quat.glsl"
 
 in vec3 vRelPos;
 in vec3 vNormal;
@@ -48,7 +49,6 @@ flat in vec4 vRock;
 
 out vec4 fragColour;
 
-const float PI = 3.141592653589793;
 const int VEIL_SAMPLES = 8;
 const float PATCH_EDGE = 0.02;  // shape.PATCH_EDGE
 
@@ -57,11 +57,6 @@ float iceWeight(float rank, float ice) {
     if (ice <= 0.0) return 0.0;
     if (ice >= 1.0) return 1.0;
     return smoothstep(1.0 - ice - PATCH_EDGE, 1.0 - ice + PATCH_EDGE, rank);
-}
-
-vec3 qrot(vec4 q, vec3 v) {
-    vec3 t = 2.0 * cross(q.yzw, v);
-    return v + q.x * t + cross(q.yzw, t);
 }
 
 // 4x4 ordered dither, in (0, 1).
@@ -102,7 +97,7 @@ void main() {
     if (far < 1.0) {
         // Texture metres along the face, as the rock's terrain lays them
         // (cubesphere.grid_for): a whole number of periods across a face
-        float span = max(1.0, floor(0.5 * PI * radius / uRockUvPeriod + 0.5)) * uRockUvPeriod;
+        float span = max(1.0, floor(0.5 * WB_PI * radius / uRockUvPeriod + 0.5)) * uRockUvPeriod;
         vec2 uv = (vFaceUv.xy + 1.0) * (0.5 * span);
         vec3 Tu = normalize(vTu - up * dot(up, vTu));
         vec3 Tv = normalize(vTv - up * dot(up, vTv));

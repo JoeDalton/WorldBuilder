@@ -10,7 +10,7 @@ V2). The ray-marched canopy trial was removed on 2026-11-12. The settings are `t
 The trees one by one (meshes and impostors, `tree_common.glsl`'s `treeColour`) keep their own diffuse light
 (translucent: the sun wraps past the leaf's terminator; less sky deep in the crown). With the ground's BRDF on
 (`TerrainSettings.pbr`, set on the terrain's root, which the trees hang under) they add a leaf's waxy specular
-from it (`terrain/shaders/pbr_light.glsl`'s `pbrSunSpecular` and `pbrEnvSpecular`, a dielectric of roughness
+from it (`shaders/pbr_light.glsl`'s `pbrSunSpecular` and `pbrEnvSpecular`, a dielectric of roughness
 0.55): the sun's glint, and the sky's sheen at grazing angles. The far forest's crowns keep their tables' light.
 
 ## Placement (part V1)

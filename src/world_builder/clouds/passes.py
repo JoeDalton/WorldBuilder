@@ -22,6 +22,8 @@ from panda3d.core import (
     TransparencyAttrib,
 )
 
+from world_builder.utils.panda import ensure_cull_bin
+
 #: The composites' cull bin: after the sky (21), where the clouds draw
 #: without this pass (22-28), before the transparent bin (30).
 LAYER_BIN = "cloud_layer"
@@ -58,7 +60,7 @@ def composite_card(app: Any, name: str, texture: Texture, shown_to: int) -> Node
     :param shown_to: the bit of the only main camera that draws it
     :returns: the card
     """
-    _ensure_layer_bin()
+    ensure_layer_bin()
     maker = CardMaker(name)
     maker.set_frame(-1.0, 1.0, -1.0, 1.0)
     card = app.camera.attach_new_node(maker.generate())
@@ -95,10 +97,4 @@ def _composite_shader() -> Shader:
 
 def ensure_layer_bin() -> None:
     """Make :data:`LAYER_BIN` if it is not there yet."""
-    _ensure_layer_bin()
-
-
-def _ensure_layer_bin() -> None:
-    manager = CullBinManager.get_global_ptr()
-    if manager.find_bin(LAYER_BIN) == -1:
-        manager.add_bin(LAYER_BIN, CullBinManager.BT_fixed, LAYER_BIN_SORT)
+    ensure_cull_bin(LAYER_BIN, CullBinManager.BT_fixed, LAYER_BIN_SORT)

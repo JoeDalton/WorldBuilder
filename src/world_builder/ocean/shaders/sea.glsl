@@ -268,34 +268,8 @@ float flattenSlope(float s, float t) {
     return t * s / max((1.0 - t) * sqrt(1.0 + s * s) + t, 1e-6);
 }
 
-// aces_inverse (the tonemap's exact inverse) is display.glsl's.
-
-// The inverse of display.glsl's displayColour, which the reflection's clouds
-// and sky are written by (the sky's keeps its hue the same way): display
-// colour back to linear light (after exposure). Per channel (aces_inverse)
-// where the brightest channel decodes below KEEP_HUE_FROM; above, the hue
-// kept, the colour's peak from its brightest channel (grey maps to grey) and
-// its ratios from the display's; between, mixed as the encoder mixes, then
-// one correction by the colour encoded again. Per channel throughout, a lit
-// cloud's slight warmth (display red 0.95 against blue 0.85) came back as a
-// red twice its blue, near 1 where that curve is steep: the clouds'
-// reflection orange at noon. Worst error a few percent (ocean.display_inverse
-// on the CPU).
-vec3 displayInverse(vec3 display) {
-    vec3 linear = aces_inverse(display);
-    float top = max(max(display.r, display.g), display.b);
-    if (top <= 0.0) {
-        return linear;
-    }
-    float peak = aces_inverse(vec3(top)).g;
-    float keep = smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak);
-    if (keep <= 0.0) {
-        return linear;
-    }
-    linear = mix(linear, peak * pow(display / top, vec3(2.2)), keep);
-    vec3 again = displayColour(linear);
-    return linear * pow(max(display, vec3(1e-4)) / max(again, vec3(1e-4)), vec3(2.2));
-}
+// displayInverse (the reflection's display colour back to linear) is
+// display.glsl's.
 
 // ---------------------------------------------------------------------------
 // The sea's colour at a water fragment, in linear light before the
@@ -425,7 +399,7 @@ vec3 seaShade(vec3 P, vec4 swell, vec3 Vr, float dist, float depth, float spacin
         // (FAR_SCHLICK_GAIN: the table's fit, within ~0.1 for spreads to
         // FAR_SPREAD_MAX); the near water's as it was (farSpread = spread).
         float rough = FAR_SCHLICK_GAIN * (farSpread - spread);
-        fresnel = 0.04 + 0.96 * pow(1.0 - clamp(NdotV + rough, 0.0, 1.0), 5.0);
+        fresnel = schlick(0.04, clamp(NdotV + rough, 0.0, 1.0));
     }
 
     // The reflection: the fragment's footprint on the mirror plane, projected

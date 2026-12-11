@@ -109,7 +109,7 @@ def storm_sites(genera: GeneraSpec, base_m: float, top_m: float) -> list[StormSi
     """
     from world_builder.clouds.synoptic.presets import THUNDERSTORM_RADIUS, Preset
     from world_builder.clouds.synoptic.scales import Scales
-    from world_builder.terrain.chart import dirs_from_latlon
+    from world_builder.utils.chart import dirs_from_latlon
 
     sites: list[StormSite] = []
     radius = genera.weather.planet.radius_m

@@ -41,7 +41,7 @@ def test_the_library_makes_no_unfilled_array():
     offenders = [
         f"{path.relative_to(SRC)}:{number}"
         for path in SRC.rglob("*.py")
-        if path.name != "utils.py" or path.parent != SRC
+        if path != SRC / "utils" / "__init__.py"
         for number, line in enumerate(path.read_text().splitlines(), 1)
         if re.search(r"\bempty_array\(", line)
     ]

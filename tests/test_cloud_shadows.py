@@ -40,13 +40,12 @@ from world_builder.clouds.weather import (
     WeatherSpec,
     build_weather_texture,
     coverage_to_shift,
-    sample_cube,
-    sample_cube_smooth,
     shift_table,
     weather_cube,
 )
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
-from world_builder.terrain.chart import TangentFrame
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.cube_map import sample_cube, sample_cube_smooth
 from world_builder.world_file import load_planet
 
 #: sun.glsl, which shadows.glsl includes
@@ -347,6 +346,8 @@ def test_the_shader_cloud_shadow_is_the_cpus(window, field, table, convective, g
     include = "\n".join(
         line
         for path in (
+            SHADERS.parents[1] / "shaders/constants.glsl",
+            SHADERS.parents[1] / "shaders/chart.glsl",
             SUN,
             shadows,
             atmosphere,
@@ -890,6 +891,8 @@ def test_the_ground_shadow_is_the_genera_product_as_on_the_cpu(window):
         include = "\n".join(
             line
             for path in (
+                SHADERS.parents[1] / "shaders/constants.glsl",
+                SHADERS.parents[1] / "shaders/chart.glsl",
                 SUN,
                 shadows,
                 atmosphere,

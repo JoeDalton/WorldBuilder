@@ -291,7 +291,7 @@ sits at `position_m` with `orientation` (world from field) in the world.
   on the rock's ice patches and its rock textures elsewhere
   (`terrain_material.glsl`: rock projected from the sides on steep flanks), lit as the terrain lights its
   ground: by the physically based BRDF the ground and the models take
-  (`terrain/shaders/pbr_light.glsl`, a dielectric with the textures'
+  (`shaders/pbr_light.glsl`, a dielectric with the textures'
   roughness and occlusion, the sky light from every side as the
   environment; `AsteroidSettings.pbr`, live, on at every preset), or by
   `object_light.glsl`'s gloss, in the bodies' shadows (`shadows.glsl`'s

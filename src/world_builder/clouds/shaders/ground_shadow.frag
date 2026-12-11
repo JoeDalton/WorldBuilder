@@ -27,17 +27,12 @@ uniform int   uDepthScale;       // view pixels per texel, per axis
 
 const float KM = 1000.0;
 
-vec3 unproject(mat4 clipToRender, vec3 ndc) {
-    vec4 p = clipToRender * vec4(ndc, 1.0);
-    return p.xyz / p.w;
-}
-
 void main() {
     ivec2 texel = ivec2(gl_FragCoord.xy);
     vec2 ndc = gl_FragCoord.xy / uViewSize * 2.0 - 1.0;
     // The view's depth (last frame's, full resolution) at this texel's pixel
     float sceneDepth = texelFetch(uSceneDepth, texel * uDepthScale, 0).r;
-    vec3 end = unproject(uClipToRender, vec3(ndc, depthNdc(sceneDepth)));
+    vec3 end = depthUnproject(uClipToRender, vec3(ndc, depthNdc(sceneDepth)));
     vec3 rel = end - uCamRender;
     // Taken out of any branch (derivatives): this pass's own footprint.
     float local = max(length(dFdx(rel)), length(dFdy(rel))) / float(uDepthScale);
@@ -58,8 +53,8 @@ void main() {
         vec3 dir = rel / max(dist, 1e-3);
         // (a finite point along each ray: reversed 0-1 depth's 0 is infinity)
         float z = depthFarNdc();
-        vec3 middle = unproject(uClipToRender, vec3(ndc, z));
-        vec3 beside = unproject(uClipToRender, vec3(ndc + vec2(2.0 / uViewSize.x, 0.0), z));
+        vec3 middle = depthUnproject(uClipToRender, vec3(ndc, z));
+        vec3 beside = depthUnproject(uClipToRender, vec3(ndc + vec2(2.0 / uViewSize.x, 0.0), z));
         float angle = length(beside - middle) / max(length(middle - uCamRender), 1e-6)
                     / float(uDepthScale);
         float grazing = abs(dot(dir, normalize(planet)));

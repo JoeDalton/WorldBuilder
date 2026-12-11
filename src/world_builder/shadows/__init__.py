@@ -67,6 +67,7 @@ from world_builder.atmosphere import MAX_ATMOSPHERES
 from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
 from world_builder.sun import StarGeometry
 from world_builder.utils import filled
+from world_builder.utils.maths import disc_above_edge, horizon_dip
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Bodies one shader can take (must match MAX_SHADOW_BODIES in the GLSL).
@@ -614,12 +615,10 @@ class Shadows:
         offset = points - position
         distance = np.linalg.norm(offset, axis=-1)
         elevation = np.arcsin(np.clip(offset @ sun / distance, -1.0, 1.0))
-        dip = np.arctan2(
-            np.sqrt(np.maximum((distance - radius) * (distance + radius), 0.0)), radius
-        )
+        dip = horizon_dip(radius, distance)
         # How deep the limb cuts into the sun's disc, in its radii.
         x = np.clip(-(elevation + dip) / self.sun_angular_radius_at(points), -1.0, 1.0)
-        return 0.5 - (x * np.sqrt(1.0 - x * x) + np.arcsin(x)) / math.pi
+        return disc_above_edge(x)
 
 
 def _body_coverage(

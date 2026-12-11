@@ -11,7 +11,6 @@ import numpy as np
 import pytest
 
 from world_builder.config import ConfigError, from_config, to_config
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import Planet
 from world_builder.terrain.rivers import (
     DRY,
@@ -23,6 +22,7 @@ from world_builder.terrain.rivers import (
     liquid_surface,
 )
 from world_builder.terrain.volcanoes import VolcanoKind
+from world_builder.utils.chart import dirs_from_latlon
 from world_builder.world_file import load_planet
 
 #: A water river high on the earthlike planet's land at its shipped start

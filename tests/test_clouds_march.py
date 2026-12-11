@@ -841,7 +841,10 @@ def test_the_march_ends_at_the_scene_or_the_far_end():
     end (depth_convention.glsl decides which and where)."""
     march = SHADER.read_text()
     assert "bool drawn = depthDrawn(sceneDepth);" in march
-    end = "vec3 end = drawn ? unproject(vec3(ndc, depthNdc(sceneDepth))) : farPoint;"
+    end = (
+        "vec3 end = drawn ? depthUnproject(uClipToRender, "
+        "vec3(ndc, depthNdc(sceneDepth))) : farPoint;"
+    )
     assert end in march
     for gone in ("uSceneDepthNear", "uNearDepthOn", "unprojectFar", "uClipToRenderFar"):
         assert gone not in march
@@ -958,7 +961,7 @@ def test_the_sky_under_deep_cloud_is_grey_and_a_towers_sides_see_open_sky():
     body = text[text.index("vec3 cloudRadianceFrom(") :]
     body = body[: body.index("\n}\n")]
     assert "straight = mix(1.0, exp2(-cloudSkyDepth), cloudSkyHeld);" in body
-    grey = "vec3(dot(skylight, vec3(0.2126, 0.7152, 0.0722)))"
+    grey = "vec3(dot(skylight, LUMINANCE_709))"
     assert f"skylight = mix({grey}, skylight, straight);" in body
     assert "smoothstep(0.6, 0.9, weather.y)" in body
     stratus = PRESETS[CloudType.STRATUS].optics.shadow_strength

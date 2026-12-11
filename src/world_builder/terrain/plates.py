@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from world_builder.terrain.noise import smoothstep
+from world_builder.utils.maths import fibonacci_sphere, smoothstep
 
 #: Plates considered at each point: the nearest few. More than three, so a
 #: plate enters the set only well away from its edge (where its weight is 0).
@@ -107,11 +107,7 @@ def make_plates(seed: int, count: int) -> Plates:
     # Fibonacci sphere: evenly spread, then turned at random and moved by up
     # to a quarter of the spacing, so plates differ in size and shape (but
     # none is a sliver).
-    k = np.arange(count) + 0.5
-    z = 1.0 - 2.0 * k / count
-    phi = math.pi * (1.0 + math.sqrt(5.0)) * k
-    r = np.sqrt(1.0 - z * z)
-    centres = np.column_stack([r * np.cos(phi), r * np.sin(phi), z])
+    centres = fibonacci_sphere(count, mirrored=True)
     q, upper = np.linalg.qr(rng.normal(size=(3, 3)))
     q *= np.sign(np.diag(upper))
     centres = centres @ q.T

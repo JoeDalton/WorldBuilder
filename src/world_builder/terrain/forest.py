@@ -50,8 +50,10 @@ from typing import Any
 import numpy as np
 
 from world_builder.datafiles import TREES_PATH
+from world_builder.hash_noise import pcg3d_xyz, unit24
 from world_builder.terrain.biomes import DESERT, FOREST, GRASS, ROCK, SNOW
 from world_builder.terrain.cubesphere import QUADS, UV_PERIOD, VERTS
+from world_builder.utils.maths import bilinear, smoothstep
 
 #: The baked crowns (scripts/bake_tree_impostors.py): per asset its crown's
 #: area seen from above (m^2) and its height (m).
@@ -299,29 +301,6 @@ SMALL_CELL = cell_size("small")
 # ── randoms and noise ───────────────────────────────────────────────────────
 
 
-def _hash(x: np.ndarray, y: np.ndarray, z: np.ndarray) -> tuple[np.ndarray, ...]:
-    """pcg3d on uint32 arrays (wrapping)."""
-    m = np.uint32(1664525)
-    c = np.uint32(1013904223)
-    x = x.astype(np.uint32) * m + c
-    y = y.astype(np.uint32) * m + c
-    z = z.astype(np.uint32) * m + c
-    x = x + y * z
-    y = y + z * x
-    z = z + x * y
-    x ^= x >> np.uint32(16)
-    y ^= y >> np.uint32(16)
-    z ^= z >> np.uint32(16)
-    x = x + y * z
-    y = y + z * x
-    z = z + x * y
-    return x, y, z
-
-
-def _unit(h: np.ndarray) -> np.ndarray:
-    return (h >> np.uint32(8)).astype(np.float64) / 16777216.0
-
-
 def value_noise(
     u: np.ndarray, v: np.ndarray, scale: float, face: int, seed: int
 ) -> np.ndarray:
@@ -335,7 +314,7 @@ def value_noise(
     z = np.full(i.shape, 977 + 16 * face + 4096 * seed, dtype=np.int64)
 
     def lattice(a, b):
-        return _unit(_hash(a & 0xFFFFFFFF, b & 0xFFFFFFFF, z & 0xFFFFFFFF)[0])
+        return unit24(pcg3d_xyz(a & 0xFFFFFFFF, b & 0xFFFFFFFF, z & 0xFFFFFFFF)[0])
 
     top = lattice(i, j) * (1 - fx) + lattice(i + 1, j) * fx
     bottom = lattice(i, j + 1) * (1 - fx) + lattice(i + 1, j + 1) * fx
@@ -378,16 +357,14 @@ def _ramp(x: np.ndarray, ramp: Ramp | None) -> np.ndarray | float:
     if ramp is None:
         return 1.0
     zero, one = ramp
-    t = np.clip((x - zero) / (one - zero), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    return smoothstep(zero, one, x)
 
 
 def density_from_noise(noise: np.ndarray) -> np.ndarray:
     """:returns: the procedural vegetation density in [DENSITY_FLOOR, 1] from
     its fbm (about [-1, 1])"""
     lo, hi = DENSITY_RAMP
-    t = np.clip((noise - lo) / (hi - lo), 0.0, 1.0)
-    return DENSITY_FLOOR + (1.0 - DENSITY_FLOOR) * t * t * (3.0 - 2.0 * t)
+    return DENSITY_FLOOR + (1.0 - DENSITY_FLOOR) * smoothstep(lo, hi, noise)
 
 
 # ── the rules ───────────────────────────────────────────────────────────────
@@ -474,21 +451,6 @@ def pack_far(far: np.ndarray, cover: np.ndarray) -> np.ndarray:
 # ── the grids' samples ──────────────────────────────────────────────────────
 
 
-def _bilinear(grid: np.ndarray, gu: np.ndarray, gv: np.ndarray) -> np.ndarray:
-    """(rows v, columns u[, ...]) at fractional grid coordinates, clamped."""
-    n = grid.shape[0] - 1
-    gu = np.clip(gu, 0.0, n)
-    gv = np.clip(gv, 0.0, n)
-    u0 = np.minimum(np.floor(gu).astype(np.int64), n - 1)
-    v0 = np.minimum(np.floor(gv).astype(np.int64), n - 1)
-    fu, fv = gu - u0, gv - v0
-    if grid.ndim == 3:
-        fu, fv = fu[:, None], fv[:, None]
-    top = grid[v0, u0] * (1 - fu) + grid[v0, u0 + 1] * fu
-    bottom = grid[v0 + 1, u0] * (1 - fu) + grid[v0 + 1, u0 + 1] * fu
-    return top * (1 - fv) + bottom * fv
-
-
 def cell_samples(
     grid: str, cu: np.ndarray, cv: np.ndarray, face: int, seed: int
 ) -> dict[str, np.ndarray]:
@@ -500,8 +462,8 @@ def cell_samples(
     salt = GRIDS.index(grid)
     z = (face + 8 * salt) * 65536 + (seed & 0xFFFF)
     z = np.full(np.shape(cu), z, dtype=np.int64)
-    h1 = _hash(cu & 0xFFFFFFFF, cv & 0xFFFFFFFF, z & 0xFFFFFFFF)
-    keep, pick, thin = (_unit(h) for h in h1)
+    h1 = pcg3d_xyz(cu & 0xFFFFFFFF, cv & 0xFFFFFFFF, z & 0xFFFFFFFF)
+    keep, pick, thin = (unit24(h) for h in h1)
     return {
         "keep": keep,
         "pick": pick,
@@ -516,18 +478,18 @@ def cell_details(s: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
     """The rest of cells' randoms (*s* from :func:`cell_samples`, filtered):
     their samples' point in the cell (``ju``, ``jv``: from its corner, in
     cells), ``yaw``, ``scale``, ``tint`` in [0, 1). :returns: *s* with them"""
-    h2 = _hash(
+    h2 = pcg3d_xyz(
         s["h0"] ^ np.uint32(0x9E3779B9),
         s["h1"] ^ np.uint32(0x85EBCA6B),
         s["h2"] ^ np.uint32(0xC2B2AE35),
     )
-    h3 = _hash(
+    h3 = pcg3d_xyz(
         h2[0] ^ np.uint32(0x27D4EB2F),
         h2[1] ^ np.uint32(0x165667B1),
         h2[2] ^ np.uint32(0xD3A2646C),
     )
-    ju, jv, yaw = (_unit(h) for h in h2)
-    scale, tint, _ = (_unit(h) for h in h3)
+    ju, jv, yaw = (unit24(h) for h in h2)
+    scale, tint, _ = (unit24(h) for h in h3)
     return dict(
         s,
         ju=0.5 + JITTER * (2.0 * ju - 1.0),
@@ -695,7 +657,7 @@ def place(
                 seed,
             )
         )
-        grown, group = _choose(s, _bilinear(pg, gu, gv), clump, grid)
+        grown, group = _choose(s, bilinear(pg, gv, gu), clump, grid)
         if grid == "tree" and keep_share >= 1.0:
             far = grown & np.isin(group, FAR_GROUPS)
             asset, scale, _ = _assets({k: a[far] for k, a in s.items()}, group[far])
@@ -711,11 +673,11 @@ def place(
         if grid == "tree":
             scale = scale * grow
         # On the ground, between the vertices.
-        ground = _bilinear(np.asarray(elevation, dtype=np.float64), gu, gv)
+        ground = bilinear(np.asarray(elevation, dtype=np.float64), gv, gu)
         keep = ground >= SEA_FLOOR if has_ocean else np.ones(len(ground), dtype=bool)
         if not keep.any():
             continue
-        d = _bilinear(np.asarray(dirs, dtype=np.float64), gu, gv)
+        d = bilinear(np.asarray(dirs, dtype=np.float64), gv, gu)
         d /= np.linalg.norm(d, axis=1, keepdims=True)
         base = d * (radius + ground - SINK)[:, None] - np.asarray(centre)[None]
         rows.append(

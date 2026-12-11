@@ -32,7 +32,6 @@ from panda3d.core import (
     OmniBoundingVolume,
     PTA_LVecBase3f,
     PTA_LVecBase4f,
-    Shader,
     ShaderAttrib,
     TexGenAttrib,
     Texture,
@@ -47,6 +46,7 @@ from world_builder.quality import REBUILD, QualityLevel, QualitySettings, knob
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.sky.starfield import NebulaStyle, StarCatalogue, Starfield
 from world_builder.utils import filled
+from world_builder.utils.panda import ensure_cull_bin, load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The sky's cull bin: after the opaque bin (20), so its per-pixel atmosphere
@@ -172,13 +172,7 @@ class Sky:
         self.node = parent.attach_new_node(_sphere(48, 24))
         self.node.node().set_bounds(OmniBoundingVolume())
         self.node.node().set_final(True)
-        self.node.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "sky.vert",
-                fragment=SHADER_PATH / "sky.frag",
-            )
-        )
+        self.node.set_shader(load_shader(SHADER_PATH, "sky.vert", "sky.frag"))
         ensure_sky_bin()
         self.node.set_bin(SKY_BIN, 0)
         self.node.set_depth_write(False)
@@ -215,7 +209,7 @@ class Sky:
             uSunPixelAngle=1e-3,
             uSunFrame=LMatrix4f.ident_mat(),
             uSunSeed=0,
-            uCorona=LVecBase4f(4.0, 1.5707963, 0.0, 6.0),
+            uCorona=LVecBase4f(4.0, 0.5 * math.pi, 0.0, 6.0),
             uCoronaDipole=LVecBase4f(0.0, 1.0, 2.5, 0.1),
             uCoronaShape=LVecBase4f(0.0, 0.0, 0.0, 0.0),
             uCoronaColour=LVecBase3f(1.0, 1.0, 1.0),
@@ -237,13 +231,7 @@ class Sky:
         self.stars = None
         if procedural:
             self.stars = self.node.attach_new_node(_star_points(stars.catalogue))
-            self.stars.set_shader(
-                Shader.load(
-                    Shader.SL_GLSL,
-                    vertex=SHADER_PATH / "stars.vert",
-                    fragment=SHADER_PATH / "stars.frag",
-                )
-            )
+            self.stars.set_shader(load_shader(SHADER_PATH, "stars.vert", "stars.frag"))
             attrib = self.stars.get_attrib(ShaderAttrib)
             self.stars.set_attrib(
                 attrib.set_flag(ShaderAttrib.F_shader_point_size, True)
@@ -451,6 +439,4 @@ def _sphere(segments: int, rings: int) -> GeomNode:
 def ensure_sky_bin() -> None:
     """The sky's cull bin (after the terrain, before the clouds): the
     sky, the stars, and what a ring's haze holds beyond the clouds."""
-    manager = CullBinManager.get_global_ptr()
-    if manager.find_bin(SKY_BIN) == -1:
-        manager.add_bin(SKY_BIN, CullBinManager.BT_fixed, SKY_BIN_SORT)
+    ensure_cull_bin(SKY_BIN, CullBinManager.BT_fixed, SKY_BIN_SORT)

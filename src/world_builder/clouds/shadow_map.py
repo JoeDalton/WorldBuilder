@@ -39,11 +39,8 @@ import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
     Camera,
-    CardMaker,
-    FrameBufferProperties,
     LVecBase4f,
     NodePath,
-    OmniBoundingVolume,
     PTA_int,
     PTA_LVecBase4f,
     SamplerState,
@@ -52,8 +49,9 @@ from panda3d.core import (
 )
 
 from world_builder.clouds.motion import stale, turn_chart_rows
-from world_builder.terrain.chart import TangentFrame, latlon
 from world_builder.utils import filled, sun_moved
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.panda import float_colour_props, fullscreen_card, load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: The near map's and the far map's texel spacing, metres.
@@ -80,11 +78,8 @@ class _Map:
     ) -> None:
         self.size, self.spacing = size, spacing
         self.texture = Texture(name)
-        props = FrameBufferProperties()
-        props.set_rgba_bits(16, 16, 16, 16)
-        props.set_float_color(True)
         self.buffer = output.make_texture_buffer(
-            name, size, size, self.texture, to_ram, props
+            name, size, size, self.texture, to_ram, float_colour_props(16, 16, 16, 16)
         )
         # Before every camera that reads it, and only when asked.
         self.buffer.set_sort(-300)
@@ -97,14 +92,7 @@ class _Map:
         self.root = NodePath(name)
         camera = self.root.attach_new_node(Camera(name))
         self.buffer.make_display_region().set_camera(camera)
-        maker = CardMaker(name)
-        maker.set_frame(-1.0, 1.0, -1.0, 1.0)
-        card = self.root.attach_new_node(maker.generate())
-        card.node().set_bounds(OmniBoundingVolume())
-        card.node().set_final(True)
-        card.set_two_sided(True)
-        card.set_depth_test(False)
-        card.set_depth_write(False)
+        card = fullscreen_card(self.root, name)
         card.set_shader(_bake_shader())
         self.card, self._bind = card, bind
         bind(card)  # the field's inputs: its volume's bind_shadow_inputs
@@ -134,8 +122,7 @@ class _Map:
     ) -> None:
         """Draw the map this frame, centred under *up* (planet frame), the
         clouds as they are at *motion* (the live inputs: drawn at once)."""
-        lat, lon = latlon(up[None])
-        frame = TangentFrame.at(float(lat[0]), float(lon[0]))
+        frame = TangentFrame.of(up)
         self.chart[0] = LVecBase4f(*frame.up, base)
         self.chart[1] = LVecBase4f(*frame.east, self.spacing)
         self.chart[2] = LVecBase4f(*frame.north, float(self.size))
@@ -333,15 +320,5 @@ class CloudShadowMaps:
         self.size = 0
 
 
-_SHADER: Shader | None = None
-
-
 def _bake_shader() -> Shader:
-    global _SHADER
-    if _SHADER is None:
-        _SHADER = Shader.load(
-            Shader.SL_GLSL,
-            vertex=SHADER_PATH / "cloud_shadow_map.vert",
-            fragment=SHADER_PATH / "cloud_shadow_map.frag",
-        )
-    return _SHADER
+    return load_shader(SHADER_PATH, "cloud_shadow_map.vert", "cloud_shadow_map.frag")

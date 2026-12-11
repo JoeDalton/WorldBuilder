@@ -61,10 +61,8 @@ from world_builder.depth import (
 )
 from world_builder.ocean.ocean import (
     _MAX_WAVE_ITER,
-    DEFAULT_EXPOSURE,
     OceanSettings,
     SwellDrift,
-    aces_tonemap,
     compute_wave_dirs,
     make_fresnel_texture,
     wave_directions,
@@ -73,8 +71,9 @@ from world_builder.ocean.ocean import (
     wave_weight_sum,
 )
 from world_builder.ocean.swell import Swell
-from world_builder.terrain.chart import AzimuthalEquidistantChart, TangentFrame, latlon
 from world_builder.utils import compute_next_power_of_2, filled
+from world_builder.utils.chart import AzimuthalEquidistantChart, TangentFrame, latlon
+from world_builder.utils.display import DEFAULT_EXPOSURE, aces_tonemap
 
 if TYPE_CHECKING:
     from world_builder.terrain.terrain import Terrain

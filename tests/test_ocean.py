@@ -9,10 +9,9 @@ import math
 import numpy as np
 import pytest
 
-from world_builder.ocean import OceanSettings, aces_tonemap
+from world_builder.ocean import OceanSettings
 from world_builder.ocean.ocean import (
     C_WAVE,
-    DEFAULT_EXPOSURE,
     FRESNEL_LUT_SLOPE_MAX,
     WAVE_SCALE,
     rough_fresnel_table,
@@ -22,12 +21,13 @@ from world_builder.ocean.ocean import (
     wave_weight_sum,
 )
 from world_builder.quality import QualityLevel
+from world_builder.utils.display import DEFAULT_EXPOSURE, aces_tonemap
 
 
 def _aces_inverse(display):
     """display.glsl's aces_inverse: display colour to linear light (its twin,
     toe and all)."""
-    from world_builder.ocean.ocean import aces_inverse
+    from world_builder.utils.display import aces_inverse
 
     return aces_inverse(display)
 
@@ -38,7 +38,7 @@ def test_the_tonemap_has_no_hard_edge_near_black():
     there (SUN_PLAN.md, the square round the eclipse). Under its toe the
     curve is a power of v, of the fit's value and slope there: from 0, no
     step; above it, as before."""
-    from world_builder.ocean.ocean import ACES_TOE
+    from world_builder.utils.display import ACES_TOE
 
     grey = np.linspace(0.0, 0.03, 30001)[:, None] * np.ones(3)
     display = np.array([aces_tonemap(c, 1.0) for c in grey[::10]])[:, 1]
@@ -99,7 +99,7 @@ def test_reflection_decode_inverts_the_clouds_and_skys_display(tint):
     """The reflection's clouds and sky are written by displayColour, which
     keeps a bright colour's hue: decoded by its inverse they come back as they
     were, a few percent at worst, at every level the display does not clip."""
-    from world_builder.ocean.ocean import display_colour, display_inverse
+    from world_builder.utils.display import display_colour, display_inverse
 
     for peak in np.geomspace(0.05, 20.0, 40):
         colour = peak * np.array(tint)
@@ -114,7 +114,11 @@ def test_per_channel_decode_turned_a_lit_clouds_reflection_orange():
     """The bug the display inverse fixes: a slightly warm lit cloud (red 1.11
     of its blue) decoded per channel came back far redder, near white where
     the per-channel curve is steep."""
-    from world_builder.ocean.ocean import aces_inverse, display_colour, display_inverse
+    from world_builder.utils.display import (
+        aces_inverse,
+        display_colour,
+        display_inverse,
+    )
 
     colour = 2.9 * np.array([1.0, 0.96, 0.9])
     display = display_colour(colour)
@@ -221,8 +225,9 @@ def test_swell_drift_turns_as_rodrigues_does():
     its axis, by its angular speed times the time."""
     import math
 
-    from world_builder.ocean.ocean import SwellDrift, swell_rotation
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.ocean.ocean import SwellDrift
+    from world_builder.utils.chart import TangentFrame
+    from world_builder.utils.maths import axis_angle_matrix
 
     frame = TangentFrame.at(-20.0, 75.0)
     up, east, north = (
@@ -236,12 +241,12 @@ def test_swell_drift_turns_as_rodrigues_does():
         a, b = drift_of.at(time)
         np.testing.assert_allclose(
             a,
-            swell_rotation(np.cross(up, blowing), drift / scale / radius * time),
+            axis_angle_matrix(np.cross(up, blowing), drift / scale / radius * time),
             atol=1e-15,
         )
         np.testing.assert_allclose(
             b,
-            swell_rotation(
+            axis_angle_matrix(
                 np.cross(up, across), 0.6 * drift / (1.7 * scale) / radius * time
             ),
             atol=1e-15,

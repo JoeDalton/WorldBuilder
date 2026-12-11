@@ -34,10 +34,9 @@ from world_builder.clouds.synoptic.systems import (
     position,
     stage,
 )
-from world_builder.clouds.synoptic.systems import (
-    _smoothstep as S,
-)
-from world_builder.terrain.chart import dirs_from_latlon
+from world_builder.utils.chart import dirs_from_latlon
+from world_builder.utils.maths import gauss, rotate_about
+from world_builder.utils.maths import smoothstep64 as S
 
 #: The genera other than the convective continuum, by their
 #: ``genera.GENUS_PRESETS`` names.
@@ -140,10 +139,6 @@ class GenusFields:
     storm: np.ndarray | None = None
 
 
-def _gauss(x, x0, sigma):
-    return np.exp(-(((x - x0) / sigma) ** 2))
-
-
 def _bump(x, x0, x1, edge):
     """1 between *x0* and *x1*, falling to 0 over *edge* outside."""
     return S(x0 - edge, x0, x) * (1.0 - S(x1, x1 + edge, x))
@@ -239,8 +234,8 @@ def _low(canvas, idx, x, y, obj, t, sea):
         d_b, _ = front_query(pts, f.bent, FAR)
         gap = np.abs(d_b)
         fade = 1.0 - S(0.0, END_FADE, overshoot(pts, f.bent))
-        canvas.add("nimbostratus", idx, 0.8 * _gauss(gap, 0.0, 0.25) * fade * power)
-        canvas.add("altostratus", idx, 0.6 * _gauss(gap, 0.0, 0.5) * fade * power)
+        canvas.add("nimbostratus", idx, 0.8 * gauss(gap, 0.0, 0.25) * fade * power)
+        canvas.add("altostratus", idx, 0.6 * gauss(gap, 0.0, 0.5) * fade * power)
 
     # The cold front: a narrow Cb line, congestus ahead of it.
     d_c, a_c = front_query(pts, f.cold, FAR)
@@ -249,7 +244,7 @@ def _low(canvas, idx, x, y, obj, t, sea):
     taper_c = (1.0 - S(0.7 * cold_len, cold_len, from_triple)) * (
         1.0 - S(0.0, END_FADE, overshoot(pts, f.cold))
     )
-    line = _gauss(d_c, 0.0, 0.08)
+    line = gauss(d_c, 0.0, 0.08)
     canvas.add("convective", idx, 0.9 * line * taper_c * power)
     canvas.deepen(idx, line * (1.0 - 0.5 * from_triple / max(cold_len, 1e-6)))
     ahead = _bump(-d_c, 0.08, 0.25, 0.05) * taper_c
@@ -272,7 +267,7 @@ def _low(canvas, idx, x, y, obj, t, sea):
     past_w = 1.0 - S(0.0, ZONE_FADE, overshoot(pts, f.warm))
     past_c = 1.0 - S(0.0, ZONE_FADE, overshoot(pts, f.cold))
     sector = warm_side * (1.0 - S(2.0, 2.5, rho)) * past_w * past_c
-    canvas.add("stratus", idx, 0.6 * _gauss(d_w, 0.0, 0.4) * sector * power)
+    canvas.add("stratus", idx, 0.6 * gauss(d_w, 0.0, 0.4) * sector * power)
     canvas.add("stratocumulus", idx, (0.35 + 0.3 * sea) * sector * power)
     # The warm sector's moist, stable air: stratus and stratocumulus, not
     # fair-weather cumulus.
@@ -283,12 +278,12 @@ def _low(canvas, idx, x, y, obj, t, sea):
     # matures and lasts through the occlusion (schultz2011), fading only at
     # the end.
     lasting = float(S(0.3, 0.6, s) * (1.0 - S(0.85, 1.0, s)))
-    head = _gauss(x, 0.3, 0.9) * _gauss(y, 0.6, 0.5) * lasting
+    head = gauss(x, 0.3, 0.9) * gauss(y, 0.6, 0.5) * lasting
     canvas.add("nimbostratus", idx, 0.8 * head)
     canvas.add("altostratus", idx, 0.6 * head)
     canvas.add("convective", idx, 0.3 * head)
     canvas.deepen(idx, 0.3 * head)
-    slot = _gauss(x, -0.3, 0.4) * _gauss(y, -0.6, 0.5) * float(S(0.2, 0.4, s))
+    slot = gauss(x, -0.3, 0.4) * gauss(y, -0.6, 0.5) * float(S(0.2, 0.4, s))
     canvas.clearing(canvas.c.keys(), idx, 1.0 - 0.9 * slot)
 
     # Cold air behind the cold front over sea: open-cell convection.
@@ -301,9 +296,9 @@ def _low(canvas, idx, x, y, obj, t, sea):
 def _cutoff(canvas, idx, x, y, obj, t):
     power = intensity(obj, t)
     rho = np.hypot(x, y)
-    canvas.add("nimbostratus", idx, 0.5 * _gauss(rho, 0.0, 0.8) * power)
-    canvas.add("altostratus", idx, 0.4 * _gauss(rho, 0.0, 1.2) * power)
-    showers = _gauss(rho, 0.0, 1.0)
+    canvas.add("nimbostratus", idx, 0.5 * gauss(rho, 0.0, 0.8) * power)
+    canvas.add("altostratus", idx, 0.4 * gauss(rho, 0.0, 1.2) * power)
+    showers = gauss(rho, 0.0, 1.0)
     canvas.add("convective", idx, 0.3 * showers * power)
     canvas.deepen(idx, 0.5 * showers)
 
@@ -317,7 +312,7 @@ def _high(canvas, idx, x, y, obj, t, sea, temperature, elevation):
     canvas.clearing(
         _SUBSIDENCE,
         idx,
-        1.0 - SUBSIDENCE_CLEARING * power * _gauss(rho, 0.0, SUBSIDENCE_WIDTH),
+        1.0 - SUBSIDENCE_CLEARING * power * gauss(rho, 0.0, SUBSIDENCE_WIDTH),
     )
     stable = (
         power * (1.0 - S(14.0, 26.0, temperature)) * sea * (0.5 + 0.5 * S(-0.2, 0.6, x))
@@ -356,7 +351,7 @@ def tropical_structure(rho, azimuth, r_max, reach, h, texture=None):
     """
     texture = np.zeros_like(rho) if texture is None else np.clip(texture, -1.0, 1.0)
     eye = S(0.3 * r_max, 0.6 * r_max, rho)
-    wall = _gauss(rho, r_max, 0.5 * r_max)
+    wall = gauss(rho, r_max, 0.5 * r_max)
     # 0 in the inner core, 1 at the reach
     outward = S(INNER_CORE * r_max, 0.5 * reach, rho)
     threshold = BAND_THRESHOLD[0] + (BAND_THRESHOLD[1] - BAND_THRESHOLD[0]) * outward
@@ -499,8 +494,8 @@ def zonal_cover(lat: np.ndarray, scales: Scales, itcz: float = 0.0) -> np.ndarra
     track = 0.5 * (scales.storm_track[0] + scales.storm_track[1])
     return (
         ZONAL_FLOOR
-        + ZONAL_ITCZ * _gauss(lat, itcz, scales.hadley_edge / 3.0)
-        + ZONAL_TRACK * _gauss(np.abs(lat), track, 12.0)
+        + ZONAL_ITCZ * gauss(lat, itcz, scales.hadley_edge / 3.0)
+        + ZONAL_TRACK * gauss(np.abs(lat), track, 12.0)
     )
 
 
@@ -534,8 +529,5 @@ def swirled(dirs: np.ndarray, systems, scales: Scales, t: float) -> np.ndarray:
         angle = np.arccos(np.clip(dirs[idx] @ centre, -1.0, 1.0))
         h = 1.0 if lat >= 0.0 else -1.0
         turn = -h * SWIRL[obj.kind] * power * np.exp(-((angle / width) ** 2))
-        p = warped[idx]
-        c, s = np.cos(turn)[:, None], np.sin(turn)[:, None]
-        along = (p @ centre)[:, None] * centre
-        warped[idx] = p * c + np.cross(centre, p) * s + along * (1.0 - c)
+        warped[idx] = rotate_about(warped[idx], centre, turn)
     return warped

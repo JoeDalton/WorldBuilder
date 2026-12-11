@@ -28,8 +28,8 @@ import numpy as np
 from scipy import ndimage
 
 from world_builder.terrain import biomes
-from world_builder.terrain.chart import AzimuthalEquidistantChart, latlon
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import AzimuthalEquidistantChart, latlon
 from world_builder.world_file import SHIPPED_PLANETS, load_planet
 
 #: Slope under which ground counts as flat, degrees.

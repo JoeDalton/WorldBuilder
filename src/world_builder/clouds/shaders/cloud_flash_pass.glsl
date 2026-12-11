@@ -91,8 +91,8 @@ void main() {
         return;  // no cloud
     }
     vec2 ndc = (vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0;
-    vec3 nearPoint = unproject(vec3(ndc, depthNearZ()));
-    vec3 farPoint = unproject(vec3(ndc, depthFarNdc()));
+    vec3 nearPoint = depthUnproject(uClipToRender, vec3(ndc, depthNearZ()));
+    vec3 farPoint = depthUnproject(uClipToRender, vec3(ndc, depthFarNdc()));
     vec3 dir = normalize(farPoint - nearPoint);
     float tCloud = km * KM;
     float j = interleavedGradient(gl_FragCoord.xy);

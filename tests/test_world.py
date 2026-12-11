@@ -46,9 +46,9 @@ from world_builder.sky.corona import CoronaLook
 from world_builder.sky.prominences import ProminenceLook
 from world_builder.sky.sun import ChromosphereLook
 from world_builder.sun import StarGeometry
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import LOW_TEMPERATURE, PLANET_HEIGHT_BOUNDS, Planet
 from world_builder.terrain.quadtree import UNKNOWN_BOUNDS
+from world_builder.utils.chart import TangentFrame
 from world_builder.world import (
     ABSOLUTE_ZERO_C,
     COLLISION_RANGE_FIELDS_M,

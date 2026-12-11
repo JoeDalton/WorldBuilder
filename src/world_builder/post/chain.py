@@ -37,13 +37,12 @@ from panda3d.core import (
     GraphicsPipe,
     NodePath,
     OrthographicLens,
-    SamplerState,
     Shader,
     Texture,
-    WindowProperties,
 )
 
 from world_builder.post.settings import RenderSettings
+from world_builder.utils.panda import load_shader, offscreen_buffer, render_target
 
 #: :meth:`PostChain.set_heat`'s strength and rise are pixels of a view this
 #: many lines high: the same look at every render size
@@ -53,23 +52,7 @@ SHADER_PATH = Path(__file__).parent / "shaders"
 
 
 def _shader(fragment: str) -> Shader:
-    return Shader.load(
-        Shader.SL_GLSL,
-        vertex=str(SHADER_PATH / "composite.vert"),
-        fragment=str(SHADER_PATH / fragment),
-    )
-
-
-def target_texture(name: str) -> Texture:
-    """:returns: a render target that a pass may read by index or sample:
-    no mipmaps (a texture with none is complete for ``texelFetch``),
-    bilinear"""
-    texture = Texture(name)
-    texture.set_minfilter(SamplerState.FT_linear)
-    texture.set_magfilter(SamplerState.FT_linear)
-    texture.set_wrap_u(SamplerState.WM_clamp)
-    texture.set_wrap_v(SamplerState.WM_clamp)
-    return texture
+    return load_shader(SHADER_PATH, "composite.vert", fragment)
 
 
 class _Quad:
@@ -101,22 +84,19 @@ class _Pass:
         sort: int,
         quad: _Quad,
     ) -> None:
-        self.texture = target_texture(name)
+        self.texture = render_target(name)
         props = FrameBufferProperties()
         props.set_rgba_bits(8, 8, 8, 8)
         props.set_depth_bits(0)
-        self.buffer = engine.make_output(
-            window.get_pipe(),
+        self.buffer = offscreen_buffer(
+            window,
             name,
             sort,
             props,
-            WindowProperties.size(*size),
+            size,
             GraphicsPipe.BF_refuse_window | GraphicsPipe.BF_resizeable,
-            window.get_gsg(),
-            window,
+            f"no buffer could be made for the {name} pass",
         )
-        if self.buffer is None:
-            raise RuntimeError(f"no buffer could be made for the {name} pass")
         self.buffer.add_render_texture(
             self.texture, GraphicsOutput.RTM_bind_or_copy, GraphicsOutput.RTP_color
         )

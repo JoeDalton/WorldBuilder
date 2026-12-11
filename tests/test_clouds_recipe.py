@@ -431,8 +431,8 @@ def test_a_preset_recipe_reaches_its_genus_field(recipe_genera, showbase):
     overrides) into the genus's field, its threshold the recipe's own."""
     from world_builder.clouds.field_setup import _cells
     from world_builder.clouds.march import CloudMarch
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     try:
@@ -505,8 +505,8 @@ def test_recipe_genera_render(window, recipe_genera):
     from world_builder.clouds.cloud import CloudSettings
     from world_builder.clouds.planet import PlanetClouds
     from world_builder.depth import ReversedDepthCamera, planet_far
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(
@@ -759,10 +759,10 @@ def test_a_recipe_far_table_is_its_own_density_mean(stratocumulus_far):
     from world_builder.clouds.field_setup import _noise
     from world_builder.clouds.noise import (
         DECK_LIGHT_COS_MIN,
-        _fibonacci_dirs,
         recipe_shadow_on_sphere,
     )
     from world_builder.clouds.weather import coverage_to_shift
+    from world_builder.utils.maths import fibonacci_sphere
 
     genus, table, far = stratocumulus_far
     assert far.shape == (5, 6, 4)
@@ -771,7 +771,7 @@ def test_a_recipe_far_table_is_its_own_density_mean(stratocumulus_far):
     noon = int(np.argmax(mu))
     assert far[0, noon, 2] == pytest.approx(1.0, abs=1e-3)  # no cloud
     assert far[4, noon, 2] < far[2, noon, 2] < far[0, noon, 2]
-    up = _fibonacci_dirs(400)
+    up = fibonacci_sphere(400, mirrored=True)
     shift = float(coverage_to_shift(0.5, np.asarray(table)))
     depth = recipe_shadow_on_sphere(
         _noise(7), worley_volume(), genus, up * (R + 1.0), up, R, 8,

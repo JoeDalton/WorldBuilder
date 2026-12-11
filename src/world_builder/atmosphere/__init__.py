@@ -58,6 +58,7 @@ from world_builder.atmosphere.tables import (
 )
 from world_builder.quality import QualityLevel, QualitySettings, knob
 from world_builder.utils import filled
+from world_builder.utils.maths import disc_above_edge, horizon_dip, smoothstep
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 #: Atmospheres one shader can take (must match MAX_ATMOSPHERES in the GLSL):
@@ -442,13 +443,11 @@ class Atmospheres:
         if sun_radius > 0.0:
             # atmoSunlight's disc: its share over the geometric horizon, seen
             # along the middle of that part
-            dip = np.arccos(np.minimum(radius / r, 1.0))
+            dip = horizon_dip(radius, r)
             above = np.arcsin(np.clip(along / np.maximum(r, 1e-9), -1.0, 1.0)) + dip
             low = above < sun_radius
             x = np.clip(-above / sun_radius, -1.0, 1.0)
-            share = np.where(
-                low, 0.5 - (x * np.sqrt(1.0 - x * x) + np.arcsin(x)) / math.pi, 1.0
-            )
+            share = np.where(low, disc_above_edge(x), 1.0)
             cos_sun = np.where(low, np.sin(0.5 * (above + sun_radius) - dip), cos_sun)
         # Rayleigh and Mie at once: their scale heights on a last axis.
         heights = np.array([params.rayleigh_height_m, params.mie_height_m])
@@ -532,8 +531,7 @@ def twilight(cos_sun: ArrayLike) -> float | np.ndarray:
     """How much of the sky's light is left with the sun at *cos_sun* from
     the vertical: terrain.frag's ``smoothstep(-0.2, 0.2, dot(up, L))``. A
     float for a float, an array for an array."""
-    t = np.clip((np.asarray(cos_sun, float) + 0.2) / 0.4, 0.0, 1.0)
-    out = t * t * (3.0 - 2.0 * t)
+    out = smoothstep(-0.2, 0.2, cos_sun, float)
     return float(out) if out.ndim == 0 else out
 
 
@@ -563,13 +561,13 @@ def _curve(radius: float, params: AtmosphereParams) -> float:
 def _chapman(x: ArrayLike, cos_chi: ArrayLike) -> np.ndarray:
     y = np.sqrt(0.5 * x) * cos_chi
     erfcx = 1.0 / (1.1635781 * y + np.sqrt(0.3707296 * y * y + 1.0))
-    return np.sqrt(1.5707963 * x) * erfcx
+    return np.sqrt(0.5 * math.pi * x) * erfcx
 
 
 def _chapman_one(x: float, cos_chi: float) -> float:
     y = math.sqrt(0.5 * x) * cos_chi
     erfcx = 1.0 / (1.1635781 * y + math.sqrt(0.3707296 * y * y + 1.0))
-    return math.sqrt(1.5707963 * x) * erfcx
+    return math.sqrt(0.5 * math.pi * x) * erfcx
 
 
 def _depth_toward_one(
@@ -619,7 +617,7 @@ def depth_toward(
     tangent = r * np.sqrt(np.maximum(0.0, 1.0 - cos_chi * cos_chi))
     # Clamped: past it the planet is in the way, and the value is dropped.
     over = np.exp(np.minimum((ground - tangent) / height, 50.0))
-    down = 2.0 * height * over * np.sqrt(1.5707963 * tangent * k) - away
+    down = 2.0 * height * over * np.sqrt(0.5 * math.pi * tangent * k) - away
     out = np.where(cos_chi >= 0.0, away, np.where(tangent < ground, 1e9, down))
     return float(out) if out.ndim == 0 else out
 

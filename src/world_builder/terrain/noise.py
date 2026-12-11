@@ -31,6 +31,9 @@ from typing import Any
 
 import numpy as np
 
+from world_builder.hash_noise import lattice_hash, mix_seed
+from world_builder.utils.maths import random_rotation
+
 LOGGER = logging.getLogger(__name__)
 
 # Skew / unskew factors of the 3D simplex lattice.
@@ -67,35 +70,6 @@ _GRADIENTS = np.array(
     dtype=np.float64,
 )
 
-_PRIME_I = np.uint64(0x9E3779B185EBCA87)
-_PRIME_J = np.uint64(0xC2B2AE3D27D4EB4F)
-_PRIME_K = np.uint64(0x165667B19E3779F9)
-_MIX_1 = np.uint64(0xBF58476D1CE4E5B9)
-_MIX_2 = np.uint64(0x94D049BB133111EB)
-
-
-def _hash(i: np.ndarray, j: np.ndarray, k: np.ndarray, seed: np.uint64) -> np.ndarray:
-    """Mix integer lattice coordinates and a seed into well-spread 64-bit values.
-
-    uint64 numpy arithmetic wraps silently, which is exactly what a hash wants.
-
-    :param i: int64 lattice x
-    :param j: int64 lattice y
-    :param k: int64 lattice z
-    :param seed: the noise seed, already mixed into a uint64
-    :returns: uint64 hash per point
-    """
-    h = (i.view(np.uint64) * _PRIME_I) ^ (j.view(np.uint64) * _PRIME_J)
-    h ^= k.view(np.uint64) * _PRIME_K
-    h ^= seed
-    # splitmix64 finaliser
-    h ^= h >> np.uint64(30)
-    h *= _MIX_1
-    h ^= h >> np.uint64(27)
-    h *= _MIX_2
-    h ^= h >> np.uint64(31)
-    return h
-
 
 def _corner(
     x: np.ndarray,
@@ -122,15 +96,10 @@ def _corner(
     t *= t
     t *= t
     # take() is ~4x faster than fancy indexing for this gather.
-    g = _GRADIENTS.take((_hash(i, j, k, seed) >> np.uint64(60)).astype(np.intp), axis=0)
+    g = _GRADIENTS.take(
+        (lattice_hash(i, j, k, seed) >> np.uint64(60)).astype(np.intp), axis=0
+    )
     return t * (g[:, 0] * x + g[:, 1] * y + g[:, 2] * z)
-
-
-@functools.cache
-def _mix_seed(seed: int) -> np.uint64:
-    """:returns: *seed* spread over 64 bits, so seeds 1 and 2 are unrelated"""
-    s = np.array([seed], dtype=np.int64)
-    return _hash(s, s, s, np.uint64(0x5EED))[0]
 
 
 def simplex3(points: np.ndarray, seed: int = 0) -> np.ndarray:
@@ -140,7 +109,7 @@ def simplex3(points: np.ndarray, seed: int = 0) -> np.ndarray:
     :param seed: integer seed; each seed is an independent field
     :returns: (N,) float64 in about [-1, 1], continuous, zero mean
     """
-    s = _mix_seed(seed)
+    s = mix_seed(seed)
     x, y, z = points[:, 0], points[:, 1], points[:, 2]
     skew = (x + y + z) * _F3
     fi = np.floor(x + skew)
@@ -209,11 +178,7 @@ def octave_frame(seed: int, index: int) -> tuple[np.ndarray, np.ndarray]:
     :returns: (3x3 rotation, (3,) offset in lattice units)
     """
     rng = np.random.default_rng([seed & 0xFFFFFFFF, index, 0x0C7A])
-    q, r = np.linalg.qr(rng.normal(size=(3, 3)))
-    q *= np.sign(np.diag(r))  # a uniform rotation, not just any orthogonal
-    if np.linalg.det(q) < 0.0:
-        q[:, 0] = -q[:, 0]
-    return q, rng.uniform(-1000.0, 1000.0, size=3)
+    return random_rotation(rng), rng.uniform(-1000.0, 1000.0, size=3)
 
 
 def octave_weight(frequency: float, max_frequency: float | None) -> float:
@@ -260,13 +225,13 @@ class _Plan:
             self.frames[row, :9] = (rotation.T * frequency).ravel()
             self.frames[row, 9:] = offset
         self.seeds = np.array(
-            [_mix_seed(seed + index) for index, _, _ in octaves], dtype=np.uint64
+            [mix_seed(seed + index) for index, _, _ in octaves], dtype=np.uint64
         )
         self.weights = np.array([weight for _, _, weight in octaves])
 
 
 @functools.lru_cache(maxsize=1024)
-def _fbm_plan(
+def fbm_plan(
     wavelength: float,
     octaves: int,
     seed: int,
@@ -661,7 +626,7 @@ def fbm(
     :returns: (N,) in about [-1, 1] (normalised by the full amplitude sum, so
         band limiting only removes detail and never rescales the field)
     """
-    plan = _fbm_plan(wavelength, octaves, seed, lacunarity, gain, min_wavelength)
+    plan = fbm_plan(wavelength, octaves, seed, lacunarity, gain, min_wavelength)
     native = _native()
     if native is not None:
         return native.fbm(points, plan) / plan.norm
@@ -741,12 +706,3 @@ def warp(
         axis=1,
     )
     return points + amplitude * displacement
-
-
-def smoothstep(edge0: float, edge1: float, x: np.ndarray) -> np.ndarray:
-    """GLSL smoothstep: 0 below edge0, 1 above edge1, cubic in between.
-
-    Works for edge0 > edge1 too (a falling step).
-    """
-    t = np.clip((x - edge0) / (edge1 - edge0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)

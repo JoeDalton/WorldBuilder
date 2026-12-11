@@ -54,11 +54,12 @@ from panda3d.core import (
     OmniBoundingVolume,
     PTA_float,
     PTA_LVecBase3f,
-    Shader,
     TransparencyAttrib,
 )
 
 from world_builder.utils import filled
+from world_builder.utils.maths import smoothstep64
+from world_builder.utils.panda import load_shader
 
 __all__ = [
     "PLASMA_TINT",
@@ -133,11 +134,6 @@ def bolt_glow(distance: ArrayLike, radius: float, power: float) -> np.ndarray:
     return (radius / d) ** power
 
 
-def _smoothstep(e0: float, e1: float, x: ArrayLike) -> np.ndarray:
-    t = np.clip((np.asarray(x, dtype=np.float64) - e0) / (e1 - e0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
-
-
 def bolt_glow_within(
     distance: ArrayLike, radius: float, power: float, reach: float
 ) -> np.ndarray:
@@ -146,7 +142,7 @@ def bolt_glow_within(
     the ribbon's edge)."""
     d = np.asarray(distance, dtype=np.float64)
     glow = bolt_glow(np.maximum(d, 0.2 * radius), radius, power)
-    fade = 1.0 - _smoothstep(0.0, reach, d)
+    fade = 1.0 - smoothstep64(0.0, reach, d)
     return glow * fade * fade
 
 
@@ -532,11 +528,7 @@ class PlasmaBolts:
         self.max_bolts = int(max_bolts)
         self.root = parent.attach_new_node(name)
         self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "plasma_bolt.vert",
-                fragment=SHADER_PATH / "plasma_bolt.frag",
-            )
+            load_shader(SHADER_PATH, "plasma_bolt.vert", "plasma_bolt.frag")
         )
         # The brighter of the bolt and the view: a ribbon folding over itself
         # at a bend (its glow wider than its segments are long), or a branch

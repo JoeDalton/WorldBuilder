@@ -67,13 +67,6 @@ from world_builder.clouds.synoptic.rules import (
 )
 from world_builder.clouds.synoptic.state import synoptic_state
 from world_builder.clouds.synoptic.systems import Kind, intensity, position
-from world_builder.sky.starfield import (
-    CUBE_FACES,
-    cube_directions,
-    directions_to_texels,
-    padded_cube_directions,
-)
-from world_builder.terrain.chart import dirs_from_latlon, latlon
 from world_builder.terrain.noise import fbm
 from world_builder.terrain.planet import (
     Planet,
@@ -81,6 +74,14 @@ from world_builder.terrain.planet import (
     scaled_params,
 )
 from world_builder.utils import run_all
+from world_builder.utils.chart import dirs_from_latlon, latlon
+from world_builder.utils.cube_map import (
+    cube_directions,
+    padded_cube_directions,
+    sample_cube,
+    sample_padded_cube,
+)
+from world_builder.utils.maths import east_north_many, smoothstep, smoothstep01
 
 #: Texels per face edge of the weather cube map (~3.7 km on a 600 km planet).
 WEATHER_SIZE = 256
@@ -195,151 +196,6 @@ class WeatherSpec:
 
 
 # ── Cube maps ──────────────────────────────────────────────────────────────────
-
-
-def sample_cube(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
-    """Bilinear lookup in a cube map, as the GPU filters within a face.
-
-    Texel centres read their texel; at a face's edge it clamps (the GPU may
-    blend across the seam there: only within half a texel of it).
-
-    :param cube: (6, n, n, ...) [face, row (t), column (s)], the layout of
-        :func:`sky.starfield.cube_directions`
-    :param dirs: (..., 3) directions (any length)
-    :returns: (...) or (..., channels)
-    """
-    dirs = np.asarray(dirs, dtype=np.float64)
-    shape = dirs.shape[:-1]
-    size = cube.shape[1]
-    face, row, column = directions_to_texels(dirs.reshape(-1, 3), size)
-    y = np.clip(row - 0.5, 0.0, size - 1.0)
-    x = np.clip(column - 0.5, 0.0, size - 1.0)
-    y0 = np.minimum(np.floor(y).astype(np.int64), size - 2)
-    x0 = np.minimum(np.floor(x).astype(np.int64), size - 2)
-    ty, tx = y - y0, x - x0
-    if cube.ndim == 4:
-        ty, tx = ty[:, None], tx[:, None]
-    c00 = cube[face, y0, x0]
-    c01 = cube[face, y0, x0 + 1]
-    c10 = cube[face, y0 + 1, x0]
-    c11 = cube[face, y0 + 1, x0 + 1]
-    top = c00 + (c01 - c00) * tx
-    bottom = c10 + (c11 - c10) * tx
-    value = top + (bottom - top) * ty
-    return value.reshape(shape + cube.shape[3:])
-
-
-def _bspline_weights(t: np.ndarray) -> np.ndarray:
-    """The cubic B-spline's four weights at fractions *t*: (..., 4)."""
-    t2, t3 = t * t, t * t * t
-    return np.stack(
-        [
-            (1.0 - 3.0 * t + 3.0 * t2 - t3) / 6.0,
-            (4.0 - 6.0 * t2 + 3.0 * t3) / 6.0,
-            (1.0 + 3.0 * t + 3.0 * t2 - 3.0 * t3) / 6.0,
-            t3 / 6.0,
-        ],
-        axis=-1,
-    )
-
-
-def sample_cube_smooth(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
-    """A cube map through a cubic B-spline over its texels, as
-    cloud_field.glsl's ``cubeBSpline`` reads the convective weather: 4 x 4
-    texels about each point, clamped to its face (the GPU's taps past its
-    edge read the next face: they differ within two texels of a seam).
-
-    :param cube: (6, n, n, ...) as :func:`sample_cube`'s
-    :param dirs: (..., 3) directions (any length)
-    :returns: (...) or (..., channels)
-    """
-    dirs = np.asarray(dirs, dtype=np.float64)
-    shape = dirs.shape[:-1]
-    size = cube.shape[1]
-    face, row, column = directions_to_texels(dirs.reshape(-1, 3), size)
-    y, x = row - 0.5, column - 0.5
-    y0, x0 = np.floor(y).astype(np.int64), np.floor(x).astype(np.int64)
-    wy, wx = _bspline_weights(np.stack((y - y0, x - x0)))
-    # The 4 x 4 texels at once (clamped to the face), each tap's weight the
-    # product of its row's and its column's; summed tap by tap in the same
-    # order (rows, then columns), so the same sums to the last bit
-    rows = np.clip(y0[:, None] + _TAPS, 0, size - 1)
-    columns = np.clip(x0[:, None] + _TAPS, 0, size - 1)
-    taps = cube[face[:, None, None], rows[:, :, None], columns[:, None, :]]
-    weights = wy[:, :, None] * wx[:, None, :]
-    if cube.ndim == 4:
-        weights = weights[..., None]
-    terms = (weights * taps).reshape((len(face), 16) + cube.shape[3:])
-    # 0 + t0 + t1 + ... one after the other (accumulate is sequential; a sum
-    # would add pairwise, not to the same last bit)
-    terms = np.concatenate((np.zeros_like(terms[:, :1]), terms), axis=1)
-    value = np.add.accumulate(terms, axis=1)[:, -1]
-    return value.reshape(shape + cube.shape[3:])
-
-
-#: The B-spline's taps about a texel: one before, it, two after
-_TAPS = np.arange(-1, 3)
-
-
-def _padded_bilinear(cube: np.ndarray, face, row, column) -> np.ndarray:
-    size = cube.shape[1] - 2
-    y = np.clip(row + 0.5, 0.0, size + 1.0)
-    x = np.clip(column + 0.5, 0.0, size + 1.0)
-    y0 = np.minimum(np.floor(y).astype(np.int64), size)
-    x0 = np.minimum(np.floor(x).astype(np.int64), size)
-    ty, tx = y - y0, x - x0
-    if cube.ndim == 4:
-        ty, tx = ty[:, None], tx[:, None]
-    top = cube[face, y0, x0] + (cube[face, y0, x0 + 1] - cube[face, y0, x0]) * tx
-    bottom = (
-        cube[face, y0 + 1, x0]
-        + (cube[face, y0 + 1, x0 + 1] - cube[face, y0 + 1, x0]) * tx
-    )
-    return top + (bottom - top) * ty
-
-
-def sample_padded_cube(cube: np.ndarray, dirs: np.ndarray) -> np.ndarray:
-    """Bilinear lookup in a padded cube map (built on
-    :func:`sky.starfield.padded_cube_directions`), continuous across the
-    faces' seams: within a texel of an edge, the neighbouring face's own
-    lookup (its border texels reach past the seam) is blended in, half and
-    half at the edge itself. (Each face's grid interpolates the field a
-    little differently: alone, the two sides disagreed at the edge, and a
-    sharp threshold downstream drew the seam as a line.)
-
-    :param cube: (6, n + 2, n + 2, ...)
-    :param dirs: (..., 3) directions (any length)
-    :returns: (...) or (..., channels)
-    """
-    dirs = np.asarray(dirs, dtype=np.float64).reshape(-1, 3)
-    shape = np.asarray(dirs).shape[:-1]
-    size = cube.shape[1] - 2
-    face, row, column = directions_to_texels(dirs, size)
-    value = _padded_bilinear(cube, face, row, column)
-    # Texels from the nearest edge (0 on it).
-    edge = np.minimum(np.minimum(row, size - row), np.minimum(column, size - column))
-    near = edge < 1.0
-    if np.any(near):
-        d = dirs[near]
-        magnitude = np.abs(d)
-        major = np.argmax(magnitude, axis=1)
-        rows = np.arange(len(d))
-        magnitude[rows, major] = -1.0
-        second = np.argmax(magnitude, axis=1)
-        face2 = 2 * second + (d[rows, second] < 0.0)
-        along = np.abs(d[rows, second])
-        s_axis = CUBE_FACES[face2, 1]
-        t_axis = CUBE_FACES[face2, 2]
-        sc = np.einsum("ij,ij->i", d, s_axis) / along
-        tc = np.einsum("ij,ij->i", d, t_axis) / along
-        other = _padded_bilinear(
-            cube, face2, (tc + 1.0) * 0.5 * size, (sc + 1.0) * 0.5 * size
-        )
-        weight = 0.5 * (1.0 - edge[near])
-        if cube.ndim == 4:
-            weight = weight[:, None]
-        value[near] = value[near] + (other - value[near]) * weight
-    return value.reshape(tuple(shape) + cube.shape[3:])
 
 
 def build_weather_texture(cube: np.ndarray) -> Texture:
@@ -545,8 +401,7 @@ def orographic(
 
 
 def _wetness(humidity) -> np.ndarray:
-    wet = np.clip((humidity - 0.05) / 0.5, 0.0, 1.0)
-    return wet * wet * (3.0 - 2.0 * wet)
+    return smoothstep01((humidity - 0.05) / 0.5)
 
 
 def climate_factor(
@@ -657,8 +512,7 @@ def contrast(value: np.ndarray, edge: float, width: float) -> np.ndarray:
     value = np.asarray(value, dtype=np.float64)
     if width <= 0.0:
         return (value >= edge).astype(np.float64)
-    t = np.clip((value - (edge - width)) / (2.0 * width), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    return smoothstep(edge - width, edge + width, value)
 
 
 def genus_fields(
@@ -739,7 +593,7 @@ def synoptic_cube(spec: WeatherSpec, size: int = WEATHER_SIZE) -> np.ndarray:
     """The weather's genera as a cube map (cached per process).
 
     :returns: (6, size, size, len(:data:`SYNOPTIC_CHANNELS`)) float32, the
-        layout of :func:`sky.starfield.cube_directions`
+        layout of :func:`utils.cube_map.cube_directions`
     """
     return _synoptic_cube(spec, int(size))
 
@@ -809,11 +663,8 @@ def _storm_stencil(dirs: np.ndarray, footprint: float) -> tuple:
     a, b = (v.ravel() * 0.5 for v in np.meshgrid(k, k))  # texels
     weights = np.exp(-0.5 * (a * a + b * b))
     weights /= weights.sum()
-    east = np.cross([0.0, 0.0, 1.0], dirs)
-    polar = np.linalg.norm(east, axis=1) < 1e-9
-    east[polar] = np.cross([1.0, 0.0, 0.0], dirs[polar])
-    east /= np.linalg.norm(east, axis=1, keepdims=True)
-    north = np.cross(dirs, east)
+    # x x d east at a pole (its sign following the pole's)
+    east, north = east_north_many(dirs, np.cross([1.0, 0.0, 0.0], dirs))
     out = dirs[:, None, :] + footprint * (
         a[None, :, None] * east[:, None, :] + b[None, :, None] * north[:, None, :]
     )
@@ -878,7 +729,7 @@ def coverage_map(spec: WeatherSpec, size: int = WEATHER_SIZE) -> np.ndarray:
     """The weather's convective coverage as a cube map (cached per process).
 
     :returns: (6, size, size) float32 in [0, 1], the layout of
-        :func:`sky.starfield.cube_directions`
+        :func:`utils.cube_map.cube_directions`
     """
     return np.ascontiguousarray(synoptic_cube(spec, size)[..., 0])
 
@@ -1044,7 +895,7 @@ def cirrus_cover_map(spec: WeatherSpec, size: int = CIRRUS_SIZE) -> np.ndarray:
     the high layer that holds cirrus (:attr:`genera.GeneraSpec.cirrus_weather`).
 
     :returns: (6, size, size) float32 in [0, 1], the layout of
-        :func:`sky.starfield.cube_directions`
+        :func:`utils.cube_map.cube_directions`
     """
     planet = Planet(spec.planet)
     dirs = cube_directions(size).reshape(-1, 3)

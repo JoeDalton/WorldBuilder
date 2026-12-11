@@ -19,19 +19,6 @@ from world_builder.world_file import load_planet
 # ── utils ──────────────────────────────────────────────────────────────────────
 
 
-@pytest.mark.parametrize(
-    "vector, expected",
-    [
-        ((3.0, 4.0), 5.0),
-        ((1.0, 2.0, 2.0), 3.0),
-        ((1.0, 1.0, 1.0, 1.0), 2.0),
-        (np.array([2.0, 3.0, 6.0, 0.0, 0.0]), 7.0),  # any other length
-    ],
-)
-def test_magnitude_of_every_length(vector, expected):
-    assert utils.magnitude(vector) == pytest.approx(expected)
-
-
 def test_clamp_and_powers_of_two():
     assert utils.clamp(5.0, 0.0, 1.0) == 1.0
     assert utils.clamp(-5.0, 0.0, 1.0) == 0.0

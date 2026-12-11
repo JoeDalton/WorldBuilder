@@ -42,9 +42,9 @@ import numpy as np
 from scipy import ndimage
 
 from world_builder.terrain.biomes import BIOMES
-from world_builder.terrain.chart import AzimuthalEquidistantChart, TangentFrame
-from world_builder.terrain.noise import smoothstep
 from world_builder.terrain.pngio import read_image
+from world_builder.utils.chart import AzimuthalEquidistantChart, TangentFrame
+from world_builder.utils.maths import smoothstep
 
 BLENDS = ("replace", "add", "max", "min", "flatten")
 

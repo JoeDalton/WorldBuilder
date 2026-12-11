@@ -19,6 +19,7 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.terrain.noise import native_library
+from world_builder.utils.maths import smoothstep, smoothstep01
 
 #: The field's mean, which faded octaves tend to (swell.glsl's SWELL_MEAN).
 SWELL_MEAN = 0.25
@@ -100,8 +101,7 @@ class Swell:
             return native.swell_heights(self._struct, points, depths, max_freqs)
         factor = np.ones(n)
         if self.by_depth:
-            t = np.clip((depths - self.shallow) / (self.deep - self.shallow), 0.0, 1.0)
-            factor = t * t * (3.0 - 2.0 * t)
+            factor = smoothstep(self.shallow, self.deep, depths)
         field = swell_field(self, points, max_freqs)
         return self.amplitude * factor * (field - SWELL_MEAN)
 
@@ -120,8 +120,7 @@ def swell_field(swell: Swell, points: np.ndarray, max_freqs: np.ndarray) -> np.n
 def _band(freq: float, max_freqs: np.ndarray) -> np.ndarray:
     limited = max_freqs > 0.0
     safe = np.where(limited, max_freqs, 1.0)
-    t = np.clip((2.0 * safe - 2.0 * freq) / safe, 0.0, 1.0)
-    return np.where(limited, t * t * (3.0 - 2.0 * t), 1.0)
+    return np.where(limited, smoothstep01((2.0 * safe - 2.0 * freq) / safe), 1.0)
 
 
 def _layer(q: np.ndarray, w0: np.ndarray, w1: np.ndarray) -> np.ndarray:

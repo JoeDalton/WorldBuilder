@@ -6,7 +6,7 @@
 // front fades it (cloud_cover.glsl: World.track_translucent; without a world
 // tracking it, clouds.cover.no_cover gives it none).
 
-#pragma include "../atmosphere/shaders/display.glsl"
+#pragma include "display.glsl"
 #pragma include "plasma_bolt.glsl"
 #pragma include "cloud_cover.glsl"
 

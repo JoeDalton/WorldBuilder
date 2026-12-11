@@ -48,10 +48,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import tools  # noqa: E402
 from demo_world import WorldDemo  # noqa: E402
-from world_builder.terrain.chart import (  # noqa: E402
+from world_builder.terrain.planet import Planet  # noqa: E402
+from world_builder.utils.chart import (  # noqa: E402
     dirs_from_latlon,
 )
-from world_builder.terrain.planet import Planet  # noqa: E402
 
 #: The tiny test planet's world file: no clouds, no stamps.
 TINY_WORLD = tools.WORLDS_PATH / "tiny_world.yaml"

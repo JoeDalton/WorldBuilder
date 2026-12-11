@@ -40,7 +40,8 @@ flat out vec3 vTv;
 flat out vec4 vQuat;  // body to field frame
 flat out vec4 vRock;  // radius, ice, prototype, fade (1 = whole)
 
-#pragma include "../../terrain/shaders/cube_faces.glsl"
+#pragma include "../../shaders/cube_faces.glsl"
+#pragma include "quat.glsl"
 
 const int TABLE_WIDTH = 4096;
 
@@ -51,11 +52,6 @@ vec4 fetch(sampler2D table, int i) {
 vec4 qmul(vec4 a, vec4 b) {
     return vec4(a.x * b.x - dot(a.yzw, b.yzw),
                 a.x * b.yzw + b.x * a.yzw + cross(a.yzw, b.yzw));
-}
-
-vec3 qrot(vec4 q, vec3 v) {
-    vec3 t = 2.0 * cross(q.yzw, v);
-    return v + q.x * t + cross(q.yzw, t);
 }
 
 // The turn by |w| * t about w (motion.axis_angle).

@@ -27,6 +27,7 @@ from world_builder.clouds.genera import (
 )
 from world_builder.clouds.weather import WeatherSpec
 from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils.chart import TangentFrame
 
 R = 600e3
 SHADERS = Path(__file__).parent.parent / "src/world_builder/clouds/shaders"
@@ -122,7 +123,7 @@ def test_each_stratiform_genus_fills_its_own_map():
     (genera.genus_coverage): its coverage at its centre, nothing in the
     convective coverage or another genus's map."""
     from world_builder.clouds.genera import _feature_dirs
-    from world_builder.clouds.weather import sample_cube
+    from world_builder.utils.cube_map import sample_cube
 
     spec = _spec(features=showcase_features(), background=False)
     planes = genus_planes(spec)
@@ -173,7 +174,7 @@ def test_the_stratiform_genera_fill_cube_a_a_channel_each():
 
 def test_each_cumulus_species_has_its_convective_depth():
     from world_builder.clouds.genera import _feature_dirs
-    from world_builder.clouds.weather import sample_cube
+    from world_builder.utils.cube_map import sample_cube
 
     spec = _spec(features=showcase_features(), background=False)
     planes = genus_planes(spec)
@@ -247,14 +248,13 @@ def test_a_pyrocumulus_leans_downwind():
         PYRO_LEAN,
         PYROCUMULUS,
         _feature_dirs,
-        _frame,
         pyro_rows,
     )
 
     pyro = Feature(0.0, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=3000.0, vent_radius_m=800.0)
     spec = _spec(features=(pyro,), wind=(0.6, -0.8))  # the jets' fastest, to the SE
     ((_site, _shape, lean),) = pyro_rows(spec, 12e3)
-    frame = _frame(_feature_dirs(spec)[0][1])
+    frame = TangentFrame.of(_feature_dirs(spec)[0][1])
     east, north = np.asarray(frame.east), np.asarray(frame.north)
     expected = PYRO_LEAN * 6e3 * (0.6 * east - 0.8 * north)
     assert np.asarray(lean[:3]) == pytest.approx(expected)
@@ -270,7 +270,7 @@ def test_a_pyrocumulus_anvil_is_centred_over_its_leaning_top():
         genus_planes,
         pyro_rows,
     )
-    from world_builder.sky.starfield import cube_directions
+    from world_builder.utils.cube_map import cube_directions
 
     pyro = Feature(0.0, 0.0, 6e3, PYROCUMULUS, 1.0, base_m=3000.0, vent_radius_m=800.0)
     calm, windy = (

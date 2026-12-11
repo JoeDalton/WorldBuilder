@@ -25,8 +25,8 @@ from world_builder.clouds.weather import (
     _sampler,
     genus_fields,
 )
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import Planet
+from world_builder.utils.chart import dirs_from_latlon
 from world_builder.world_file import load_planet
 
 PLANET = load_planet("earthlike")

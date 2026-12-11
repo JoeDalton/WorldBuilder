@@ -15,6 +15,7 @@ from world_builder.config import from_config, to_config
 from world_builder.sky import corona as twin
 from world_builder.sky.corona import CoronaLook
 from world_builder.sky.sun import SHADER_PATH
+from world_builder.utils.maths import smoothstep64
 
 PRELUDE = f'#pragma include "{SHADER_PATH}/corona.glsl"\n'
 #: No structure: the open field's light 1 everywhere, no helmets, no plumes
@@ -109,7 +110,7 @@ def test_the_integral_stops_where_the_envelope_ends():
     reference = np.trapezoid(r**-look.falloff_exponent, s) / twin.corona_beta(
         look.falloff_exponent
     )
-    fade = 1.0 - float(twin._smoothstep(0.7 * 3.0, 3.0, h))
+    fade = 1.0 - float(smoothstep64(0.7 * 3.0, 3.0, h))
     got = twin.corona(o, d, h, tc, look, 32)
     assert got == pytest.approx(reference * fade, rel=2e-3)
 

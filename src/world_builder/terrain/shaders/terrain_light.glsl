@@ -6,10 +6,10 @@
 // anything else.
 
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "../../clouds/shaders/cloud_field.glsl"
-#pragma include "cube_faces.glsl"
-#pragma include "object_light.glsl"
+#pragma include "../../shaders/cube_faces.glsl"
+#pragma include "../../shaders/object_light.glsl"
 #pragma include "../../shaders/lightning_light.glsl"
 
 uniform vec3  uCamPos;            // the main camera, render frame
@@ -190,6 +190,5 @@ vec4 surfaceColour(vec3 C, vec3 relPos, vec3 L) {
     float dist = length(relPos);
     C = applyAtmospheres(C, relPos / max(dist, 1e-3), dist, L);
     C *= uExposure;
-    return vec4(uTonemap == 1 ? aces_tonemap(C)
-                              : pow(clamp(C, 0.0, 1.0), vec3(1.0 / 2.2)), 1.0);
+    return vec4(displayEncode(C, uTonemap), 1.0);
 }

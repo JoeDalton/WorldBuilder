@@ -35,15 +35,14 @@ from world_builder.clouds.weather import (
     coverage_map,
     coverage_to_shift,
     orographic,
-    sample_cube,
     shift_table,
     synoptic_cube,
     weather_cube,
 )
-from world_builder.sky.starfield import cube_directions
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon
 from world_builder.terrain.cubesphere import face_dirs
 from world_builder.terrain.planet import Planet, PlanetSpec
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon
+from world_builder.utils.cube_map import cube_directions, sample_cube
 from world_builder.world_file import load_planet
 
 R = 600e3

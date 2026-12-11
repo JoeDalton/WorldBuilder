@@ -8,19 +8,19 @@ import math
 import numpy as np
 import pytest
 
-from world_builder.terrain.chart import (
-    AzimuthalEquidistantChart,
-    dirs_from_latlon,
-    latlon,
-)
 from world_builder.terrain.noise import (
     fbm,
     octave_weight,
     ridged,
     simplex3,
-    smoothstep,
     warp,
 )
+from world_builder.utils.chart import (
+    AzimuthalEquidistantChart,
+    dirs_from_latlon,
+    latlon,
+)
+from world_builder.utils.maths import smoothstep
 
 
 @pytest.fixture(scope="module")

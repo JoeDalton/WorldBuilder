@@ -6,7 +6,7 @@
 // weather field shifts the fbm by direction, and far away the deck is the
 // weather's expected coverage.
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "cloud_field.glsl"
 #pragma include "cloud_shading.glsl"
 // Premultiplied "over". See docs/source/clouds.md.
@@ -118,14 +118,7 @@ void main() {
         return;
     }
     vec3 sunlight, skylight, twilight;
-    planetCloudLight(uOwnAtmosphere, samplePos, sunlight, skylight, twilight);
-    // Other bodies eclipsing the sun.
-    float eclipse = eclipseVisibility(samplePos - camPos, sunDir, uShadowSelf);
-    sunlight *= eclipse
-              * terrainShadow(normalize(samplePos), length(samplePos) - planetRadius)
-              * ringVisibility(samplePos - camPos, sunDir);
-    twilight *= eclipse;
-    skylight *= mix(ECLIPSE_SKY_FLOOR, 1.0, eclipse);
+    cloudSunAndSky(uOwnAtmosphere, camPos, samplePos, sunlight, skylight, twilight);
     vec3 colour = cloudRadianceAt(uDeckGenus, f, samplePos, density, V, shading,
                                   farCoverage, sunlight, skylight, twilight,
                                   genusWeatherAt(uDeckGenus, normalize(samplePos)).gba);

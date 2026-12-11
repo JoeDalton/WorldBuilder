@@ -53,7 +53,7 @@ from world_builder.lightning_light import (
 )
 from world_builder.ocean.lava_light import LavaLight
 from world_builder.plasma import BoltShape, PlasmaBolts
-from world_builder.terrain.chart import TangentFrame
+from world_builder.utils.chart import TangentFrame
 
 if TYPE_CHECKING:
     from world_builder.depth import ReversedDepthCamera

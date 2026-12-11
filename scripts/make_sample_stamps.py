@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from world_builder.terrain.pngio import write_png
+from world_builder.utils.maths import smoothstep
 
 STAMPS_PATH = Path(__file__).resolve().parents[1] / "src/world_builder/worlds/stamps"
 
@@ -101,19 +102,19 @@ def cliff_lake(n: int = 1024) -> tuple[np.ndarray, np.ndarray]:
     d = q - 1.0  # distance from the shore, in lake radii
     degrees = np.degrees(angle)
     # 1 along the northern arc of the shore, tapering at both ends.
-    cliff = _smoothstep(5.0, 30.0, degrees) * (1.0 - _smoothstep(150.0, 175.0, degrees))
+    cliff = smoothstep(5.0, 30.0, degrees) * (1.0 - smoothstep(150.0, 175.0, degrees))
 
     noise = (tileable_noise(n, 1.8, seed=11) - 0.5) * 0.035  # about +-10 m
-    land_noise = noise * _smoothstep(0.0, 0.02, d)  # keep the waterline exact
-    gentle = 0.1 + 0.25 * _smoothstep(0.0, 0.9, d) + land_noise
+    land_noise = noise * smoothstep(0.0, 0.02, d)  # keep the waterline exact
+    gentle = 0.1 + 0.25 * smoothstep(0.0, 0.9, d) + land_noise
     plateau = (
         0.62
-        + 0.06 * _smoothstep(0.0, 0.25, d)
-        - 0.30 * _smoothstep(0.35, 1.3, d)
+        + 0.06 * smoothstep(0.0, 0.25, d)
+        - 0.30 * smoothstep(0.35, 1.3, d)
         + land_noise
     )
     # Three pixels from waterline to the top: about 300 m over 15 m.
-    rise = cliff * _smoothstep(0.0, 0.006, d)
+    rise = cliff * smoothstep(0.0, 0.006, d)
     land = gentle + rise * (plateau - gentle)
     # Under the cliff the bed stays deep to within metres of the wall.
     bed = 0.1 * np.clip(q, 0.0, 1.0) ** (2.0 + 200.0 * cliff)
@@ -122,11 +123,6 @@ def cliff_lake(n: int = 1024) -> tuple[np.ndarray, np.ndarray]:
     paint = np.zeros((n, n, 3), dtype=np.uint8)
     paint[(cliff > 0.5) & (d > 0.04) & (d < 1.0)] = (46, 107, 46)
     return height, paint
-
-
-def _smoothstep(edge0, edge1, x):
-    t = np.clip((x - edge0) / (edge1 - edge0), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
 
 
 if __name__ == "__main__":

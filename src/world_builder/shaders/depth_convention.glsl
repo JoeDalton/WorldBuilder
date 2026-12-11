@@ -59,6 +59,21 @@ float depthFarNdc() {
     return uDepthMode == DEPTH_STANDARD ? 1.0 : 0.0;
 }
 
+// A clip-space point (ndc: x, y and z over w) back through clipToSpace (the
+// view's inverse projection, to whichever space): the point there.
+vec3 depthUnproject(mat4 clipToSpace, vec3 ndc) {
+    vec4 p = clipToSpace * vec4(ndc, 1.0);
+    return p.xyz / p.w;
+}
+
+// The unit direction of a pixel's ray (ndc: its x, y) in clipToSpace's
+// space: from its near plane to depthFarNdc's plane.
+vec3 depthViewRay(mat4 clipToSpace, vec2 ndc) {
+    vec4 near = clipToSpace * vec4(ndc, depthNearZ(), 1.0);
+    vec4 far = clipToSpace * vec4(ndc, depthFarNdc(), 1.0);
+    return normalize(far.xyz / far.w - near.xyz / near.w);
+}
+
 // A depth texel's clip-space z (over w), in that same space: the texel
 // itself under clip control (exact: a float buffer's precision kept), else
 // OpenGL's window remap undone.

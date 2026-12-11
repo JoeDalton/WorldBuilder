@@ -76,8 +76,7 @@ float swellBand(float freq, float maxFreq) {
     if (maxFreq <= 0.0) {
         return 1.0;
     }
-    float t = clamp((2.0 * maxFreq - 2.0 * freq) / maxFreq, 0.0, 1.0);
-    return t * t * (3.0 - 2.0 * t);
+    return smoothstep(0.0, 1.0, (2.0 * maxFreq - 2.0 * freq) / maxFreq);
 }
 
 // The swell field at a planet-frame point P (metres), in [0, 1], its octaves

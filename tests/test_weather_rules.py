@@ -11,8 +11,8 @@ from world_builder.clouds.synoptic import Scales
 from world_builder.clouds.synoptic.fronts import fronts
 from world_builder.clouds.synoptic.rules import LAYERS, apply_systems
 from world_builder.clouds.synoptic.systems import Kind, SynopticObject
-from world_builder.terrain.chart import dirs_from_latlon
 from world_builder.terrain.planet import PlanetSpec
+from world_builder.utils.chart import dirs_from_latlon
 
 EARTH = PlanetSpec("e", radius_m=6.371e6, day_length_h=23.934)
 SCALES = Scales.from_planet(EARTH)
@@ -137,12 +137,8 @@ def test_interfaces_unchanged():
         genus_cube,
         genus_planes,
     )
-    from world_builder.clouds.weather import (
-        SHIFT_TABLE_SIZE,
-        WeatherSpec,
-        sample_cube,
-        weather_cube,
-    )
+    from world_builder.clouds.weather import SHIFT_TABLE_SIZE, WeatherSpec, weather_cube
+    from world_builder.utils.cube_map import sample_cube
     from world_builder.world_file import load_planet
 
     weather = WeatherSpec(load_planet("earthlike"))
@@ -200,10 +196,10 @@ def test_system_layers_carry_the_mesoscale_texture():
     from world_builder.clouds.weather import (
         SYNOPTIC_CHANNELS,
         WeatherSpec,
-        sample_cube,
         synoptic_cube,
     )
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.utils.chart import TangentFrame
+    from world_builder.utils.cube_map import sample_cube
     from world_builder.world_file import load_planet
 
     weather = WeatherSpec(load_planet("earthlike"))

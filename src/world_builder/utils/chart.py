@@ -7,7 +7,7 @@ the sideways stretch is c^2/6 at angular distance c (0.12 % at 50 km on a
 600 km planet). Stamps and paints are each defined in their own chart; level
 files give positions in chart metres around lat 0, lon 0; the
 demo's ocean is anchored to the ground through one. The terrain itself is
-sampled on the cube-sphere (:mod:`cubesphere`), not on a chart.
+sampled on the cube-sphere (:mod:`world_builder.terrain.cubesphere`), not on a chart.
 
 All of it is float64 numpy: at 500 km from the origin, float32 cannot even
 resolve a metre.
@@ -49,6 +49,17 @@ class TangentFrame:
         east = np.array([-math.sin(lon), math.cos(lon), 0.0])
         north = np.cross(up, east)
         return cls(up=up, east=east, north=north)
+
+    @classmethod
+    def of(cls, direction: ArrayLike) -> TangentFrame:
+        """:returns: the frame at *direction* (any length): :meth:`at` its
+        latitude and longitude, to rounding (east +y at a pole, as there)"""
+        up = np.asarray(direction, dtype=np.float64)
+        up = up / np.linalg.norm(up)
+        east = np.array([-up[1], up[0], 0.0])
+        across = math.hypot(up[0], up[1])
+        east = east / across if across > 0.0 else np.array([0.0, 1.0, 0.0])
+        return cls(up=up, east=east, north=np.cross(up, east))
 
 
 def latlon(dirs: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

@@ -48,11 +48,8 @@ from world_builder.clouds.noise import (
     with_threshold,
     worley_volume,
 )
-from world_builder.clouds.weather import (
-    sample_cube,
-    sample_cube_smooth,
-)
 from world_builder.terrain.cubesphere import CubeGrid
+from world_builder.utils.cube_map import sample_cube, sample_cube_smooth
 
 if TYPE_CHECKING:
     pass

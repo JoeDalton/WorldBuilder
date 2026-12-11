@@ -1,10 +1,13 @@
 // Sunlight and sky light on an opaque surface, as the terrain lights its
 // ground: shared by the terrain (terrain_frag.glsl) and the objects drawn
 // in its light. Linear radiance in, before the exposure and the tonemap
-// (display.glsl's aces_tonemap). Include once per shader with
-// #pragma include.
+// (display.glsl's aces_tonemap). Include with #pragma
+// include (guarded: once per shader).
 
-#pragma include "../../shaders/sun_light.glsl"
+#ifndef OBJECT_LIGHT_GLSL
+#define OBJECT_LIGHT_GLSL
+
+#pragma include "sun_light.glsl"
 
 // The light a surface sends to the camera: Lambert and a gloss highlight
 // from the roughness under the sun, and the sky light from above.
@@ -25,6 +28,8 @@ vec3 objectLight(vec3 albedo, vec3 N, float roughness, float ao, vec3 up, vec3 L
     float lambert = sphereLightCosine(dot(N, L), sunSinRadius()) * sunDay;
     float gloss = 1.0 - roughness;
     float specular = gloss * gloss * 0.3 * pow(max(dot(N, H), 0.0), mix(8.0, 96.0, gloss));
-    return albedo * (sunlight * lambert + skylight * (0.55 + 0.45 * dot(N, up)) * ao)
+    return albedo * (sunlight * lambert + skylight * skyFacing(N, up) * ao)
            + sunlight * specular * lambert;
 }
+
+#endif  // OBJECT_LIGHT_GLSL

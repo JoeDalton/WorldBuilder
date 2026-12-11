@@ -11,11 +11,12 @@ import math
 
 import numpy as np
 
-from world_builder.clouds.synoptic.fields import frame, pressure
+from world_builder.clouds.synoptic.fields import POLE_EAST, pressure
 from world_builder.clouds.synoptic.fronts import fronts_in_radii
 from world_builder.clouds.synoptic.jets import jet_lat
 from world_builder.clouds.synoptic.systems import Kind, intensity, position
-from world_builder.terrain.chart import dirs_from_latlon, latlon
+from world_builder.utils.chart import dirs_from_latlon, latlon
+from world_builder.utils.maths import east_north
 
 #: Isobars every this many hPa.
 ISOBAR_STEP = 4.0
@@ -99,7 +100,7 @@ def _to_dirs(obj, t: float, points: np.ndarray, radius: float) -> np.ndarray:
     """A low's local (along, poleward) points, in its radii, as directions."""
     lat, lon = position(obj, t)
     centre = dirs_from_latlon(lat, lon)[0]
-    east, north = frame(centre)
+    east, north = east_north(centre, POLE_EAST)
     h = 1.0 if lat >= 0.0 else -1.0
     c, s = math.cos(obj.heading), math.sin(obj.heading)
     ahead = c * east + s * north

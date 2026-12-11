@@ -38,13 +38,13 @@ from world_builder.clouds.genera import HIGH_SLAB, PYROCUMULUS, Feature, GeneraS
 from world_builder.clouds.motion import CloudWind
 from world_builder.clouds.synoptic.presets import Preset, WeatherPin
 from world_builder.clouds.weather import WeatherSpec, derived_seed
-from world_builder.terrain.chart import TangentFrame, dirs_from_latlon
 from world_builder.terrain.planet import (
     ClimateParams,
     HumidityParams,
     PlanetSpec,
     TemperatureParams,
 )
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon
 
 __all__ = [
     "GENERA_CAPS",

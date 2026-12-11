@@ -1,11 +1,14 @@
 // Linear radiance to display colour: the tonemap the terrain, the sky, the
-// stars and the clouds share. Include once per shader with #pragma include.
+// stars and the clouds share. Include with #pragma include (guarded: once per shader).
+
+#ifndef DISPLAY_GLSL
+#define DISPLAY_GLSL
 
 // The ACES fit's toe (Hill's RRT + ODT) crushes everything under v = 0.00325
 // to black, and the 1/2.2 gamma makes the curve all but vertical just above:
 // a dim gradient (a glare's edge, a nebula's) showed a hard edge where it
 // crossed it. Under ACES_TOE the curve is a power of v instead, of the same
-// value and slope there: from 0, with no step (ocean.py's twin; aces_inverse,
+// value and slope there: from 0, with no step (utils/display.py's twin; aces_inverse,
 // below, undoes it).
 const float ACES_TOE = 0.01;
 const float ACES_TOE_VALUE = 0.0010525346409898456;  // the fit's a / b at ACES_TOE
@@ -58,6 +61,12 @@ vec3 displayColour(vec3 colour) {
     return keep > 0.0 ? mix(display, keptHue(colour, peak), keep) : display;
 }
 
+// Linear light (after the exposure) to the display: the tonemap
+// (tonemap == 1: the world's uTonemap), or the plain gamma encoding.
+vec3 displayEncode(vec3 colour, int tonemap) {
+    return tonemap == 1 ? aces_tonemap(colour) : pow(clamp(colour, 0.0, 1.0), vec3(1.0 / 2.2));
+}
+
 // The exact inverse of aces_tonemap (before its exposure): display colour back to
 // the linear light it came from. A display of 1 decodes to ~25, so the
 // clamped highlights stay bright.
@@ -90,3 +99,32 @@ vec3 aces_inverse(vec3 display) {
 vec3 displayAddLight(vec3 display, vec3 light) {
     return displayColour(aces_inverse(display) + light);
 }
+
+// The inverse of displayColour, which the reflection's clouds
+// and sky are written by (the sky's keeps its hue the same way): display
+// colour back to linear light (after exposure). Per channel (aces_inverse)
+// where the brightest channel decodes below KEEP_HUE_FROM; above, the hue
+// kept, the colour's peak from its brightest channel (grey maps to grey) and
+// its ratios from the display's; between, mixed as the encoder mixes, then
+// one correction by the colour encoded again. Per channel throughout, a lit
+// cloud's slight warmth (display red 0.95 against blue 0.85) came back as a
+// red twice its blue, near 1 where that curve is steep: the clouds'
+// reflection orange at noon. Worst error a few percent (utils/display.py's
+// display_inverse on the CPU).
+vec3 displayInverse(vec3 display) {
+    vec3 linear = aces_inverse(display);
+    float top = max(max(display.r, display.g), display.b);
+    if (top <= 0.0) {
+        return linear;
+    }
+    float peak = aces_inverse(vec3(top)).g;
+    float keep = smoothstep(KEEP_HUE_FROM, KEEP_HUE_TO, peak);
+    if (keep <= 0.0) {
+        return linear;
+    }
+    linear = mix(linear, peak * pow(display / top, vec3(2.2)), keep);
+    vec3 again = displayColour(linear);
+    return linear * pow(max(display, vec3(1e-4)) / max(again, vec3(1e-4)), vec3(2.2));
+}
+
+#endif  // DISPLAY_GLSL

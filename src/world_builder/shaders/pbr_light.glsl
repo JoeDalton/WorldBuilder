@@ -3,16 +3,19 @@
 // tiers of ModelSettings.shading, world_builder.objects). simplepbr's BRDF
 // (panda3d-simplepbr 0.13, after Khronos' glTF-Sample-Viewer): GGX
 // distribution, height-correlated Smith-GGX visibility, Schlick's Fresnel;
-// glTF's metal and roughness. Include once per shader with #pragma include.
+// glTF's metal and roughness. Include with #pragma include (guarded: once per shader).
 //
 // In the world's units, not simplepbr's: objectLight (object_light.glsl)
 // lights a white Lambert surface to the sunlight itself (no 1/pi), so the
 // diffuse term here drops its 1/pi and the specular term takes pi: a rough
 // dielectric is as bright as the terrain lights it.
 
-#pragma include "../../shaders/sun_light.glsl"
+#ifndef PBR_LIGHT_GLSL
+#define PBR_LIGHT_GLSL
 
-const float PBR_PI = 3.141592653589793;
+#pragma include "sun_light.glsl"
+#pragma include "constants.glsl"
+
 // Filament's floor: a mirror-like metal's sun glint stays a few pixels.
 const float PBR_MIN_ROUGHNESS = 0.045;
 const vec3  PBR_F0 = vec3(0.04);  // a dielectric's reflectance head-on
@@ -37,7 +40,7 @@ PbrSurface pbrSurface(vec3 albedo, float metallic, float roughness, float ao) {
 float pbrDistribution(float NoH, float a) {
     float a2 = a * a;
     float f = NoH * NoH * (a2 - 1.0) + 1.0;
-    return a2 / (PBR_PI * f * f);
+    return a2 / (WB_PI * f * f);
 }
 
 // Smith-GGX, height-correlated: G / (4 N.L N.V).
@@ -47,6 +50,12 @@ float pbrVisibility(float NoL, float NoV, float a) {
     float ggxl = NoV * sqrt(NoL * NoL * (1.0 - a2) + a2);
     float ggx = ggxv + ggxl;
     return ggx > 0.0 ? 0.5 / ggx : 0.0;
+}
+
+// Schlick's Fresnel: the reflectance f0 head on, 1 grazing (cosTheta: the
+// view's cosine to the normal, in [0, 1]).
+float schlick(float f0, float cosTheta) {
+    return f0 + (1.0 - f0) * pow(1.0 - cosTheta, 5.0);
 }
 
 // Schlick, its power by a spherical gaussian (simplepbr's).
@@ -85,7 +94,7 @@ vec3 pbrSunSpecular(PbrSurface s, vec3 N, vec3 L, vec3 V, vec3 sunlight) {
     float kept = a / sunWidenedA(a, sinRadius);
     vec3 F = pbrFresnel(s.f0, clamp(dot(V, H), 0.0, 1.0));
     float DV = pbrDistribution(clamp(dot(N, H), 0.0, 1.0), a) * pbrVisibility(NoL, NoV, a);
-    return F * (DV * PBR_PI * kept * kept) * sunlight * NoL;
+    return F * (DV * WB_PI * kept * kept) * sunlight * NoL;
 }
 
 vec3 pbrSun(PbrSurface s, vec3 N, vec3 L, vec3 V, vec3 sunlight) {
@@ -117,7 +126,7 @@ vec3 pbrEnvSpecular(PbrSurface s, vec3 N, vec3 V, vec3 env) {
 // the environment env (the light along the reflected ray) reflected; the
 // occlusion on both.
 vec3 pbrAmbient(PbrSurface s, vec3 N, vec3 V, vec3 up, vec3 skylight, vec3 env) {
-    return s.diffuse * skylight * (0.55 + 0.45 * dot(N, up)) * s.ao
+    return s.diffuse * skylight * skyFacing(N, up) * s.ao
            + pbrEnvSpecular(s, N, V, env);
 }
 
@@ -147,3 +156,5 @@ vec3 pbrNormalTexel(vec3 texel) {
     }
     return n;
 }
+
+#endif  // PBR_LIGHT_GLSL

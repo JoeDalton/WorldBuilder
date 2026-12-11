@@ -7,20 +7,20 @@
 // The body of every shading tier (ModelSettings.shading): an entry file
 // (model_<tier>.frag) defines the tier's features and includes it.
 //   (none)                as the terrain lights its ground (objectLight)
-//   MODEL_PBR             metal and roughness (terrain/shaders/pbr_light.glsl), emission
+//   MODEL_PBR             metal and roughness (shaders/pbr_light.glsl), emission
 //   MODEL_NORMAL_MAP      the models' normal maps
 //   MODEL_SKY_REFLECTION  the sky reflected from the sky-view table
 //   MODEL_FULL            glTF's occlusion maps, the sky's reflection
 //                         blurred by the roughness, the ground's bounce
 
 #pragma include "../../atmosphere/shaders/atmosphere.glsl"
-#pragma include "../../atmosphere/shaders/display.glsl"
+#pragma include "../../shaders/display.glsl"
 #pragma include "../../clouds/shaders/cloud_field.glsl"
-#pragma include "../../terrain/shaders/object_light.glsl"
+#pragma include "../../shaders/object_light.glsl"
 #pragma include "model_light.glsl"
 #pragma include "../../shaders/lightning_light.glsl"
 #ifdef MODEL_PBR
-#pragma include "../../terrain/shaders/pbr_light.glsl"
+#pragma include "../../shaders/pbr_light.glsl"
 #endif
 #ifdef MODEL_SKY_REFLECTION
 #pragma include "../../atmosphere/shaders/sky_view.glsl"
@@ -186,7 +186,7 @@ void main() {
                               p3d_Material.roughness * metalRough.g, ao);
     vec3 R = reflect(-V, N);
     // The environment: the sky light, as on a surface facing the ray.
-    vec3 env = skylight * (0.55 + 0.45 * dot(R, up));
+    vec3 env = skylight * skyFacing(R, up);
 #ifdef MODEL_FULL
     // And the ground's, below.
     vec3 ground = groundLight(up, L, skylight);

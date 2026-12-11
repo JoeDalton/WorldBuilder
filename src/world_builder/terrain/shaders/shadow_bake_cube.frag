@@ -1,4 +1,6 @@
 #version 330
+#pragma include "../../shaders/constants.glsl"
+#pragma include "shadow_bake.glsl"
 // The mountains' shadow ceiling, baked on the GPU for one sun: one cube
 // face per card (world_builder.terrain.shadow_bake.CeilingBake). Each texel
 // marches toward the sun over the ground (shadow_map.march_ceiling is the
@@ -24,7 +26,6 @@ out vec4 fragColour;
 
 const float NO_CEILING = -1.0e5;   // shadow_map.NO_CEILING
 const float FULL_SHADOW = 1.0e5;   // shadow_map.FULL_SHADOW
-const float HALF_PI = 1.5707963267948966;
 
 // sky.starfield._FACES: (major, s, t) per face, OpenGL order.
 const vec3 MAJOR[6] = vec3[6](vec3(1, 0, 0), vec3(-1, 0, 0), vec3(0, 1, 0),
@@ -61,10 +62,7 @@ void main() {
                 break;
             }
             vec3 node = cos(angle) * d + sin(angle) * toward;
-            // shadow_map.ray_gain: r (sin z / sin(z - a) - 1), without the
-            // cancellation: 2 cos(z - a/2) sin(a/2) / sin(z - a).
-            float gain = lifted * 2.0 * cos(zenith - 0.5 * angle) * sin(0.5 * angle)
-                       / max(sin(zenith - angle), 1e-9);
+            float gain = rayGain(lifted, zenith, angle);
             float candidate = texture(uHeights, node).r - gain;
             if (candidate > ceiling) {
                 ceiling = candidate;
@@ -72,7 +70,7 @@ void main() {
             }
             // Past the ray's lowest point, nothing can rise above it.
             float highest = angle < uReach ? nearTop : top;
-            if (angle >= 2.0 * (zenith - HALF_PI) && highest - gain <= ceiling) {
+            if (angle >= 2.0 * (zenith - 0.5 * WB_PI) && highest - gain <= ceiling) {
                 break;
             }
         }

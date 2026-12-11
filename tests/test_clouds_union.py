@@ -372,8 +372,8 @@ def test_a_genus_inside_another_s_slab_renders(window, mid_genus):
     from world_builder.clouds.cloud import CloudSettings
     from world_builder.clouds.planet import PlanetClouds
     from world_builder.depth import ReversedDepthCamera, planet_far
-    from world_builder.terrain.chart import TangentFrame
     from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.utils.chart import TangentFrame
 
     executor = ChunkExecutor(backend="inline", inline_budget=64)
     clouds = PlanetClouds(

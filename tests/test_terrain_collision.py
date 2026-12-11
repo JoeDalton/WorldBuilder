@@ -23,11 +23,11 @@ from panda3d.core import (
 from timing import unbudgeted
 
 from world_builder.terrain.biomes import BIOMES
-from world_builder.terrain.chart import AzimuthalEquidistantChart, TangentFrame
 from world_builder.terrain.chunkgen import QUADS, VERTS, generate_chunk
 from world_builder.terrain.native import NativeCollisionError, NativeTerrain, _binding
 from world_builder.terrain.planet import Planet
 from world_builder.terrain.query import TerrainQuery
+from world_builder.utils.chart import AzimuthalEquidistantChart, TangentFrame
 from world_builder.world_file import load_planet
 
 #: The home planet's reference point: a coast, with a range to the south.

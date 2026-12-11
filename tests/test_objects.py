@@ -39,7 +39,6 @@ from panda3d.core import (
 )
 
 from world_builder.atmosphere import AtmosphereParams, Atmospheres
-from world_builder.clouds.weather import sample_cube
 from world_builder.lights import TrackedLights
 from world_builder.objects import (
     GROUND_ALBEDO,
@@ -56,11 +55,11 @@ from world_builder.objects import (
     model_shader,
     unmark_model,
 )
-from world_builder.ocean import aces_tonemap
 from world_builder.shadows import SUN_ANGULAR_RADIUS, Shadows
-from world_builder.sky.starfield import cube_directions
 from world_builder.sun import representative_point, widened_a
 from world_builder.terrain.shadow_map import terrain_visibility
+from world_builder.utils.cube_map import cube_directions, sample_cube
+from world_builder.utils.display import aces_tonemap
 
 SRC = Path(__file__).parents[1] / "src/world_builder"
 R = 600e3

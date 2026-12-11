@@ -22,13 +22,9 @@ import numpy as np
 from numpy.typing import ArrayLike
 
 from world_builder.asteroids.distributions import Distribution, interpolate
+from world_builder.utils.maths import smoothstep01
 
 # ── extent ────────────────────────────────────────────────────────────────
-
-
-def _smoothstep01(t: np.ndarray) -> np.ndarray:
-    t = np.clip(t, 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
 
 
 @dataclass(frozen=True)
@@ -55,9 +51,9 @@ class Box:
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         if self.edge_m > 0.0:
             e = self.edge_m
-            sx = _smoothstep01((hx - np.abs(x)) / e)
-            sy = _smoothstep01((hy - np.abs(y)) / e)
-            sz = _smoothstep01((hz - np.abs(z)) / e)
+            sx = smoothstep01((hx - np.abs(x)) / e)
+            sy = smoothstep01((hy - np.abs(y)) / e)
+            sz = smoothstep01((hz - np.abs(z)) / e)
             return sx * sy * sz
         inside = (np.abs(x) <= hx) & (np.abs(y) <= hy) & (np.abs(z) <= hz)
         return inside.astype(np.float64)
@@ -85,13 +81,13 @@ class Sphere:
         x, y, z = p[:, 0], p[:, 1], p[:, 2]
         d = np.sqrt(x * x + y * y + z * z)
         if self.edge_m > 0.0:
-            return _smoothstep01((self.radius_m - d) / self.edge_m)
+            return smoothstep01((self.radius_m - d) / self.edge_m)
         return (d <= self.radius_m).astype(np.float64)
 
     def volume(self) -> float:
         r = np.linspace(0.0, self.radius_m, 4097)
-        t = np.clip((self.radius_m - r) / max(self.edge_m, 1e-300), 0.0, 1.0)
-        profile = t * t * (3.0 - 2.0 * t) if self.edge_m > 0.0 else np.ones_like(r)
+        t = (self.radius_m - r) / max(self.edge_m, 1e-300)
+        profile = smoothstep01(t) if self.edge_m > 0.0 else np.ones_like(r)
         return float(np.trapezoid(4.0 * math.pi * r * r * profile, r))
 
 
@@ -147,7 +143,7 @@ class Annulus:
         rho = np.asarray(rho, dtype=np.float64)
         if self.radial_edge_m > 0.0:
             e = self.radial_edge_m
-            r = _smoothstep01((rho - self.inner_m) / e) * _smoothstep01(
+            r = smoothstep01((rho - self.inner_m) / e) * smoothstep01(
                 (self.outer_m - rho) / e
             )
         else:
@@ -162,7 +158,7 @@ class Annulus:
         z = np.asarray(z, dtype=np.float64)
         h = 0.5 * self.thickness_m
         if self.edge_m > 0.0:
-            return _smoothstep01((h - np.abs(z)) / self.edge_m)
+            return smoothstep01((h - np.abs(z)) / self.edge_m)
         return (np.abs(z) <= h).astype(np.float64)
 
     def volume(self) -> float:

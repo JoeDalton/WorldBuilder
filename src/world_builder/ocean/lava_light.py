@@ -26,7 +26,7 @@ crater).
 The small ones are splatted in by area with a Gaussian a texel wide. Each
 coarser level is the one before averaged over its texels, on padded cube
 grids, so the blur is seamless across the faces' edges
-(:func:`clouds.weather.sample_padded_cube`).
+(:func:`utils.cube_map.sample_padded_cube`).
 """
 
 from __future__ import annotations
@@ -37,6 +37,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
+
+from world_builder.utils.cube_map import padded_cube_directions
+from world_builder.utils.maths import fibonacci_sphere
 
 if TYPE_CHECKING:
     from panda3d.core import Texture
@@ -94,21 +97,6 @@ def texel_m(radius_m: float, size: int = LAVA_LIGHT_SIZE) -> float:
     return 2.0 * radius_m / size
 
 
-def _padded_dirs(size: int, offset: tuple[float, float] = (0.0, 0.0)) -> np.ndarray:
-    """:func:`sky.starfield.padded_cube_directions` moved by *offset* texels
-    (s, t)."""
-    from world_builder.sky.starfield import CUBE_FACES
-
-    s = (np.arange(-1, size + 1) + 0.5 + offset[0]) / size * 2.0 - 1.0
-    t = (np.arange(-1, size + 1) + 0.5 + offset[1]) / size * 2.0 - 1.0
-    tc, sc = np.meshgrid(t, s, indexing="ij")
-    out = np.empty((6, size + 2, size + 2, 3))
-    for face, (major, s_axis, t_axis) in enumerate(CUBE_FACES):
-        d = major + sc[..., None] * s_axis + tc[..., None] * t_axis
-        out[face] = d / np.linalg.norm(d, axis=-1, keepdims=True)
-    return out
-
-
 def _features(spec: PlanetSpec) -> list[tuple[np.ndarray, float]]:
     """:returns: the small lava's [(direction, area m^2)]: the rivers' steps,
     the crater lakes"""
@@ -157,13 +145,12 @@ def lava_share_cube(spec: PlanetSpec, size: int = LAVA_LIGHT_SIZE) -> np.ndarray
 
     :param spec: the planet (resolved: its rivers traced)
     :returns: (6, size, size, LIGHT_LEVELS) float32 in [0, 1], the layout of
-        :func:`sky.starfield.cube_directions`
+        :func:`utils.cube_map.cube_directions`
     """
-    from world_builder.clouds.weather import sample_padded_cube
-    from world_builder.sky.starfield import cube_directions
+    from world_builder.utils.cube_map import cube_directions, sample_padded_cube
 
     planet = spec.evaluator()
-    dirs = _padded_dirs(size)
+    dirs = padded_cube_directions(size)
     elevation = planet.sample_dirs(
         dirs.reshape(-1, 3), min_wavelength=texel_m(spec.radius_m, size)
     )[0].reshape(dirs.shape[:-1])
@@ -179,7 +166,7 @@ def lava_share_cube(spec: PlanetSpec, size: int = LAVA_LIGHT_SIZE) -> np.ndarray
         # quarters
         level = np.mean(
             [
-                sample_padded_cube(level, _padded_dirs(n, o).reshape(-1, 3))
+                sample_padded_cube(level, padded_cube_directions(n, o).reshape(-1, 3))
                 for o in ((-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25))
             ],
             axis=0,
@@ -203,11 +190,7 @@ def lava_light_colour(look: LavaLook, radius_m: float, exposure: float) -> np.nd
     from world_builder.magma import LUMINANCE, heat, light, magma_inputs
 
     inputs = magma_inputs(look.magma, radius_m, look.emission_gain * exposure)
-    golden = math.pi * (3.0 - math.sqrt(5.0))
-    k = np.arange(2048) + 0.5
-    z = 1.0 - 2.0 * k / 2048
-    r = np.sqrt(1.0 - z * z)
-    normals = np.stack([r * np.cos(golden * k), r * np.sin(golden * k), z], axis=-1)
+    normals = fibonacci_sphere(2048)
     scales = len(look.magma.scales)
     h, column = heat(normals * radius_m, normals, radius_m, scales, 0.0, inputs)
     hue = light(h, column, scales, inputs).mean(axis=0)

@@ -168,7 +168,7 @@ def test_shader_sources():
     for column in ("bolt_along", "bolt_ribbon", "bolt_branch"):
         assert f"in vec{3 if column == 'bolt_along' else 2} {column};" in vert
     # aces_inverse moved to display.glsl (displayAddLight uses it)
-    display = (SRC / "atmosphere" / "shaders" / "display.glsl").read_text()
+    display = (SRC / "shaders" / "display.glsl").read_text()
     sea = (SRC / "ocean" / "shaders" / "sea.glsl").read_text()
     assert "vec3 aces_inverse(vec3 display)" in display
     assert "vec3 aces_inverse(vec3 display)" not in sea

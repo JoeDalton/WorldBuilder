@@ -116,12 +116,6 @@ float depthWeight(float other, float own) {
     return r3 * r3;
 }
 
-vec3 rayDir(vec2 ndc) {
-    vec4 near = uClipToRel * vec4(ndc, depthNearZ(), 1.0);
-    vec4 far = uClipToRel * vec4(ndc, depthFarNdc(), 1.0);
-    return normalize(far.xyz / far.w - near.xyz / near.w);
-}
-
 // Where the point along this pixel's ray at distance km was in the last
 // frame's view, as a texel coordinate of the history; false off it.
 bool reproject(vec3 dir, float km, out vec2 at) {
@@ -165,7 +159,7 @@ void main() {
             }
         }
         vec2 clearAt = vec2(0.0);
-        vec3 clearDir = rayDir((vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
+        vec3 clearDir = depthViewRay(uClipToRel, (vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0);
         if (anyCloud <= 0.0 && reproject(clearDir, 0.0, clearAt)
             && texture(uHistory, clearAt / vec2(textureSize(uHistory, 0))).a <= 0.0) {
             fragColour = vec4(0.0);
@@ -247,7 +241,7 @@ void main() {
     vec4 hi = mean + CLAMP_SIGMA * sigma;
 
     vec2 ndc = (vec2(pixel) + 0.5) / uViewSize * 2.0 - 1.0;
-    vec3 dir = rayDir(ndc);
+    vec3 dir = depthViewRay(uClipToRel, ndc);
     // Reprojected by this frame's distance first, then by the history's own
     // there (the pixel's cloud as it was): an edge keeps its place.
     vec2 at = vec2(0.0);

@@ -34,7 +34,6 @@ seen through every atmosphere of the world along the sight line.
 
 from __future__ import annotations
 
-import functools
 import logging
 import math
 import time
@@ -99,29 +98,22 @@ from world_builder.terrain.trees import Trees
 from world_builder.terrain.vegetation import Vegetation, VegetationSettings
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.utils import filled
+from world_builder.utils.panda import ensure_cull_bin, load_shader
 
 SHADER_PATH = Path(__file__).parent / "shaders"
 
 
-@functools.cache
 def _shader(fragment: str) -> Shader:
     """:returns: the terrain's shader with this fragment stage: terrain.frag,
     or terrain_sea.frag (with the sea's near look)"""
-    return Shader.load(
-        Shader.SL_GLSL,
-        vertex=SHADER_PATH / "terrain.vert",
-        fragment=SHADER_PATH / fragment,
-    )
+    return load_shader(SHADER_PATH, "terrain.vert", fragment)
 
 
 def _ensure_terrain_bin() -> None:
-    manager = CullBinManager.get_global_ptr()
-    if manager.find_bin(TERRAIN_BIN) == -1:
-        manager.add_bin(TERRAIN_BIN, CullBinManager.BT_front_to_back, TERRAIN_BIN_SORT)
-    if manager.find_bin(TERRAIN_SEA_BIN) == -1:
-        manager.add_bin(
-            TERRAIN_SEA_BIN, CullBinManager.BT_front_to_back, TERRAIN_SEA_BIN_SORT
-        )
+    ensure_cull_bin(TERRAIN_BIN, CullBinManager.BT_front_to_back, TERRAIN_BIN_SORT)
+    ensure_cull_bin(
+        TERRAIN_SEA_BIN, CullBinManager.BT_front_to_back, TERRAIN_SEA_BIN_SORT
+    )
 
 
 #: The terrain root is re-based to the camera snapped to this grid, metres;

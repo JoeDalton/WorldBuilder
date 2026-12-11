@@ -23,12 +23,13 @@ from world_builder.depth import (
     REFLECTION_CAMERA_MASK,
     ReversedDepthCamera,
 )
-from world_builder.ocean import OceanSettings, aces_tonemap
+from world_builder.ocean import OceanSettings
 from world_builder.post.settings import NATIVE, RenderSettings
 from world_builder.sky import Sky
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.terrain import TERRAIN_SEA_BIN
 from world_builder.terrain.workers import ChunkExecutor
+from world_builder.utils.chart import TangentFrame
+from world_builder.utils.display import aces_tonemap
 from world_builder.world_file import load_planet
 
 

@@ -28,6 +28,9 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
+from world_builder.utils.maths import east_north
+from world_builder.utils.panda import load_shader
+
 if TYPE_CHECKING:
     from world_builder.ocean.lava import LavaLook
     from world_builder.terrain.terrain import Terrain
@@ -239,7 +242,6 @@ class SpatterNodes:
             OmniBoundingVolume,
             PTA_float,
             PTA_LVecBase3f,
-            Shader,
             TransparencyAttrib,
         )
 
@@ -257,13 +259,7 @@ class SpatterNodes:
         self.look = spatter
         self._terrain = terrain
         self.root = NodePath("lava_spatter")
-        self.root.set_shader(
-            Shader.load(
-                Shader.SL_GLSL,
-                vertex=SHADER_PATH / "spatter.vert",
-                fragment=SHADER_PATH / "spatter.frag",
-            )
-        )
+        self.root.set_shader(load_shader(SHADER_PATH, "spatter.vert", "spatter.frag"))
         self.root.set_attrib(ColorBlendAttrib.make(ColorBlendAttrib.M_max))
         self.root.set_transparency(TransparencyAttrib.M_none)
         self.root.set_depth_write(False)
@@ -316,11 +312,8 @@ class SpatterNodes:
             basis = filled(PTA_LVecBase3f, 3)
             node.set_shader_inputs(uOrigin=origin, uBasis=basis)
             vent = centre * (radius + level)
-            east = np.cross((0.0, 0.0, 1.0), centre)
-            if np.linalg.norm(east) < 1e-9:  # a pole
-                east = np.array([1.0, 0.0, 0.0])
-            east /= np.linalg.norm(east)
-            frame = np.stack([east, np.cross(centre, east), centre])
+            east, north = east_north(centre)
+            frame = np.stack([east, north, centre])
             self._vents.append((node, vent, frame, (origin, basis)))
 
     def attach(self, parent) -> None:

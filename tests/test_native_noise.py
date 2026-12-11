@@ -12,6 +12,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+from world_builder.hash_noise import mix_seed
 from world_builder.terrain import noise
 from world_builder.terrain.chunkgen import generate_chunk, planet_for
 from world_builder.world_file import load_planet
@@ -42,7 +43,7 @@ def _numpy(monkeypatch, fn, *args, **kwargs):
 def test_simplex_is_bit_identical(native, points):
     for seed in (0, 7, 1234):
         np.testing.assert_array_equal(
-            native.simplex3(points, noise._mix_seed(seed)),
+            native.simplex3(points, mix_seed(seed)),
             noise.simplex3(points, seed),
         )
 
@@ -174,7 +175,7 @@ def test_the_swell_matches_numpy(native, monkeypatch):
     """The water collisions stand on (swell.h) is the numpy fallback's."""
     from world_builder.ocean import swell as swell_module
     from world_builder.ocean.ocean import swell_rotations
-    from world_builder.terrain.chart import TangentFrame
+    from world_builder.utils.chart import TangentFrame
 
     frame = TangentFrame.at(10.0, 20.0)
     a, b = swell_rotations(

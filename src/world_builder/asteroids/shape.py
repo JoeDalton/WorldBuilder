@@ -46,6 +46,7 @@ from numpy.typing import ArrayLike
 from world_builder.asteroids.spec import ShapeSpec
 from world_builder.terrain import noise
 from world_builder.terrain.cubesphere import face_dirs
+from world_builder.utils.maths import axis_angle_matrix, fibonacci_sphere, smoothstep
 
 #: Octaves of the lumps and of the ridges.
 LUMP_OCTAVES = 6
@@ -154,7 +155,7 @@ class PrototypeShape:
         lobes = [(np.array([0.0, 0.0, -(big[2] - reach)]), np.eye(3), big)]
         bearing = 2.0 * math.pi * float(rng.random())
         hinge = np.array([math.cos(bearing), math.sin(bearing), 0.0])
-        turn = _rotation(hinge, LOBE_TILT * float(rng.random()))
+        turn = axis_angle_matrix(hinge, LOBE_TILT * float(rng.random()))
         centre = turn @ np.array([0.0, 0.0, small[2] - reach])
         lobes.append((centre, turn, small))
         return lobes
@@ -326,21 +327,6 @@ def _smooth_min(values: np.ndarray, k: float) -> np.ndarray:
     return low - k * np.log(np.sum(np.exp(-(values - low) / k), axis=0))
 
 
-def _rotation(axis: np.ndarray, angle: float) -> np.ndarray:
-    """:returns: the 3x3 rotation by *angle* about *axis*"""
-    axis = axis / np.linalg.norm(axis)
-    x, y, z = axis
-    c, s = math.cos(angle), math.sin(angle)
-    t = 1.0 - c
-    return np.array(
-        [
-            [t * x * x + c, t * x * y - s * z, t * x * z + s * y],
-            [t * x * y + s * z, t * y * y + c, t * y * z - s * x],
-            [t * x * z - s * y, t * y * z + s * x, t * z * z + c],
-        ]
-    )
-
-
 @functools.lru_cache(maxsize=256)
 def prototype_shape(spec: ShapeSpec, seed: int, index: int) -> PrototypeShape:
     """:returns: a cached :class:`PrototypeShape` (one per worker process)"""
@@ -362,7 +348,7 @@ class IcePatches:
     def __init__(self, seed: int, index: int, scale: float):
         self.scale = float(scale)
         self._seed = (seed * 6151 + index * 3079 + 41) & 0x7FFFFFFF
-        self.quantiles = np.sort(self._noise(_fibonacci(PATCH_SAMPLES)))
+        self.quantiles = np.sort(self._noise(fibonacci_sphere(PATCH_SAMPLES)))
         self._ranks = (np.arange(PATCH_SAMPLES) + 0.5) / PATCH_SAMPLES
 
     def _noise(self, dirs: np.ndarray) -> np.ndarray:
@@ -381,8 +367,7 @@ def ice_weight(rank: ArrayLike, ice: ArrayLike) -> np.ndarray:
     (asteroid.frag's)"""
     rank = np.asarray(rank, dtype=np.float64)
     ice = np.asarray(ice, dtype=np.float64)
-    t = np.clip((rank - (1.0 - ice - PATCH_EDGE)) / (2.0 * PATCH_EDGE), 0.0, 1.0)
-    w = t * t * (3.0 - 2.0 * t)
+    w = smoothstep(1.0 - ice - PATCH_EDGE, 1.0 - ice + PATCH_EDGE, rank)
     return np.where(ice <= 0.0, 0.0, np.where(ice >= 1.0, 1.0, w))
 
 
@@ -390,12 +375,3 @@ def ice_weight(rank: ArrayLike, ice: ArrayLike) -> np.ndarray:
 def ice_patches(seed: int, index: int, scale: float) -> IcePatches:
     """:returns: a cached :class:`IcePatches` (one per process)"""
     return IcePatches(seed, index, scale)
-
-
-def _fibonacci(n: int) -> np.ndarray:
-    """:returns: (n, 3) directions of equal areas (a Fibonacci sphere)"""
-    i = np.arange(n) + 0.5
-    z = 1.0 - 2.0 * i / n
-    r = np.sqrt(1.0 - z * z)
-    phi = np.pi * (3.0 - np.sqrt(5.0)) * i
-    return np.column_stack((r * np.cos(phi), r * np.sin(phi), z))

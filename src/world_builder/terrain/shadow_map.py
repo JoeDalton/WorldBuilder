@@ -51,14 +51,15 @@ from panda3d.core import (
     Texture,
 )
 
-from world_builder.clouds.weather import sample_cube
-from world_builder.sky.starfield import (
+from world_builder.utils import filled, sun_moved
+from world_builder.utils.chart import AzimuthalEquidistantChart, latlon
+from world_builder.utils.cube_map import (
     cube_directions,
     directions_to_texels,
+    sample_cube,
     texel_directions,
 )
-from world_builder.terrain.chart import AzimuthalEquidistantChart, latlon
-from world_builder.utils import filled, sun_moved
+from world_builder.utils.maths import bilinear, smoothstep, smoothstep01
 
 #: The bake's step toward the sun, in texels at a face's centre (2 / n
 #: radians each, the widest): its nearest occluder (a texel's own ground
@@ -312,22 +313,6 @@ def global_reach(size: int, radius: float, step_texels: float = STEP_TEXELS) -> 
     return step_texels * (2.0 / size) * radius
 
 
-def _bilinear(grid: np.ndarray, y: np.ndarray, x: np.ndarray) -> np.ndarray:
-    """*grid* (rows, columns, ...) at fractional (row, column) node
-    coordinates, clamped at its edges."""
-    rows, columns = grid.shape[:2]
-    y = np.clip(y, 0.0, rows - 1.0)
-    x = np.clip(x, 0.0, columns - 1.0)
-    y0 = np.minimum(np.floor(y).astype(np.int64), rows - 2)
-    x0 = np.minimum(np.floor(x).astype(np.int64), columns - 2)
-    ty, tx = y - y0, x - x0
-    if grid.ndim == 3:
-        ty, tx = ty[..., None], tx[..., None]
-    top = grid[y0, x0] * (1 - tx) + grid[y0, x0 + 1] * tx
-    bottom = grid[y0 + 1, x0] * (1 - tx) + grid[y0 + 1, x0 + 1] * tx
-    return top * (1 - ty) + bottom * ty
-
-
 def chart_nodes(size: int, spacing: float) -> np.ndarray:
     """:returns: (size,) a local map's node coordinates along each chart
     axis, metres from its centre (node centres)"""
@@ -405,7 +390,7 @@ def local_ceiling(
         node = math.cos(angle) * sun + math.sin(angle) * ring
         gx, gy = chart.from_dirs(node)
         inside = (np.abs(gx) <= half) & (np.abs(gy) <= half)
-        value = _bilinear(heights, (gy + half) / spacing, (gx + half) / spacing)
+        value = bilinear(heights, (gy + half) / spacing, (gx + half) / spacing)
         ground[row] = np.where(inside, value, NO_CEILING)
 
     # Every occluder between near and far, a row at a time.
@@ -423,7 +408,7 @@ def local_ceiling(
     gy = (zenith - psi0) / step
     gx = (around - phi0) / turn
     both = np.stack([np.maximum(ceiling, NO_CEILING), distance], axis=-1)
-    out[...] = _bilinear(both, gy, gx)
+    out[...] = bilinear(both, gy, gx)
     return out
 
 
@@ -482,7 +467,7 @@ def march_local(
     def ground(points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         x, y = chart.from_dirs(points)
         inside = (np.abs(x) <= half) & (np.abs(y) <= half)
-        value = _bilinear(heights, (y + half) / spacing, (x + half) / spacing)
+        value = bilinear(heights, (y + half) / spacing, (x + half) / spacing)
         return value, inside
 
     cos_z = np.clip(d @ sun, -1.0, 1.0)
@@ -528,8 +513,7 @@ def terrain_visibility(
     :returns: (...) in [0, 1], broadcast
     """
     margin = (np.asarray(altitude) - np.asarray(ceiling)) / np.maximum(distance, 1.0)
-    t = np.clip((margin + sun_radius) / (2.0 * sun_radius), 0.0, 1.0)
-    return t * t * (3.0 - 2.0 * t)
+    return smoothstep(-sun_radius, sun_radius, margin)
 
 
 # ── a body's map, baked in the pool ────────────────────────────────────────────
@@ -1187,11 +1171,10 @@ class LocalShadowMap:
         half = 0.5 * (size - 1) * self.spacing
         far = self._far
         edge = np.maximum(np.abs(x), np.abs(y))
-        t = np.clip((edge - (half - 2.0 * far)) / max(far, 1.0), 0.0, 1.0)
-        keep = 1.0 - t * t * (3.0 - 2.0 * t)
+        keep = 1.0 - smoothstep01((edge - (half - 2.0 * far)) / max(far, 1.0))
         if len(self.drawn) == 2:  # the pool's map
             ceiling = self.drawn[1]
-            value = _bilinear(
+            value = bilinear(
                 ceiling, (y + half) / self.spacing, (x + half) / self.spacing
             )
         else:  # the GPU's: its nodes marched again here

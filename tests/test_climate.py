@@ -30,8 +30,8 @@ from world_builder.clouds.synoptic.presets import Preset
 from world_builder.clouds.weather import WeatherSpec, derived_seed
 from world_builder.config import Context, build, dump_yaml, parse_yaml, to_config
 from world_builder.quality import QualityLevel
-from world_builder.terrain.chart import TangentFrame
 from world_builder.terrain.planet import HumidityParams, Planet, TemperatureParams
+from world_builder.utils.chart import TangentFrame
 from world_builder.world_file import load_planet
 
 PLANET = load_planet("earthlike")

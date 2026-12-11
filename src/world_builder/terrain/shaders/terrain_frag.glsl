@@ -3,7 +3,7 @@
 // the chunks with water while a Sea shows it).
 
 #pragma include "terrain_light.glsl"
-#pragma include "pbr_light.glsl"  // fragment only (derivatives)
+#pragma include "../../shaders/pbr_light.glsl"  // fragment only (derivatives)
 #pragma include "../../ocean/shaders/water.glsl"
 #pragma include "terrain_material.glsl"
 #pragma include "vegetation_far.glsl"
@@ -172,7 +172,7 @@ void groundLight(vec3 albedo, vec3 N, float roughness, float ao, vec3 up, vec3 L
         PbrSurface s = pbrSurface(albedo, 0.0, roughness, ao);
         sun = pbrSun(s, N, L, V, sunlight * sunDay);
         vec3 R = reflect(-V, N);
-        sky = pbrAmbient(s, N, V, up, skylight, skylight * (0.55 + 0.45 * dot(R, up)));
+        sky = pbrAmbient(s, N, V, up, skylight, skylight * skyFacing(R, up));
     } else {
         sun = objectLight(albedo, N, roughness, ao, up, L, V, sunlight, sunDay, vec3(0.0));
         sky = objectLight(albedo, N, roughness, ao, up, L, V, vec3(0.0), sunDay, skylight);
@@ -345,7 +345,7 @@ void main() {
     C += albedo * lightningDiffuse(vRelPos, surfaceN, lightUp) * ao;
     if (water) {
         // Sky reflected at grazing angles (Schlick).
-        float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(surfaceN, V), 0.0), 5.0);
+        float fresnel = schlick(0.02, max(dot(surfaceN, V), 0.0));
         C += fresnel * skylight * 0.8;
 #ifdef SEA_NEAR
         if (uSeaNear > 0.0 && vRiver < 0.5) {

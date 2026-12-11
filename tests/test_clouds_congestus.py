@@ -120,9 +120,9 @@ def _reference_lift(spec, h, depth):
     from world_builder.clouds.noise import (
         ANVIL_BAND,
         ANVIL_DEPTH,
-        _smoothstep,
         top_fraction,
     )
+    from world_builder.utils.maths import smoothstep as _smoothstep
 
     local = np.asarray(h) / top_fraction(spec, depth)
     lift = spec.top_erosion * np.clip(local, 0.0, 1.0) ** spec.top_exponent
