@@ -68,9 +68,9 @@ IMPOSTORS_PATH = TREES_PATH / "impostors"
 TEXELS = 2
 #: The chunks within this much more than the meshes' range give theirs.
 MESH_MARGIN = 60.0
-#: The trees' cull bin: front to back, before the ground's (19).
+#: The trees' cull bin: front to back, before the ground's (18, 19).
 TREE_BIN = "trees"
-TREE_BIN_SORT = 18
+TREE_BIN_SORT = 17
 
 
 @functools.cache

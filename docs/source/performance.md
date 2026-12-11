@@ -3173,6 +3173,48 @@ What is left is spread over about twenty spans of 0.02 to 0.55 ms. The
 largest is the clouds' update (0.55 ms), and within it the lightning,
 motion and swirl work each takes under 0.1 ms.
 
+### Panda's own frame (2026-12-10)
+
+The method: `renderFrame`'s thread CPU time, median of 240 frames at a
+settled pose of a flight. It is measured again with one offscreen buffer
+inactive, or one branch of `render` stashed, at a time (the pictures are
+then wrong, but their cost shows). Noise is about 0.02 ms.
+
+Over the forest at MID it took 2.12 ms:
+
+| part | ms |
+|---|---|
+| the view's pass | 0.95 |
+| the sea's reflection | 0.54 |
+| the clouds' passes | 0.22 |
+| every other pass | under 0.03 each |
+
+By branch of `render`, the terrain alone took 1.17 ms: its chunks with
+water 0.62, its dry ground 0.53, its trees 0.20.
+
+**The chunks with water were most of it.** They shared the dry ground's
+front-to-back bin, so the two terrain shaders (177 inputs each) alternated
+from chunk to chunk, and every chunk was a whole state change. Drawn in a
+bin of their own (`TERRAIN_SEA_BIN`) while their shader differs, the frame
+took 0.33 ms less over the forest and 0.36 ms less skimming the cloud
+tops, with the same pixels; the GPU also took 0.5 ms less on both flights.
+Without the near look (one shader) they stay in the dry ground's bin:
+apart, near wet ground drawn after the far land cost 0.3 ms more of GPU
+over the volcanic planet. The terrain's share is now 0.84 ms (water 0.30,
+trees 0.20).
+
+**What was ruled out:**
+
+- **Skipping the reflection when no water is in view.** The view holds
+  water in every frame of both flights that draw the reflection.
+- **Chunk nodes without transforms** (each chunk's offset from its cell
+  added in `terrain.vert` from the chunk table instead): 0.03 ms. An
+  experiment that flattened the chunks' transforms into their vertices had
+  promised 0.5 ms, but the chunks' fixed bounds then no longer matched
+  their vertices, and most chunks were culled.
+- **`perf`** is not allowed for users here (`perf_event_paranoid` 4), so
+  there is no native profile of Panda's GL backend.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

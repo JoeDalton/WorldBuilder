@@ -27,6 +27,7 @@ from world_builder.ocean import OceanSettings, aces_tonemap
 from world_builder.post.settings import NATIVE, RenderSettings
 from world_builder.sky import Sky
 from world_builder.terrain.chart import TangentFrame
+from world_builder.terrain.terrain import TERRAIN_SEA_BIN
 from world_builder.terrain.workers import ChunkExecutor
 from world_builder.world_file import load_planet
 
@@ -139,6 +140,10 @@ def test_sea_updates_and_mirrors_the_camera(window, sea):
     made.update(camera)
     assert made.near == 1.0
     assert terrain.sea_root.get_shader() is not None  # the near look's variant
+    # drawn after the dry ground, in a bin of its own: in one bin by distance
+    # alone, the two shaders alternated from chunk to chunk (each a whole
+    # state change)
+    assert terrain.sea_root.get_bin_name() == TERRAIN_SEA_BIN
     # The frame is the tangent plane at the nadir's sea level: the camera
     # 30 m above it, its mirror image 30 m below.
     np.testing.assert_allclose(
@@ -176,6 +181,9 @@ def test_the_near_look_stops_above_its_band(window, sea):
     assert made.near == 0.0 and not made.refl_buffer.is_active()
     assert made._frame_inputs["uSeaNear"][0] == 0.0
     assert terrain.sea_root.get_shader() is None  # the root's, without it
+    # one shader: front to back with the dry ground again (apart, the near
+    # wet ground drawn after the far land took 0.3 ms more of GPU)
+    assert not terrain.sea_root.has_bin()
 
 
 def test_reflection_follows_the_main_field_of_view(window, sea):
