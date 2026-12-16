@@ -1,0 +1,56 @@
+{
+ "stages": [
+  {
+   "nlat": 256,
+   "dlat": 1024,
+   "dt": 1.2,
+   "steps": 1200,
+   "seconds": 1.754927365000185
+  },
+  {
+   "nlat": 512,
+   "dlat": 2048,
+   "dt": 0.6,
+   "steps": 400,
+   "seconds": 1.6454596480016335
+  },
+  {
+   "nlat": 1024,
+   "dlat": 8192,
+   "dt": 0.3,
+   "steps": 400,
+   "seconds": 15.556441713000822
+  }
+ ],
+ "ld0": 0.03,
+ "tau_dye": 4000.0,
+ "tau_vortex": 60.0,
+ "tau_drag": 1000.0,
+ "tau_jet": 100,
+ "tau_q": 30.0,
+ "k_relax": 24,
+ "hyper": 4.0,
+ "cs": 0.15,
+ "plumes": 10.0,
+ "plume_r": [
+  0.008,
+  0.02
+ ],
+ "plume_spin": 0.15,
+ "stir": 0.001,
+ "stir_k": [
+  30.0,
+  60.0
+ ],
+ "stir_tau": 2.0,
+ "snap_every": 400,
+ "frames": 0,
+ "export": [
+  4096
+ ],
+ "seed": 3,
+ "out": "bakes/jupiter",
+ "export_mib": {
+  "4096": 51.65077304840088
+ }
+}

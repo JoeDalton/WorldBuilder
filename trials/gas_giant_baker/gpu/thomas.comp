@@ -1,0 +1,39 @@
+// One thread per wavenumber m: (lap - 1/Ld^2) psi = q, tridiagonal in latitude.
+layout(local_size_x = 64) in;
+#define NM (NLON / 2 + 1)
+layout(rg32f) uniform readonly image2D uSpec;
+layout(r32f) uniform image2D uCp;
+layout(rg32f) uniform image2D uDp;
+layout(rg32f) uniform writeonly image2D uPsiSpec;
+uniform float uLd0;
+uniform float uLdFloor;
+
+float cosFace(int j) { return (j == 0 || j == NLAT) ? 0.0 : cos(-0.5 * PI + float(j) * PI / float(NLAT)); }
+
+void main() {
+    int m = int(gl_GlobalInvocationID.x);
+    if (m >= NM) return;
+    float dphi = PI / float(NLAT);
+    float cpPrev = 0.0;
+    vec2 dpPrev = vec2(0.0);
+    for (int j = 0; j < NLAT; j++) {
+        float lat = -0.5 * PI + (float(j) + 0.5) * dphi;
+        float c = cos(lat);
+        float lo = cosFace(j) / (c * dphi * dphi), up = cosFace(j + 1) / (c * dphi * dphi);
+        float s = max(abs(sin(lat)), uLdFloor) / uLd0;
+        float diag = -(lo + up) - float(m * m) / (c * c) - s * s;
+        float den = diag - lo * cpPrev;
+        float cp = up / den;
+        vec2 dp = (imageLoad(uSpec, ivec2(m, j)).xy - lo * dpPrev) / den;
+        imageStore(uCp, ivec2(m, j), vec4(cp));
+        imageStore(uDp, ivec2(m, j), vec4(dp, 0, 0));
+        cpPrev = cp;
+        dpPrev = dp;
+    }
+    vec2 x = dpPrev;
+    imageStore(uPsiSpec, ivec2(m, NLAT - 1), vec4(x, 0, 0));
+    for (int j = NLAT - 2; j >= 0; j--) {
+        x = imageLoad(uDp, ivec2(m, j)).xy - imageLoad(uCp, ivec2(m, j)).r * x;
+        imageStore(uPsiSpec, ivec2(m, j), vec4(x, 0, 0));
+    }
+}

@@ -1,0 +1,29 @@
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uQIn;
+layout(r32f) uniform writeonly image2D uQOut;
+
+float fetchQ(ivec2 c) { return imageLoad(uQIn, wrapCell(c, NLON, NLAT)).r; }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= NLON || c.y >= NLAT) return;
+    vec3 p = cellDir(c, NLON, NLAT);
+    vec3 d = departure(p);
+    vec2 f = cellOf(d, NLON, NLAT);
+    ivec2 b = ivec2(floor(f));
+    vec2 t = f - vec2(b);
+    vec4 wx = crWeights(t.x), wy = crWeights(t.y);
+    float s = 0.0, lo = 1e30, hi = -1e30;
+    for (int y = 0; y < 4; y++) {
+        float row = 0.0;
+        for (int x = 0; x < 4; x++) {
+            float v = fetchQ(b + ivec2(x - 1, y - 1));
+            row += wx[x] * v;
+            if ((x == 1 || x == 2) && (y == 1 || y == 2)) { lo = min(lo, v); hi = max(hi, v); }
+        }
+        s += wy[y] * row;
+    }
+    s = clamp(s, lo, hi);
+    // q = qr + f is carried: qr(arrival) = qr(departure) + f(departure) - f(arrival)
+    imageStore(uQOut, c, vec4(s + 2.0 * d.z - 2.0 * p.z));
+}

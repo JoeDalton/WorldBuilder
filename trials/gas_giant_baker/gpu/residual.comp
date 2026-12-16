@@ -1,0 +1,29 @@
+// coarse (CW x CH) average of (target - qr): the large scales the relaxation pulls back
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uQ;
+layout(r32f) uniform writeonly image2D uCoarse;
+layout(rgba32f) uniform readonly image2D uCentres;
+uniform sampler2D uQJets;  // NLAT x 1 (texelFetch by row)
+uniform vec4 uVortex[MAX_VORT];  // radius, strength (signed)
+uniform int uVortexCount;
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= CW || c.y >= CH) return;
+    int bx = NLON / CW, by = NLAT / CH;
+    float sum = 0.0;
+    for (int y = 0; y < by; y += 2) {
+        for (int x = 0; x < bx; x += 2) {
+            ivec2 f = ivec2(c.x * bx + x, c.y * by + y);
+            vec3 p = cellDir(f, NLON, NLAT);
+            float target = texelFetch(uQJets, ivec2(f.y, 0), 0).r;
+            for (int k = 0; k < uVortexCount; k++) {
+                vec3 ctr = imageLoad(uCentres, ivec2(k, 0)).xyz;
+                float dd = acos(clamp(dot(p, ctr), -1.0, 1.0)) / uVortex[k].x;
+                target += uVortex[k].y * exp(-dd * dd);
+            }
+            sum += target - imageLoad(uQ, f).r;
+        }
+    }
+    imageStore(uCoarse, c, vec4(sum / float((bx / 2) * (by / 2))));
+}

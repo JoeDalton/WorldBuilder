@@ -1,0 +1,23 @@
+// gaussian blur of the coarse grid, along longitude (uAxis 0) or latitude (1); sigma in radians
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uIn;
+layout(r32f) uniform writeonly image2D uOut;
+uniform int uAxis;
+uniform float uSigma;
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= CW || c.y >= CH) return;
+    float lat = -0.5 * PI + (float(c.y) + 0.5) * PI / float(CH);
+    float cell = uAxis == 0 ? 2.0 * PI / float(CW) * max(cos(lat), 0.02) : PI / float(CH);
+    float sc = uSigma / cell;
+    int r = min(int(ceil(3.0 * sc)), uAxis == 0 ? CW / 2 : CH);
+    float s = 0.0, ws = 0.0;
+    for (int k = -r; k <= r; k++) {
+        float w = exp(-0.5 * float(k * k) / (sc * sc));
+        ivec2 o = uAxis == 0 ? ivec2(k, 0) : ivec2(0, k);
+        s += w * imageLoad(uIn, wrapCell(c + o, CW, CH)).r;
+        ws += w;
+    }
+    imageStore(uOut, c, vec4(s / ws));
+}

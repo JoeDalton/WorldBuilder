@@ -1,0 +1,12 @@
+// The vortex centres ride the flow; their latitude is pinned.
+layout(local_size_x = 16) in;
+layout(rgba32f) uniform image2D uCentres;
+uniform vec4 uVortexLat[MAX_VORT];
+uniform int uVortexCount;
+void main() {
+    int k = int(gl_GlobalInvocationID.x);
+    if (k >= uVortexCount) return;
+    vec3 p = imageLoad(uCentres, ivec2(k, 0)).xyz;
+    p = normalize(p + uDt * velAt(p));
+    imageStore(uCentres, ivec2(k, 0), vec4(dirOf(uVortexLat[k].x, lonOf(p)), 0.0));
+}

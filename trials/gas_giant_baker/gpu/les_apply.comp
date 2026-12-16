@@ -1,0 +1,40 @@
+// q += dt div(nu grad zeta), flux form on the lat-lon grid; zeta = q + psi / Ld^2 (psi from the last solve)
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uQIn;
+layout(r32f) uniform writeonly image2D uQOut;
+layout(r32f) uniform readonly image2D uPsi;
+layout(r32f) uniform readonly image2D uNu;
+uniform float uDt;
+uniform float uLd0;
+uniform float uLdFloor;
+
+float invLd2(int j) {
+    float lat = -0.5 * PI + (float(j) + 0.5) * PI / float(NLAT);
+    float s = max(abs(sin(lat)), uLdFloor) / uLd0;
+    return s * s;
+}
+float zeta(ivec2 c) {
+    ivec2 w = wrapCell(c, NLON, NLAT);
+    return imageLoad(uQIn, w).r + invLd2(w.y) * imageLoad(uPsi, w).r;
+}
+float nu(ivec2 c) { return imageLoad(uNu, wrapCell(c, NLON, NLAT)).r; }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= NLON || c.y >= NLAT) return;
+    float dphi = PI / float(NLAT), dlam = 2.0 * PI / float(NLON);
+    float lat = -0.5 * PI + (float(c.y) + 0.5) * dphi;
+    float cs = cos(lat);
+    ivec2 e = ivec2(1, 0), n = ivec2(0, 1);
+    float z0 = zeta(c), n0 = nu(c);
+    // explicit stability: cap the longitudinal diffusivity (the polar filter handles what is cut)
+    float capLon = 0.2 * cs * cs * dlam * dlam / uDt;
+    float capLat = 0.2 * dphi * dphi / uDt;
+    float nE = min(0.5 * (n0 + nu(c + e)), capLon), nW = min(0.5 * (n0 + nu(c - e)), capLon);
+    float nN = min(0.5 * (n0 + nu(c + n)), capLat), nS = min(0.5 * (n0 + nu(c - n)), capLat);
+    float cN = c.y == NLAT - 1 ? 0.0 : cos(lat + 0.5 * dphi);
+    float cS = c.y == 0 ? 0.0 : cos(lat - 0.5 * dphi);
+    float lon = (nE * (zeta(c + e) - z0) - nW * (z0 - zeta(c - e))) / (cs * cs * dlam * dlam);
+    float latd = (cN * nN * (zeta(c + n) - z0) - cS * nS * (z0 - zeta(c - n))) / (cs * dphi * dphi);
+    imageStore(uQOut, c, vec4(imageLoad(uQIn, c).r + uDt * (lon + latd)));
+}

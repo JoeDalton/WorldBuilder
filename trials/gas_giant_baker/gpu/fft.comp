@@ -1,0 +1,64 @@
+// One work group per row: a complex radix-2 FFT of the row in shared memory.
+// Forward (no INVERSE): qr row -> filtered spectrum (NM bins). INVERSE: spectrum -> real row.
+layout(local_size_x = 1024) in;
+#define NM (NLON / 2 + 1)
+#ifdef INVERSE
+layout(rg32f) uniform readonly image2D uSpec;
+layout(r32f) uniform writeonly image2D uOut;
+#else
+layout(r32f) uniform readonly image2D uIn;
+layout(rg32f) uniform writeonly image2D uSpec;
+uniform float uHyper;  // 1 / steps
+uniform float uDrag;   // dt / tau_drag on m >= 1
+uniform sampler2D uQJets;  // NLAT x 1: the jets' zonal-mean PV
+uniform float uJetRelax;   // dt / tau_jet on m = 0
+#endif
+shared vec2 buf[NLON];
+
+vec2 cmul(vec2 a, vec2 b) { return vec2(a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+
+void main() {
+    int j = int(gl_WorkGroupID.x);
+    int tid = int(gl_LocalInvocationID.x);
+    for (int n = tid; n < NLON; n += 1024) {
+        int r = int(bitfieldReverse(uint(n)) >> uint(32 - LOGN));
+#ifdef INVERSE
+        vec2 x = n < NM ? imageLoad(uSpec, ivec2(n, j)).xy : imageLoad(uSpec, ivec2(NLON - n, j)).xy * vec2(1, -1);
+#else
+        vec2 x = vec2(imageLoad(uIn, ivec2(n, j)).r, 0.0);
+#endif
+        buf[r] = x;
+    }
+    barrier();
+#ifdef INVERSE
+    const float sgn = 1.0;
+#else
+    const float sgn = -1.0;
+#endif
+    for (int s = 1; s <= LOGN; s++) {
+        int m = 1 << s, half_ = m >> 1;
+        for (int b = tid; b < NLON / 2; b += 1024) {
+            int k = b % half_;
+            int i0 = (b / half_) * m + k, i1 = i0 + half_;
+            float a = sgn * 2.0 * PI * float(k) / float(m);
+            vec2 t = cmul(vec2(cos(a), sin(a)), buf[i1]);
+            vec2 u = buf[i0];
+            buf[i0] = u + t;
+            buf[i1] = u - t;
+        }
+        barrier();
+    }
+#ifdef INVERSE
+    for (int n = tid; n < NLON; n += 1024) imageStore(uOut, ivec2(n, j), vec4(buf[n].x / float(NLON)));
+#else
+    float c = cos(-0.5 * PI + (float(j) + 0.5) * PI / float(NLAT));
+    for (int m = tid; m < NM; m += 1024) {
+        // polar filter: no longitudinal wave finer than the equator's grid (a resolution limit, not a damping rate)
+        float keff = float(m) / (c * float(NLAT));
+        float f = exp(-pow(max(keff - 0.9, 0.0) / 0.1, 2.0)) * (m >= 1 ? 1.0 - uDrag : 1.0);
+        vec2 X = buf[m] * f;
+        if (m == 0) X.x += (float(NLON) * texelFetch(uQJets, ivec2(j, 0), 0).r - X.x) * uJetRelax;
+        imageStore(uSpec, ivec2(m, j), vec4(X, 0, 0));
+    }
+#endif
+}

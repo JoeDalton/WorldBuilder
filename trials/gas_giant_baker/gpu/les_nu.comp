@@ -1,0 +1,28 @@
+// Smagorinsky eddy viscosity nu = (Cs * Delta)^2 |S|, the strain from psi's second derivatives.
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uPsi;
+layout(r32f) uniform writeonly image2D uNu;
+uniform float uCs;
+
+float psi(ivec2 c) { return imageLoad(uPsi, wrapCell(c, NLON, NLAT)).r; }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= NLON || c.y >= NLAT) return;
+    float dphi = PI / float(NLAT), dlam = 2.0 * PI / float(NLON);
+    float lat = -0.5 * PI + (float(c.y) + 0.5) * dphi;
+    float cs = max(cos(lat), 1e-3);
+    ivec2 e = ivec2(1, 0), n = ivec2(0, 1);
+    float p0 = psi(c);
+    float pll = (psi(c + e) - 2.0 * p0 + psi(c - e)) / (dlam * dlam);
+    float ppp = (psi(c + n) - 2.0 * p0 + psi(c - n)) / (dphi * dphi);
+    float plp = (psi(c + e + n) - psi(c - e + n) - psi(c + e - n) + psi(c - e - n)) / (4.0 * dlam * dphi);
+    float pl = (psi(c + e) - psi(c - e)) / (2.0 * dlam);
+    // u = -psi_phi, v = psi_lam / cos; local Cartesian derivatives (x east, y north), metric terms kept to first order
+    float s11 = -plp / cs;                               // du/dx
+    float s22 = plp / cs + pl * sin(lat) / (cs * cs);    // dv/dy
+    float s12 = 0.5 * (-ppp + pll / (cs * cs));          // (du/dy + dv/dx) / 2
+    float S = sqrt(2.0 * (s11 * s11 + s22 * s22 + 2.0 * s12 * s12));
+    float delta2 = cs * dlam * dphi;  // cell area
+    imageStore(uNu, c, vec4(uCs * uCs * delta2 * S));
+}

@@ -1,0 +1,18 @@
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uPsi;
+layout(rgba32f) uniform writeonly image2D uVelOut;
+
+float psi(ivec2 c) { return imageLoad(uPsi, wrapCell(c, NLON, NLAT)).r; }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= NLON || c.y >= NLAT) return;
+    float dphi = PI / float(NLAT), dlam = 2.0 * PI / float(NLON);
+    vec3 p = cellDir(c, NLON, NLAT);
+    float lat = latOf(p), lon = float(c.x) * dlam;
+    float u = -(psi(c + ivec2(0, 1)) - psi(c - ivec2(0, 1))) / (2.0 * dphi);
+    float v = (psi(c + ivec2(1, 0)) - psi(c - ivec2(1, 0))) / (2.0 * dlam * cos(lat));
+    vec3 e = vec3(-sin(lon), cos(lon), 0.0);
+    vec3 n = vec3(-sin(lat) * cos(lon), -sin(lat) * sin(lon), cos(lat));
+    imageStore(uVelOut, c, vec4(u * e + v * n, 0.0));
+}

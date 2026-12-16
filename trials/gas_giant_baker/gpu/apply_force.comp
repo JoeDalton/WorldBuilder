@@ -1,0 +1,29 @@
+// qr += relaxation of the large scales, and the plumes' little spins
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(r32f) uniform readonly image2D uQIn;
+layout(r32f) uniform writeonly image2D uQOut;
+uniform sampler2D uCoarseTex;  // CW x CH, linear, wrap u
+uniform float uRelax;          // dt / tau_q
+uniform vec4 uPlume[MAX_PLUMES];
+uniform float uPlumeSpin[MAX_PLUMES];
+uniform int uPlumeCount;
+uniform vec4 uStirWave[N_STIR];  // wavevector xyz, phase
+uniform float uStirAmp[N_STIR];
+uniform float uDt;
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= NLON || c.y >= NLAT) return;
+    vec3 p = cellDir(c, NLON, NLAT);
+    vec2 cc = cellOf(p, CW, CH);
+    float r = textureLod(uCoarseTex, vec2((cc.x + 0.5) / float(CW), (cc.y + 0.5) / float(CH)), 0.0).r;
+    float q = imageLoad(uQIn, c).r + r * uRelax;
+    for (int k = 0; k < uPlumeCount; k++) {
+        float dd = acos(clamp(dot(p, uPlume[k].xyz), -1.0, 1.0)) / uPlume[k].w;
+        q += uPlumeSpin[k] * exp(-dd * dd);
+    }
+    float stir = 0.0;
+    for (int k = 0; k < N_STIR; k++) stir += uStirAmp[k] * cos(dot(uStirWave[k].xyz, p) + uStirWave[k].w);
+    q += uDt * stir;
+    imageStore(uQOut, c, vec4(q));
+}

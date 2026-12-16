@@ -1,0 +1,50 @@
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f) uniform readonly image2D uDyeIn;
+layout(rgba16f) uniform writeonly image2D uDyeOut;
+layout(rgba32f) uniform readonly image2D uCentres;  // MAX_VORT x 1: xyz
+uniform sampler2D uBand;     // 1024 x 1, band colour by latitude
+uniform vec4 uVortex[MAX_VORT];   // (radius, unused, unused, unused)
+uniform vec4 uVortexCol[MAX_VORT];
+uniform int uVortexCount;
+uniform vec4 uPlume[MAX_PLUMES];  // xyz, radius
+uniform int uPlumeCount;
+uniform vec4 uDyeRates;  // dt / tau_dye, dt / tau_vortex
+
+vec4 fetchD(ivec2 c) { return imageLoad(uDyeIn, wrapCell(c, DLON, DLAT)); }
+
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= DLON || c.y >= DLAT) return;
+    vec3 p = cellDir(c, DLON, DLAT);
+    vec3 d = departure(p);
+    vec2 f = cellOf(d, DLON, DLAT);
+    ivec2 b = ivec2(floor(f));
+    vec2 t = f - vec2(b);
+    vec4 wx = crWeights(t.x), wy = crWeights(t.y);
+    vec4 s = vec4(0.0), lo = vec4(1e30), hi = vec4(-1e30);
+    for (int y = 0; y < 4; y++) {
+        vec4 row = vec4(0.0);
+        for (int x = 0; x < 4; x++) {
+            vec4 v = fetchD(b + ivec2(x - 1, y - 1));
+            row += wx[x] * v;
+            if ((x == 1 || x == 2) && (y == 1 || y == 2)) { lo = min(lo, v); hi = max(hi, v); }
+        }
+        s += wy[y] * row;
+    }
+    s = clamp(s, lo, hi);
+    float lat = latOf(p);
+    vec3 band = textureLod(uBand, vec2((lat / PI + 0.5), 0.5), 0.0).rgb;
+    s.rgb += (band - s.rgb) * uDyeRates.x;
+    for (int k = 0; k < uVortexCount; k++) {
+        vec3 ctr = imageLoad(uCentres, ivec2(k, 0)).xyz;
+        float dd = acos(clamp(dot(p, ctr), -1.0, 1.0)) / uVortex[k].x;
+        float w = exp(-dd * dd);
+        s.rgb += (uVortexCol[k].rgb - s.rgb) * (w * w * uDyeRates.y);
+    }
+    for (int k = 0; k < uPlumeCount; k++) {
+        float dd = acos(clamp(dot(p, uPlume[k].xyz), -1.0, 1.0)) / uPlume[k].w;
+        float w = exp(-dd * dd);
+        s.rgb += (vec3(0.98, 0.97, 0.95) - s.rgb) * (0.8 * w);
+    }
+    imageStore(uDyeOut, c, roundHalf(clamp(s, 0.0, 1.0)));
+}

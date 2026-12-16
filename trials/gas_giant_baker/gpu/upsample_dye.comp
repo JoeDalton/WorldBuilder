@@ -1,0 +1,24 @@
+// the previous stage's dye (SLON x SLAT) resampled onto this stage's grid (DLON x DLAT)
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(rgba16f) uniform readonly image2D uSrc;
+layout(rgba16f) uniform writeonly image2D uDyeOut;
+vec4 fetchS(ivec2 c) { return imageLoad(uSrc, wrapCell(c, SLON, SLAT)); }
+void main() {
+    ivec2 c = ivec2(gl_GlobalInvocationID.xy);
+    if (c.x >= DLON || c.y >= DLAT) return;
+    vec2 f = cellOf(cellDir(c, DLON, DLAT), SLON, SLAT);
+    ivec2 b = ivec2(floor(f));
+    vec2 t = f - vec2(b);
+    vec4 wx = crWeights(t.x), wy = crWeights(t.y);
+    vec4 s = vec4(0.0), lo = vec4(1e30), hi = vec4(-1e30);
+    for (int y = 0; y < 4; y++) {
+        vec4 row = vec4(0.0);
+        for (int x = 0; x < 4; x++) {
+            vec4 v = fetchS(b + ivec2(x - 1, y - 1));
+            row += wx[x] * v;
+            if ((x == 1 || x == 2) && (y == 1 || y == 2)) { lo = min(lo, v); hi = max(hi, v); }
+        }
+        s += wy[y] * row;
+    }
+    imageStore(uDyeOut, c, roundHalf(clamp(s, lo, hi)));
+}
