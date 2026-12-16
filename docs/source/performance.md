@@ -3215,6 +3215,89 @@ trees 0.20).
 - **`perf`** is not allowed for users here (`perf_event_paranoid` 4), so
   there is no native profile of Panda's GL backend.
 
+## 48. The clouds' blinks in motion (2026-12-15)
+
+Two blinks, two causes, neither seen by `motion_shots.py` before: its
+fixed frame time never stalls, and its poses had no cloud on the ground.
+
+**A stall in a descent from orbit threw the history away.** The history
+was kept across a move of 2 km or `HISTORY_JUMP_SHARE` (2 %) of the
+camera's distance to the slab. The demo's speed is about its height a
+second, so a 2 % move is one frame at ~50 fps. A long frame (terrain
+streaming in) crossed it, and the resolve started over from that frame's
+samples: a frame of grainy clouds with the small ones faded out, ~30 frames
+to settle. The share is now half the distance. The history is reprojected
+per pixel at its cloud's distance and clamped to the fresh samples, so a
+bigger move costs no stale clouds; a teleport (HOME, TAB, a new pose) is
+still a jump. `motion_shots.py --hitch FRAME:MS` makes the stalls and
+prints the frames that drop the history (`_MarchLayer.jumps`).
+
+`--at 20.91 30.40 200000 0 -60 --vertical down --frames 200 --every 25
+--fps 120`, an 80 ms frame every 25 (the samples are the stalled frames),
+1280 x 720, against the converged twins:
+
+| | history dropped | error, cloud | grain | specks |
+|---|---|---|---|---|
+| no stalls (other frames) | 0 | 3.23 | 1.75 | 5.4 % |
+| stalls, 2 % | 8 of 8 | 4.63 | 2.76 | 11.0 % |
+| stalls, half | 0 | 3.93 | 1.96 | 8.1 % |
+
+What is left on a stalled frame is the move's own lag (80 ms of a
+descent at its height a second).
+
+**Where the clouds meet the ground they were cut by last frame's depth.**
+The composite pins the cloud's depth no farther than the scene's (§28), and
+that depth is last frame's (§40), while the view's depth test is this
+frame's. Flying toward the ground, this frame's scene is nearer: by the
+camera's move straight ahead, by more where the ground is seen aslant (from
+2,170 km, measured from two consecutive depths: 1.0 move at the middle of the
+view, 1.5 to 2.7 toward the limb). The pin's margin was 1e-4 of the distance.
+Cloud pixels that reach the ground failed the test: from orbit 5.3 % of the
+clouds, in dotted stripes (the march's 4 x 2 grid in the resolved distance);
+low down, a mountain's edge in a deck blinking as the distance jittered.
+
+A first fix pinned the cloud by the camera's move in front of last frame's
+scene. It measured well where the ground faced the camera, but from orbit it
+left 5.25 % of the clouds failing (the pin landed exactly on this frame's
+ground straight ahead, behind it aslant). The composite now reckons this
+frame's scene from last frame's depth: the point the move's guess puts
+along the pixel's ray is looked up where last frame's view had it, and that
+scene point, moved by the camera (not by the clouds' wind), is the scene
+now; the cloud is kept 0.5 % of the distance in front of it
+(`MOVING_MARGIN`; the relief within a texel from orbit is about ±0.3 %).
+Where last frame did not see the point (the sky past a limb, out of the
+view) the pin may come up to half the distance. Offline, on the depths
+read back: clouds failing from orbit 5.3 % (HEAD), 5.25 % (the move), 0.004 %
+(the reckoning); at the mountain 0.59 %, 0.32 %, 0.013 %. Only the cloud
+pixels within four moves and the margin of last frame's scene take it (a
+depth read, two matrix products); still, none.
+
+Your two poses (`motion_shots.py --body planet --time-scale 1 --fps 60
+--size "1280 720"`):
+
+| | HEAD | now |
+|---|---|---|
+| from orbit (`--at 40.77063 57.72976 2173139 134.6 -89.2`, 60 frames, 4 samples): error over the clouds, lost, grain | 13.46, 7.5 %, 20.7 | 5.37, 1.9 %, 3.2 |
+| at the mountain (`--at 20.63062 30.04097 4478 135.9 -7.8`, 120 frames, `--flicker`): flicker, lost | 2.54, 2.4 % | 2.13, 1.8 % |
+
+At the mountain the flicker that changed is all over the cloud wrapped round
+the flank: 44,924 pixels more than 2 levels less, 1,042 more, the 2,000 most
+changed 25.3 to 4.3 levels (the whole image's mean is mostly the terrain's own
+texture in motion). From orbit the moving frames now match a run without the
+composite's depth test but for a thin arc just inside the limb (~2,000 pixels).
+What is left of the error from orbit is the history's lag in a descent of
+the height a second.
+
+Cost: `perf_sweep.py --envs low_veg,skim --levels HIGH --no-knobs`, GPU
+median ms, alternated:
+
+| flight | HEAD | now |
+|---|---|---|
+| low_veg | 6.09, 6.11 | 6.05, 6.03 |
+| skim | 4.70, 4.72 | 4.75, 4.71 |
+
+(Earlier rounds of HEAD on `skim`: 4.71 to 4.91.)
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

@@ -402,6 +402,37 @@ def test_the_composite_is_no_farther_than_the_scene():
     assert "depth = depthNoFartherThan(depth, scene);" in text
 
 
+def test_the_composite_keeps_the_clouds_in_front_of_this_frames_scene():
+    # The scene's depth is last frame's: flying toward the ground, this
+    # frame's is nearer (by the move straight ahead, up to three moves where
+    # the ground is aslant), and a cloud pinned at last frame's failed the
+    # depth test where it reaches the ground (a blink; from orbit stripes).
+    # The composite reckons this frame's scene from last frame's depth where
+    # the point along the ray was then, in front of it by a margin.
+    text = (SHADER.parent / "cloud_composite.frag").read_text()
+    assert "uniform float uCameraMoved;" in text
+    assert "vec4 previous = uPrevSceneRelToClip * vec4(dir * guess, 1.0);" in text
+    assert "uPrevClipToSceneRel, vec3(ndc, depthNdc(depth))" in text
+    pin = text.index("float pinned = sceneNow(normalize(rel), guess, least)")
+    assert pin < text.index("depth = depthNoFartherThan(depth, scene);")
+    assert "if (uCameraMoved > 0.0 && depthDrawn(scene))" in text
+
+
+def test_a_long_frame_in_a_descent_keeps_the_history():
+    """A stall (terrain streaming in) in the demo's descent from orbit, whose
+    speed is about the height a second: the frame's move is a few percent of
+    the height, well within the jump's share of the slab's distance."""
+    from world_builder.clouds.march import HISTORY_JUMP, HISTORY_JUMP_SHARE
+
+    top = 12e3  # the slab's top, metres
+    for altitude in (30e3, 200e3, 2e6):
+        # The demo's frame time is capped at 0.1 s; boosted (x5), a long
+        # frame at 30 fps
+        for move in (0.1 * altitude, 5.0 * altitude / 30.0):
+            slab_distance = altitude - move - top  # from where it arrived
+            assert move <= max(HISTORY_JUMP, HISTORY_JUMP_SHARE * slab_distance)
+
+
 @pytest.fixture(scope="module")
 def field():
     raw = replace(TEST_FIELD, slab=SLAB)
@@ -827,8 +858,22 @@ def test_one_march_covers_the_view(window, executor):
         far_off = step / HISTORY_JUMP_SHARE * 2.0
         layer.update(window, frame + 1, here + [0.0, 0.0, step], far_off)
         assert layer._resolve_inputs[(frame + 1) % 2].valid[0] == 1
+        assert layer._camera_moved[0] == pytest.approx(step)
+        # The composite's last-frame view: the camera's move alone (the
+        # ground does not drift with the clouds' wind), and its inverse
+        from panda3d.core import LMatrix4f
+
+        forward = LMatrix4f(layer._scene_previous[0])
+        back = LMatrix4f(layer._scene_previous_inverse[0])
+        for i in range(4):
+            for j in range(4):
+                product = sum(
+                    forward.get_cell(i, k) * back.get_cell(k, j) for k in range(4)
+                )
+                assert product == pytest.approx(float(i == j), abs=1e-3)
         layer.update(window, frame + 2, here + [0.0, 0.0, 2 * step], 1000.0)
         assert layer._resolve_inputs[(frame + 2) % 2].valid[0] == 0
+        assert layer.jumps == 1
         layer.set_active(False)
         assert card.is_hidden()
     finally:

@@ -1241,9 +1241,14 @@ MIN_WEIGHT = 0.03
 #: its distance to the clouds' slab if more: from orbit a fast descent moves
 #: kilometres a frame, a small change to clouds hundreds of kilometres away,
 #: and with its history thrown away every frame the clouds were this frame's
-#: few samples, smoothed (the small ones faded out).
+#: few samples, smoothed (the small ones faded out). Half, not 2 %: the
+#: history is reprojected along each pixel's ray at its cloud's distance and
+#: held within this frame's samples, whatever the move; 2 % was a frame's move
+#: of the demo's descent (about its height a second) at ~50 fps, so a long
+#: frame (terrain streaming in) threw the history away: the clouds blinked
+#: grainy at each stall (performance.md §48).
 HISTORY_JUMP = 2000.0
-HISTORY_JUMP_SHARE = 0.02
+HISTORY_JUMP_SHARE = 0.5
 #: The camera's motion (metres, plus :data:`TURN_METRES` per unit of its
 #: rotation matrix's change) that takes the clamp's noise floor to nothing
 #: (cloud_resolve.frag's uStill): a floor holds a still view steady, but in
@@ -1622,12 +1627,24 @@ class _MarchLayer:
         self.depth_mode = depth_mode
         self.block = block
         self.gather = gather
+        #: How many frames dropped the history as a jump (the camera moved
+        #: too far since the last: :data:`HISTORY_JUMP`)
+        self.jumps = 0
         # The block's inputs, written in place as it changes (no new render
         # state a frame): uBlock (march, resolves), uSmooth.
         self._block_input = filled(PTA_LVecBase2i, 1)
         self._resolve_block = filled(PTA_LVecBase2i, 1)
         self._smooth = filled(PTA_float, 1)
         self._moving_weight = filled(PTA_float, 1)
+        # The composite's view of last frame's scene (its depth, read this
+        # frame): how far the camera moved since, metres; this frame's clip
+        # space to the camera's surroundings; and those surroundings to last
+        # frame's clip space and back, by the camera's move alone (the
+        # ground does not move with the clouds' wind)
+        self._camera_moved = filled(PTA_float, 1)
+        self._composite_clip_to_rel = filled(PTA_LMatrix4f, 1)
+        self._scene_previous = filled(PTA_LMatrix4f, 1)
+        self._scene_previous_inverse = filled(PTA_LMatrix4f, 1)
         # The resolve written this frame and the view pixels per texel of
         # it (the flash pass reads its distance)
         self._resolve_index = filled(PTA_int, 1)
@@ -1764,6 +1781,10 @@ class _MarchLayer:
         card.set_shader_inputs(
             uDepthScale=1,
             uSceneDepth=self.scene_depth,
+            uCameraMoved=self._camera_moved,
+            uClipToRel=self._composite_clip_to_rel,
+            uPrevSceneRelToClip=self._scene_previous,
+            uPrevClipToSceneRel=self._scene_previous_inverse,
         )
         # Lightning's flashes (cloud_flash.glsl): bound before the composite's
         # states are taken (_set_sizes), written in place by the march.
@@ -1885,9 +1906,11 @@ class _MarchLayer:
         # Made once (again after a resize): update switches between them
         self._composite_attribs = []
         for card in self.composites:
-            card.set_shader_input(
-                "uDownscale",
-                LVecBase2f(1.0, 1.0) if self.gather else LVecBase2f(*self.block),
+            card.set_shader_inputs(
+                uDownscale=(
+                    LVecBase2f(1.0, 1.0) if self.gather else LVecBase2f(*self.block)
+                ),
+                uViewSize=LVecBase2f(*view),
             )
             attribs = []
             for resolve in self.resolves:
@@ -2019,6 +2042,7 @@ class _MarchLayer:
         valid = self._previous is not None
         previous = rel_to_clip
         still = 0.0
+        self._camera_moved[0] = 0.0
         if valid:
             last_rel_to_clip, last_camera, last_turned = self._previous
             moved = camera - last_camera
@@ -2032,6 +2056,14 @@ class _MarchLayer:
             valid = float(np.linalg.norm(moved)) <= max(
                 HISTORY_JUMP, HISTORY_JUMP_SHARE * slab_distance
             )
+            self.jumps += 0 if valid else 1
+            self._camera_moved[0] = float(np.linalg.norm(moved))
+            scene_previous = (
+                LMatrix4f.translate_mat(LVecBase3f(*moved)) * last_rel_to_clip
+            )
+            self._scene_previous[0] = scene_previous
+            scene_previous.invert_in_place()
+            self._scene_previous_inverse[0] = scene_previous
             # A point relative to the camera now, as it was relative to the
             # camera then (float64 for the move, float32 only near the camera).
             # The clouds' own move too: a cloud now at p was at p - move.
@@ -2050,6 +2082,7 @@ class _MarchLayer:
         read.buffer.set_active(False)
         inputs = self._resolve_inputs[frame % 2]
         inputs.clip_to_rel[0] = unproject * turned
+        self._composite_clip_to_rel[0] = inputs.clip_to_rel[0]
         inputs.previous[0] = previous
         inputs.offset[0] = LVecBase2i(*offset) if self.gather else LVecBase2i(0, 0)
         inputs.valid[0] = int(valid)

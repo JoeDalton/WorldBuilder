@@ -1497,8 +1497,10 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    1 / `MIN_WEIGHT` frames, and flying forward (the clouds nearer every
    frame) it moved the history from too far, where the clamp threw it away
    (small clouds lost in a fast descent). The history is kept across a move of
-   `HISTORY_JUMP` (2 km) or `HISTORY_JUMP_SHARE` (2 %) of the camera's distance
-   to the slab, the more: from orbit a descent moves kilometres a frame. Clear
+   `HISTORY_JUMP` (2 km) or `HISTORY_JUMP_SHARE` (half) of the camera's distance
+   to the slab, the more: from orbit a descent moves kilometres a frame, and
+   a long frame (terrain streaming in) moves several times that; at 2 % each
+   such frame threw the history away, a blink (performance.md §48). Clear
    sky (no cloud in the samples around, none in the history) returns early.
    Two results alternate, each frame's reading the other's;
 4. a card (`passes.composite_card`) lays the result over the view,
@@ -1512,6 +1514,17 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    samples, and flying forward it put the clouds behind the ground under them:
    the depth test cut 90 % of a stratus and slid its edge against the
    mountains, and a fast descent lost half its clouds (performance.md §28).
+   That depth is last frame's and the view's test this frame's: flying
+   toward the ground, this frame's scene is nearer, by the camera's move
+   straight ahead and by up to three moves where the ground is aslant. So in
+   motion the composite reckons this frame's scene from last frame's depth
+   where the point along the pixel's ray was a frame ago (moved by the
+   camera alone: `uPrevSceneRelToClip`, `uPrevClipToSceneRel`), and keeps the
+   cloud `MOVING_MARGIN` (0.5 %) of the distance in front of it; where last
+   frame did not see it (sky, out of the view), up to half the distance.
+   Without it the cloud pixels that reach the ground failed the test: a
+   mountain's edge blinking, from orbit dotted stripes over 5 % of the
+   clouds (performance.md §48). Only the pixels near the ground take it.
 
 **Their shadow on the ground** comes from one more pass of the march's
 (`_GroundShadow`, `ground_shadow.frag`): from the same depth (the view's,

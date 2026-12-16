@@ -10,7 +10,7 @@ with clouds differs from the one without) and over the whole image::
     python scripts/motion_shots.py [WORLD.yaml] --at LAT LON ALT HEADING PITCH
         [--body NAME] [--backward] [--boost] [--frames N] [--every K]
         [--settle F] [--out DIR] [--size "W H"] [--offscreen] [--cloud-debug B]
-        [--no-clouds] [--quality L]
+        [--no-clouds] [--quality L] [--hitch FRAME:MS ...] [--real-clock]
 
 Prints per sample frame: the altitude, the mean error over the clouds and
 over the image (8-bit levels), the share of cloud pixels lost (in the
@@ -42,9 +42,18 @@ class _FixedClock:
     """The demo's clock during the flight: a fixed frame time, so each
     frame's move is the same whatever reading frames back costs."""
 
-    def __init__(self, fps: float) -> None:
-        self.dt = 1.0 / fps
+    def __init__(self, fps: float, hitches: dict[int, float] | None = None) -> None:
+        self.frame_dt = 1.0 / fps
+        self.dt = self.frame_dt
         self.time = 0.0
+        #: Frames (counted from 0) that take longer, seconds: a hitch
+        self.hitches = hitches or {}
+        self.frame = -1
+
+    def tick(self) -> None:
+        """Before each frame: its frame time."""
+        self.frame += 1
+        self.dt = self.hitches.get(self.frame, self.frame_dt)
 
     def get_dt(self) -> float:
         return self.dt
@@ -137,6 +146,20 @@ def main() -> None:
         "a second does (the demo's speed rule, a fixed frame time)",
     )
     parser.add_argument(
+        "--real-clock",
+        action="store_true",
+        help="fly on the demo's own clock (each frame's real time, as when "
+        "flown by hand) instead of a fixed frame time",
+    )
+    parser.add_argument(
+        "--hitch",
+        action="append",
+        default=[],
+        metavar="FRAME:MS",
+        help="that frame of the flight takes MS milliseconds (a stall: terrain "
+        "streaming in); repeatable",
+    )
+    parser.add_argument(
         "--flicker",
         action="store_true",
         help="read every frame of the flight back: its flicker (the second "
@@ -174,11 +197,26 @@ def main() -> None:
     demo._keys[key] = True
     demo._keys["shift"] = bool(args.boost)
     clock = demo._clock
-    demo._clock = _FixedClock(args.fps)
+    hitches = {
+        int(f): float(ms) / 1000.0 for f, ms in (h.split(":") for h in args.hitch)
+    }
+    if not args.real_clock:
+        demo._clock = _FixedClock(args.fps, hitches)
+    layers = [layer for c in clouds for layer in c.volume._layers]
+    jumps = sum(layer.jumps for layer in layers)
     samples = []
     flicker, previous = [], []
     for frame in range(args.frames):
+        if not args.real_clock:
+            demo._clock.tick()
         demo.taskMgr.step()
+        now_jumps = sum(layer.jumps for layer in layers)
+        if now_jumps != jumps:
+            print(
+                f"frame {frame}: the clouds' history dropped as a jump "
+                f"(dt {demo._clock.get_dt() * 1000:.0f} ms)"
+            )
+            jumps = now_jumps
         if args.flicker:
             now = _grab(demo)
             if (
