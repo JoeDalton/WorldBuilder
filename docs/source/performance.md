@@ -3272,13 +3272,24 @@ read back: clouds failing from orbit 5.3 % (HEAD), 5.25 % (the move), 0.004 %
 pixels within four moves and the margin of last frame's scene take it (a
 depth read, two matrix products); still, none.
 
-Your two poses (`motion_shots.py --body planet --time-scale 1 --fps 60
+**Moving away, the march stopped short.** The march also stopped at last
+frame's scene, and flying away from the ground that is nearer than this
+frame's by the move: from 2,100 km at 60 fps, 35 km short, past the clouds
+that lie a few kilometres over the ground. Flying backward 60 % of them
+vanished while moving and came back once still. The march now reckons this
+frame's scene the same way (`cloud_scene_now.glsl`, shared with the
+composite) and goes on to it, 0.5 % past (`SCENE_MARGIN`), where it is
+farther than last frame's; moving toward the ground last frame's is the
+farther and kept, as before.
+
+Your poses (`motion_shots.py --body planet --time-scale 1 --fps 60
 --size "1280 720"`):
 
 | | HEAD | now |
 |---|---|---|
 | from orbit (`--at 40.77063 57.72976 2173139 134.6 -89.2`, 60 frames, 4 samples): error over the clouds, lost, grain | 13.46, 7.5 %, 20.7 | 5.37, 1.9 %, 3.2 |
 | at the mountain (`--at 20.63062 30.04097 4478 135.9 -7.8`, 120 frames, `--flicker`): flicker, lost | 2.54, 2.4 % | 2.13, 1.8 % |
+| backward from orbit (`--at 4.92668 30.40004 2109102 0.0 -85.4 --backward`, 40 frames, 2 samples): error over the clouds, lost | 62.1, 60.6 % | 6.5, 3.5 % |
 
 At the mountain the flicker that changed is all over the cloud wrapped round
 the flank: 44,924 pixels more than 2 levels less, 1,042 more, the 2,000 most
@@ -3289,12 +3300,15 @@ What is left of the error from orbit is the history's lag in a descent of
 the height a second.
 
 Cost: `perf_sweep.py --envs low_veg,skim --levels HIGH --no-knobs`, GPU
-median ms, alternated:
+median ms, the march's and the composite's shaders of HEAD and now
+alternated (whichever went second in a round ran slower as the session
+went on: the order was swapped for the last three rounds):
 
 | flight | HEAD | now |
 |---|---|---|
-| low_veg | 6.09, 6.11 | 6.05, 6.03 |
-| skim | 4.70, 4.72 | 4.75, 4.71 |
+| low_veg | 6.12, 6.12 | 6.18, 6.13 |
+| skim, HEAD first | 5.05, 4.89, 4.86, 4.88, 4.99 | 5.09, 5.08, 4.86, 5.12, 5.46 |
+| skim, now first | 5.01, 5.09, 5.02 | 5.07, 4.93, 5.00 |
 
 (Earlier rounds of HEAD on `skim`: 4.71 to 4.91.)
 

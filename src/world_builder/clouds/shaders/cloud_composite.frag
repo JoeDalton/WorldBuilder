@@ -17,55 +17,27 @@ uniform int uDepthScale;       // view pixels per texel of the scene's depth (1)
 // The scene's depth (the view's own, last frame's: the same depth space as
 // gl_FragDepth here), the cloud's depth cut at it.
 uniform sampler2D uSceneDepth;
-// In motion that depth is behind this frame's scene (see main): the camera's
-// move since (metres), this frame's clip space to the camera's surroundings
-// (render axes), and those to last frame's clip space and back by the
-// camera's move alone; the view's size, pixels (the depth's texels).
-uniform float uCameraMoved;
+// In motion that depth is not this frame's scene (cloud_scene_now.glsl):
+// this frame's clip space to the camera's surroundings (render axes), the
+// view's size, pixels (the depth's texels).
 uniform mat4 uClipToRel;
-uniform mat4 uPrevSceneRelToClip;
-uniform mat4 uPrevClipToSceneRel;
 uniform vec2 uViewSize;
 uniform mat4 p3d_ProjectionMatrix;
 uniform mat4 p3d_ProjectionMatrixInverse;
+#pragma include "cloud_scene_now.glsl"
 
 in vec2 vNdc;
 out vec4 fragColour;
 
 // In motion the cloud is kept this share of the scene's distance in front of
-// this frame's scene as reckoned from last frame's: what the reckoning misses
-// (the relief within a texel of the depth: from orbit kilometres, ±0.3 % of the
-// distance) would otherwise put a cloud at the ground behind it. Only the
-// clouds that reach the ground move: their pixels, in front of the scene they
-// lie on, the same.
+// this frame's scene as reckoned from last frame's (cloud_scene_now.glsl): what
+// the reckoning misses (the relief within a texel of the depth) would
+// otherwise put a cloud at the ground behind it. Only the clouds that reach
+// the ground move: their pixels, in front of the scene they lie on, the same.
 const float MOVING_MARGIN = 5e-3;
 // Last frame's depth is looked at this far (in camera moves) in front of the
 // pixel's own: a cloud farther from it than that is in front of the scene now.
 const float MOVING_REACH = 4.0;
-
-// This frame's scene along the pixel's ray, metres from the camera, as last
-// frame's depth tells it: the point *guess* along the ray was where last
-// frame's view put a pixel; the scene there, moved by the camera's move, is
-// the scene here (Karis' reprojection, the other way). At least as near as
-// *guess*; *least* where last frame's view did not hold it (out of the view,
-// or on the sky: a limb or a silhouette that was nearer the middle of the
-// view a frame ago, the ground there aslant).
-float sceneNow(vec3 dir, float guess, float least) {
-    vec4 previous = uPrevSceneRelToClip * vec4(dir * guess, 1.0);
-    if (previous.w <= 0.0) {
-        return least;
-    }
-    vec2 ndc = previous.xy / previous.w;
-    if (any(greaterThan(abs(ndc), vec2(1.0)))) {
-        return least;
-    }
-    ivec2 texel = ivec2((ndc * 0.5 + 0.5) * uViewSize) / uDepthScale;
-    float depth = texelFetch(uSceneDepth, texel, 0).r;
-    if (!depthDrawn(depth)) {
-        return least;
-    }
-    return min(guess, length(depthUnproject(uPrevClipToSceneRel, vec3(ndc, depthNdc(depth)))));
-}
 
 void main() {
     // Upsampled bilinearly (exactly the texel at full resolution); the
@@ -108,10 +80,9 @@ void main() {
         float s = depthNdc(scene);
         float last = (eyeClip.z - s * eyeClip.w) / (s * rayClip.w - rayClip.z);
         if (distance > last - MOVING_REACH * uCameraMoved - MOVING_MARGIN * last) {
-            vec3 rel = depthUnproject(uClipToRel, vec3(vNdc, s));
-            float least = 0.5 * last;
-            float guess = max(last - uCameraMoved, least);
-            float pinned = sceneNow(normalize(rel), guess, least) * (1.0 - MOVING_MARGIN);
+            vec3 ray = normalize(depthUnproject(uClipToRel, vec3(vNdc, s)));
+            float guess = sceneGuess(ray, last);
+            float pinned = min(guess, sceneNow(ray, guess, 0.5 * last)) * (1.0 - MOVING_MARGIN);
             if (distance > pinned) {
                 depth = depthOffClear(clamp(depthWindow(pinned * rayClip + eyeClip), 0.0, 1.0));
             }

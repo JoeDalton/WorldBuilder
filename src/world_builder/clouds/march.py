@@ -1642,9 +1642,17 @@ class _MarchLayer:
         # frame's clip space and back, by the camera's move alone (the
         # ground does not move with the clouds' wind)
         self._camera_moved = filled(PTA_float, 1)
+        self._camera_move = filled(PTA_LVecBase3f, 1)
         self._composite_clip_to_rel = filled(PTA_LMatrix4f, 1)
         self._scene_previous = filled(PTA_LMatrix4f, 1)
         self._scene_previous_inverse = filled(PTA_LMatrix4f, 1)
+        # cloud_scene_now.glsl's inputs (the march's and the composite's)
+        self._scene_now_inputs = {
+            "uCameraMoved": self._camera_moved,
+            "uCameraMove": self._camera_move,
+            "uPrevSceneRelToClip": self._scene_previous,
+            "uPrevClipToSceneRel": self._scene_previous_inverse,
+        }
         # The resolve written this frame and the view pixels per texel of
         # it (the flash pass reads its distance)
         self._resolve_index = filled(PTA_int, 1)
@@ -1781,10 +1789,8 @@ class _MarchLayer:
         card.set_shader_inputs(
             uDepthScale=1,
             uSceneDepth=self.scene_depth,
-            uCameraMoved=self._camera_moved,
             uClipToRel=self._composite_clip_to_rel,
-            uPrevSceneRelToClip=self._scene_previous,
-            uPrevClipToSceneRel=self._scene_previous_inverse,
+            **self._scene_now_inputs,
         )
         # Lightning's flashes (cloud_flash.glsl): bound before the composite's
         # states are taken (_set_sizes), written in place by the march.
@@ -1815,10 +1821,12 @@ class _MarchLayer:
         self.card.set_shader_inputs(
             uClipToRender=self._clip_to_render,
             uOffset=self._march_offset,
+            **self._scene_now_inputs,
         )
         self.flash_card.set_shader_inputs(
             uClipToRender=self._clip_to_render,
             uOffset=self._march_offset,
+            **self._scene_now_inputs,
         )
         if self.ground is not None:
             self.ground.card.set_shader_inputs(
@@ -2043,6 +2051,7 @@ class _MarchLayer:
         previous = rel_to_clip
         still = 0.0
         self._camera_moved[0] = 0.0
+        self._camera_move[0] = LVecBase3f(0.0, 0.0, 0.0)
         if valid:
             last_rel_to_clip, last_camera, last_turned = self._previous
             moved = camera - last_camera
@@ -2058,6 +2067,7 @@ class _MarchLayer:
             )
             self.jumps += 0 if valid else 1
             self._camera_moved[0] = float(np.linalg.norm(moved))
+            self._camera_move[0] = LVecBase3f(*moved)
             scene_previous = (
                 LMatrix4f.translate_mat(LVecBase3f(*moved)) * last_rel_to_clip
             )

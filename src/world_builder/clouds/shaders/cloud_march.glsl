@@ -32,6 +32,11 @@
 const int MAX_MARCH_LAYERS = DETAIL_LEVELS;  // noise.DETAIL_LEVELS
 const float NOISE_FEATURE_UNITS = 4.0;  // noise.NOISE_FEATURE
 const float KM = 1000.0;                // the distance's unit out
+// Moving away from the scene, the march goes this share of its distance past
+// this frame's scene as reckoned from last frame's: what the reckoning misses
+// (the relief within a texel of the depth) would leave out a cloud that lies
+// on the ground.
+const float SCENE_MARGIN = 5e-3;
 
 // The scene's depth, at the view's resolution over uDepthScale.
 uniform sampler2D uSceneDepth;
@@ -82,6 +87,7 @@ uniform samplerCube uCloudTops;
 uniform float uCloudTopSkip;
 uniform ivec2 uOffset;           // the pixel traced in each block this frame
 uniform vec2  uViewSize;         // the view, pixels
+#pragma include "cloud_scene_now.glsl"
 // The swirls' variant's rectangle (NDC: x0, y0, x1, y1; past the view:
 // none): it draws within, the plain march outside (march.set_swirl_rect)
 uniform vec4  uSwirlRect;
@@ -939,6 +945,17 @@ void main() {
     bool drawn = depthDrawn(sceneDepth);
     vec3 end = drawn ? depthUnproject(uClipToRender, vec3(ndc, depthNdc(sceneDepth))) : farPoint;
     float tEnd = length(end - uCamRender);
+    // That scene is last frame's: moving away from it, this frame's is
+    // farther, and a march stopped at last frame's left out the clouds that
+    // lie on the ground (cloud_scene_now.glsl). Moving toward it, last
+    // frame's is the farther: kept.
+    if (uCameraMoved > 0.0 && drawn) {
+        float guess = sceneGuess(dir, tEnd);
+        float now = max(guess, sceneNow(dir, guess, guess));
+        if (now > tEnd) {
+            tEnd = now * (1.0 + SCENE_MARGIN);
+        }
+    }
     // The scene this sample stopped at, km from the near plane (0: none, the
     // sky), in the distance's g: cloud_resolve.frag weighs the samples by it
     // against each pixel's own (its sceneDistance, the same measure).

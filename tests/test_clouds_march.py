@@ -410,12 +410,35 @@ def test_the_composite_keeps_the_clouds_in_front_of_this_frames_scene():
     # The composite reckons this frame's scene from last frame's depth where
     # the point along the ray was then, in front of it by a margin.
     text = (SHADER.parent / "cloud_composite.frag").read_text()
-    assert "uniform float uCameraMoved;" in text
-    assert "vec4 previous = uPrevSceneRelToClip * vec4(dir * guess, 1.0);" in text
-    assert "uPrevClipToSceneRel, vec3(ndc, depthNdc(depth))" in text
-    pin = text.index("float pinned = sceneNow(normalize(rel), guess, least)")
+    assert '#pragma include "cloud_scene_now.glsl"' in text
+    pin = text.index("float pinned = min(guess, sceneNow(ray, guess, 0.5 * last))")
     assert pin < text.index("depth = depthNoFartherThan(depth, scene);")
     assert "if (uCameraMoved > 0.0 && depthDrawn(scene))" in text
+
+
+def test_the_march_reaches_this_frames_scene_moving_away():
+    # Moving away from the ground, last frame's scene is nearer than this
+    # frame's, and a march stopped there left out the clouds lying on the
+    # ground (60 % of them from orbit, flying backward). Moving toward it,
+    # last frame's is the farther, and kept.
+    text = SHADER.read_text()
+    assert '#pragma include "cloud_scene_now.glsl"' in text
+    reach = text.index("float now = max(guess, sceneNow(dir, guess, guess));")
+    assert text.index("float tEnd = length(end - uCamRender);") < reach
+    assert "if (now > tEnd) {" in text[reach:]
+
+
+def test_the_scene_now_is_reprojected_by_the_cameras_move_alone():
+    """cloud_scene_now.glsl: the guess moves last frame's scene by the
+    camera's move along the ray; the point there is looked up in last frame's
+    view and its scene point measured from the camera now."""
+    text = (SHADER.parent / "cloud_scene_now.glsl").read_text()
+    assert "return max(last - dot(uCameraMove, dir), 0.5 * last);" in text
+    assert "vec4 previous = uPrevSceneRelToClip * vec4(dir * guess, 1.0);" in text
+    assert (
+        "return length(depthUnproject(uPrevClipToSceneRel, "
+        "vec3(ndc, depthNdc(depth))));"
+    ) in text
 
 
 def test_a_long_frame_in_a_descent_keeps_the_history():

@@ -1525,6 +1525,10 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    Without it the cloud pixels that reach the ground failed the test: a
    mountain's edge blinking, from orbit dotted stripes over 5 % of the
    clouds (performance.md §48). Only the pixels near the ground take it.
+   The march does the same reckoning (`cloud_scene_now.glsl`, shared) to go
+   on to this frame's scene where it is farther than last frame's (moving
+   away from the ground: a march stopped at last frame's scene was short of
+   the clouds lying on it, 60 % of them lost flying backward from orbit).
 
 **Their shadow on the ground** comes from one more pass of the march's
 (`_GroundShadow`, `ground_shadow.frag`): from the same depth (the view's,
