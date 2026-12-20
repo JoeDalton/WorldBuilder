@@ -342,3 +342,44 @@ def settle(demo, timeout: float) -> bool:
         if quiet >= 10:
             return True
     return False
+
+
+def uniform_cover_world(path: str | Path, coverage: float) -> str:
+    """A temporary copy of a world file whose home body's low and middle
+    clouds cover *coverage* of the sky everywhere: no pressure systems, no
+    pins, no climate (dry air, deserts, sea, slopes) and no mesoscale
+    texture (cloud_bench.py's ``uniform_weather``, on the whole world, its
+    terrain and sea drawn). Delete it when done.
+
+    :returns: the temporary file's path
+    """
+    import tempfile
+    from dataclasses import replace
+
+    from world_builder.world_file import parse_world, world_to_yaml
+
+    spec = parse_world(path)
+    home = spec.home_body()
+    weather = home.climate.weather
+    cover = replace(
+        weather.clouds.cover,
+        background_by_latitude=((0.0, coverage), (90.0, coverage)),
+        background_bias=0.0,
+        dry_air_factor=1.0,
+        hot_desert_loss=0.0,
+        over_sea_gain=0.0,
+        windward_slope_gain=0.0,
+        mesoscale_strength=0.0,
+    )
+    weather = replace(
+        weather,
+        pressure_systems=False,
+        pins=(),
+        clouds=replace(weather.clouds, cover=cover),
+    )
+    body = replace(home, climate=replace(home.climate, weather=weather))
+    uniform = replace(spec, bodies=tuple(body if b is home else b for b in spec.bodies))
+    out = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False)
+    out.write(world_to_yaml(uniform))
+    out.close()
+    return out.name

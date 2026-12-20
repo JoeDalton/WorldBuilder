@@ -1,0 +1,589 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{geometry}
+\geometry{margin=2.4cm}
+\usepackage[hidelinks]{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{enumitem}
+\setlist{nosep}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+
+\newcommand{\verif}[1]{\textsf{\small[#1]}}
+\newcommand{\takes}{\par\noindent\textbf{What we take.}\ }
+\newcommand{\motion}{\par\noindent\textbf{In motion.}\ }
+\newcommand{\wb}{\textsc{wb}}
+
+\title{Real-time volumetric clouds: cost, grain and temporal reuse.\\
+A literature review for WorldBuilder's cloud march}
+\author{WorldBuilder --- branch \texttt{97-cloud-cost-in-heavy-coverage-scenes}}
+\date{20 December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+WorldBuilder (\wb) raymarches its clouds on planets from 600\,km to Jupiter's radius, seen from
+the ground, from aircraft and from orbit. Three questions drive this review.
+\begin{enumerate}
+\item How do shipped renderers make the march cheap enough? Our gas giant trial costs 81\,ms a
+frame at 2560$\times$1440.
+\item Where does the grain seen on the home planet's clouds come from?
+\item Most important for a game whose camera is rarely still: how far can a renderer lean on
+temporal accumulation before motion shows it?
+\end{enumerate}
+We read the games (Horizon, Frostbite, Red Dead Redemption~2, Unreal), the flight simulators
+(Flight Simulator~2004, FlightGear, X-Plane, DCS), and the temporal anti-aliasing and
+blue-noise literature, and set them against measurements taken in \wb\ for this review. The main
+findings:
+\begin{enumerate}[label=(\roman*)]
+\item The grain is the sunlight of each sample, not the clouds' shape. The sun march's local
+steps read the full-detail field at each jittered sample, and the history at $4{\times}2$ holds
+about four of a pixel's own samples, too few to average that noise. Motion shortens the history
+further, which is why the grain grows in motion.
+\item The contour-like lines on a deck are the resolve's depth-aware weights reacting to the
+terrain hidden behind the opaque deck.
+\item Every shipped renderer amortises the march over pixels and frames, and each one documents a
+motion artifact for it.
+\item The fixes to take first need no history: less noisy light per sample; fewer, better-placed
+steps; a lower trace resolution with a spatial reconstruction.
+\end{enumerate}
+Verification tags give the level at which each claim was checked:
+\verif{FT} full text or slides read, \verif{notes} speaker notes read,
+\verif{doc} official documentation, \verif{meta} bibliographic data only.
+\end{abstract}
+
+\tableofcontents
+
+%====================================================================
+\section{The questions, and the renderer they are asked of}
+
+\paragraph{\wb's march.} A full-screen pass traces one pixel of each block per frame: $4{\times}4$
+at LOW and MID, $4{\times}2$ at HIGH, $2{\times}2$ at ULTRA. It takes 24/40/64/96 steps, jittered by
+a blue-noise texture offset by the golden ratio every visit. A resolve pass
+(\texttt{cloud\_resolve.frag}) does four things:
+\begin{itemize}
+\item it reprojects last frame's full-resolution result along each pixel's
+transmittance-weighted cloud distance;
+\item it clamps that history to 1.25 standard deviations of this frame's samples around the
+pixel (variance clipping, \S\ref{sec:temporal});
+\item it blends with a weight that falls with the pixel's sample count, down to 0.03 at rest and
+to 0.125 (one block cycle) in motion at $4{\times}2$;
+\item it widens the clamp by a noise floor when the camera is still.
+\end{itemize}
+The clouds are then composited into the scene. The view is rendered at a render scale (0.77 at
+HIGH) and upscaled to the window by FSR~1's EASU, then sharpened by RCAS at 0.1 stops. That
+post-processing is the 0.8.1 default (2026-12-11). The clouds' steadiness work (\texttt{performance.md}
+\S23--\S37) predates it and was measured at native resolution without post-processing.
+
+\paragraph{Q1, cost.} At HIGH the game's march is about 2\,ms at 6--30\,km altitude, and 4.5\,ms
+at a tower pose from inside the slab (\texttt{performance.md} \S35). That section's breakdown
+found that ``the time follows the iterations, the cloudy ones dear'': removing work from the loop
+body without removing iterations bought nothing. The gas giant trial is one full-screen shader,
+with no amortisation and no history. It takes up to 256 steps a ray and marches 5 light taps a
+cloudy step, and costs about 80\,ms a frame. Replacing the clouds past 10 or 100\,km with lit
+opaque ``blobs'' saved 2--7\,\% (\S48), so cost lies in the stepping itself.
+
+\paragraph{Q2, grain.} The home planet's clouds look grainy at HIGH: a mottled, ``orange-peel''
+texture on decks seen from a few kilometres up, visible at rest and stronger in motion, and thin
+stair-stepped lines that follow a deck's relief.
+
+\paragraph{Q3, motion.} In a game the camera is moving most of the time. A technique that is
+excellent at rest and degrades in motion is worth less than its still-camera numbers suggest.
+
+%====================================================================
+\section{Measurements taken for this review}\label{sec:measure}
+
+All at 2560$\times$1440, HIGH, on the reference machine (Ryzen 5600X, RTX 3070), with the game
+clock frozen unless stated. The pose is the user's: \texttt{demo\_world} started at
+\texttt{--body planet --lat 20.91 --lon 30.4 --alt 30000 --heading -120 --pitch -5}, then the
+camera at latitude 18.76235, longitude 33.83702, 6326\,m, heading $-97.3^\circ$, pitch
+$-4.8^\circ$. A stratocumulus deck runs to the horizon, 30--60\,km away. \emph{Flicker} is the
+mean absolute frame-to-frame change of cloud pixels, in 8-bit levels, with the camera still. The
+variants below change one constant in a scratch copy of the source.
+
+\subsection{The texture is the light, averaged too briefly}
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{lcc}
+\toprule
+Variant & still flicker & mottling \\
+\midrule
+shipped (block $4{\times}2$, 64 steps, history weight $\geq 0.03$) & 1.05 & strong \\
+lighting off, or no sun march (debug bits 256, 1) & -- & none \\
+light from the shadow maps, not the light volume (bit 512) & -- & weak \\
+no local sun steps (light volume alone) & 0.58 & weak, image lighter \\
+96 steps & 0.82 & weaker \\
+block $2{\times}2$ / $1{\times}1$ & 1.10 / 1.36 & finer, not less \\
+clamp removed ($\gamma=1000$) & 1.05 & strong \\
+live game clock (clouds drifting) & 1.05 & strong \\
+history weight $\geq 0.005$ & 0.27 & none \\
+reference: weight $\geq 0.003$, no clamp, 1500 frames & 0.12 & none \\
+\bottomrule
+\end{tabular}
+\caption{The user's pose, still camera. ``Mottling'' is judged on the same $320{\times}110$ crop
+at $\times 2$ (Fig.~\ref{fig:wbdeck}). Switching off empty-space skipping, edge widening, the
+macro coverage or the light refresh, a $4\times$ finer light bake, a wider light window, twice
+the light volume's slices and a single detail level each changed nothing.}
+\label{tab:deck}
+\end{table}
+
+Three facts follow from Table~\ref{tab:deck}.
+\begin{itemize}
+\item The mottling is in the sunlight. The clouds' opacity is the same in all variants, and with
+no lighting the texture vanishes.
+\item Most of it comes from the sun march's \emph{local} steps. Near each sample they read the
+full-detail field at sun-step spacing, from wherever the jittered view sample landed. The
+shading's own comment notes that ``the march's samples land 100--300\,m into a sheet, under the
+tens of metres a low sun lights at its top'' (\texttt{cloud\_shading.glsl}). Sheets were moved
+to a table for this reason, but convective genera were not.
+\item The noise is zero-mean: a long history removes it. At $4{\times}2$ a pixel's own sample
+comes once in 8 frames, so a weight of 0.03 (about 33 frames) averages about 4 of them. Neither
+the clamp nor the drifting clouds are what stops convergence.
+\end{itemize}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.6\linewidth]{cloud-review-figures/worldbuilder-deck-diagnosis.png}
+\caption{The user's pose, a $320{\times}110$ crop of the deck at $\times 2$. Top to bottom:
+shipped; the resolve's depth weights off (the lines go); no local sun steps (the mottling mostly
+goes); a longer history (the mottling goes, the lines stay).}
+\label{fig:wbdeck}
+\end{figure}
+
+\subsection{In motion}
+
+Flying forward and yawing (the demo's own keys, 60 frames at a fixed 1/120\,s), the moving
+frame against its converged twin shows the same noise as larger, softer blotches, about
+15--20\,px (Fig.~\ref{fig:wbmotion}). The resolve takes the smooth mean of this frame's samples
+in motion and gives them at least one block cycle's weight (1/8), so each frame shows about one
+sample's light noise, spread by the smoothing. This is what reads as crawling grain in motion.
+A straight forward flight at the same pose showed less of it than the turn.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.6\linewidth]{cloud-review-figures/worldbuilder-deck-motion.png}
+\caption{Top: a frame while turning. Bottom: the same view held still until converged.}
+\label{fig:wbmotion}
+\end{figure}
+
+\subsection{The lines are the resolve's depth weights}
+
+The thin stair-stepped lines that follow the deck's relief stay in every variant above, the
+reference included. They vanish only when the resolve's depth weighting is switched off
+(Fig.~\ref{fig:wbdeck}, second row). That weighting compares each sample's \emph{scene} distance
+with the pixel's (\texttt{depthWeight}, \texttt{cloud\_resolve.frag}) to keep trees and ridges
+in front of a cloud sharp. Behind an opaque deck the scene is the terrain below it, so the
+hidden ridges' silhouettes split the weights along lines, in steps of the march's block. The
+lighting-off views hid them only because every sample then had the same colour.
+
+\subsection{Sharpening, a separate 1-pixel effect}
+
+At another pose (deck from 6\,km, pitch $-35^\circ$, sun 210/35), the high-pass of luminance
+minus its $5{\times}5$ mean fell from 0.97 to 0.42 levels, and the still flicker from 0.24 to
+0.07, with FSR~1's RCAS at 2.0 stops instead of the shipped 0.1. That is real, but it is a
+1-pixel effect. It is not the 10--20\,px mottling above, which the $5{\times}5$ measure cannot
+see.
+
+\subsection{The gas giant trial's cost}
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{lrr}
+\toprule
+Switched off (trial's start pose) & full resolution & half resolution \\
+\midrule
+nothing & 81.1 & 22.4 \\
+the 5-tap light march & 39.9 & 11.0 \\
+the per-step air (\texttt{airStep}) & 80.1 & 22.2 \\
+the detail octaves (40 and 12\,km) & 58.8 & 15.9 \\
+all three & 19.0 & 4.9 \\
+\bottomrule
+\end{tabular}
+\caption{GPU frame, ms, median of 136 frames, two runs within 0.5\,ms. Half resolution is the
+trial's own \texttt{--scale 0.5}, upscaled bilinearly.}
+\label{tab:giant}
+\end{table}
+
+The light march is half the frame and the air 1\,ms of 81, so precomputed air tables
+(\S\ref{sec:light}) are not worth it for the gas giant. Tracing at half resolution costs
+3.6$\times$ less and looks nearly the same (Fig.~\ref{fig:giant}).
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.6\linewidth]{cloud-review-figures/gas-giant-half-res.png}
+\caption{The gas giant trial at its start pose, a $400{\times}180$ crop at $\times 2$. Top: full
+resolution. Bottom: half resolution. Both show the trial's per-frame white-noise jitter, which
+has no accumulation.}
+\label{fig:giant}
+\end{figure}
+
+%====================================================================
+\section{Placing the steps}\label{sec:steps}
+
+\paragraph{Schneider \& Vos (2015), Horizon Zero Dawn \cite{schneider2015}.} The march takes
+cheap, long steps until it finds cloud. It then steps back once and continues with full samples
+(slide 78), and stops when the accumulated opacity is reached (slide 79) \verif{FT}. Light is 6
+samples in a cone toward the sun, the last placed far to catch shadows from distant clouds
+(slide 83, Fig.~\ref{fig:cone}). Once the ray's opacity passes 0.3 the light samples become
+cheap, which about halves the cost (slides 83--84) \verif{FT}.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.55\linewidth]{cloud-review-figures/schneider2015-cone.png}
+\caption{Six light samples in a cone toward the sun, the last far out. From
+\citet[slide 83]{schneider2015}.}
+\label{fig:cone}
+\end{figure}
+
+\paragraph{Schneider (2017), Nubis \cite{schneider2017}.} PS4 timings of one scene, cumulative
+(slides 98--99) \verif{FT}:
+
+\begin{center}\small
+\begin{tabular}{lr}
+\toprule
+Optimisation & Cost \\
+\midrule
+temporal reprojection only & 22\,ms \\
+$+$ adaptive step size and LOD & 8.1\,ms \\
+$+$ light samples only inside cloud & 3.34\,ms \\
+$+$ cull below the horizon & 1.81\,ms \\
+$+$ cull against the depth buffer & 1.2\,ms \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The depth culling takes the \texttt{max} of a low-LOD depth sample: thin occluders that
+move fast would otherwise leave reprojection artifacts \verif{notes}.
+
+\paragraph{Schneider (2023), Nubis$^3$ \cite{schneider2023}.} A compressed signed distance field
+of the voxel clouds sets the step outside cloud. Inside, the step grows as the square root of
+distance (Fig.~\ref{fig:nubis3}):
+\begin{equation}
+\Delta t = \max\!\bigl(d_{\mathrm{SDF}},\ \max(1, 0.08\sqrt{t})\bigr) + \xi,\qquad
+\xi = \begin{cases}\text{animated hash} & t < 250\,\mathrm{m}\\ \text{static hash} & \text{beyond}\end{cases}
+\end{equation}
+The jitter is animated near the camera only. Far away it is fixed, so distant clouds do not
+shimmer from frame to frame \verif{FT}. A test scene fell from 10\,ms to 2.2\,ms with this and
+voxel lighting. The render is split into two passes, under 200\,m at $480{\times}270$ and beyond
+at $960{\times}540$, which saves about 50\,\% \verif{FT}.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.72\linewidth]{cloud-review-figures/schneider2023-step.png}
+\caption{Nubis$^3$'s step: distance-field steps (hollow) to the cloud, adaptive
+$\sqrt{t}$ steps (filled) inside it, and jitter animated only within 250\,m. From
+\citet{schneider2023}.}
+\label{fig:nubis3}
+\end{figure}
+
+\paragraph{Hillaire (2016), Frostbite \cite{hillaire2016}.} Integrating each step analytically,
+$\int_0^{\Delta}e^{-\sigma s}S\,ds = S(1-e^{-\sigma\Delta})/\sigma$, is energy-conserving at any
+step length. A rectangle rule either over-absorbs or gains energy (\S5.6.3, Fig.~\ref{fig:fb})
+\verif{FT}. Long steps then cost accuracy, not brightness. This is what makes the step growth
+above usable.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.8\linewidth]{cloud-review-figures/hillaire2016-fig36.png}
+\caption{Rectangle versus exact integration of transmittance over a step. From
+\citet[Fig.~36]{hillaire2016}.}
+\label{fig:fb}
+\end{figure}
+
+\paragraph{Toft, Bowles \& Zimmermann (2016) \cite{toft2016}.} With 8 jittered steps the image is
+noisy, and temporal anti-aliasing reduces the noise. The jitter also raised the draw time from
+2.3 to 7.5\,ms at half resolution, which the authors ``believe to be a result of increased
+texture cache misses'' \verif{FT}.
+
+\takes Cut iterations, not per-step work (\wb's \S35 agrees). Three ways, none of which uses
+history:
+\begin{itemize}
+\item a conservative distance bound that crosses empty air in one step (\wb's \texttt{uCloudTops}
+already does this up to \texttt{nearReach});
+\item step growth with distance, kept energy-conserving by the analytic integral (\wb\ already
+integrates analytically);
+\item cheaper light once a ray is mostly opaque.
+\end{itemize}
+Nubis$^3$'s static far jitter trades flicker for a fixed pattern, and suits a moving camera.
+\motion None of these needs history, so all of them hold in motion.
+
+%====================================================================
+\section{Light and air}\label{sec:light}
+
+\paragraph{Hillaire (2020), sky and atmosphere tables \cite{hillaire2020}.} The atmosphere is
+rendered from four small tables:
+\begin{itemize}
+\item transmittance;
+\item multiple scattering;
+\item a sky-view table in latitude and longitude around the camera, denser near the horizon
+(Fig.~\ref{fig:egsr});
+\item an aerial-perspective froxel volume of $32{\times}32$ over the screen with 32 slices over
+32\,km, which applies to clouds and other transparent objects too.
+\end{itemize}
+The cost is decoupled from the screen's resolution \verif{FT}. The companion course
+\cite{hillaire2020course} gives 0.31\,ms in all on an NVIDIA 1080, sky at 720p 0.14\,ms of it
+\verif{FT}.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.48\linewidth]{cloud-review-figures/hillaire2020-fig4.png}
+\caption{The sky-view table, latitude and longitude around the camera. From
+\citet[Fig.~4]{hillaire2020}.}
+\label{fig:egsr}
+\end{figure}
+
+\paragraph{Bouthors et al.\ (2008) \cite{bouthors2008}.} Multiple anisotropic scattering in
+cumulus from precomputed transport through a slab. Listed as the reference for physically based
+cloud light \verif{meta: the document could not be downloaded}.
+
+\takes For the gas giant trial the per-step air is 1\,ms of 81 (Table~\ref{tab:giant}): tables
+would not pay there. Its 5-tap light march is half the frame. That is the place for Horizon's
+cheap light once a ray is mostly opaque, and for light samples that read a coarser field the
+farther they go (the cone of Fig.~\ref{fig:cone}, whose far sample reads a lower level of
+detail \cite{schneider2015}). In the game the same idea answers the grain: the local sun steps
+read the full-detail field, which is where the light noise comes from (\S\ref{sec:measure}).
+\motion Tables are spatial; a moving camera rebuilds the camera-centred ones each frame at a
+cost that does not depend on motion.
+
+%====================================================================
+\section{Amortising over pixels and frames}\label{sec:amort}
+
+\begin{figure}[ht]\centering
+\begin{tikzpicture}[scale=0.42]
+\foreach \f/\x/\y in {0/0/0,1/2/2,2/2/0,3/0/2}{
+  \begin{scope}[xshift=\f*5.2cm]
+  \draw[step=1,gray!50,very thin] (0,0) grid (4,4);
+  \fill[black] (\x,\y) rectangle ++(1,1);
+  \fill[black] (\x+1,\y+1) rectangle ++(1,1) ;
+  \node[below] at (2,0) {\footnotesize frame $\f$};
+  \end{scope}}
+\end{tikzpicture}
+\caption{Amortisation schematic, with 2 of 16 pixels of a $4{\times}4$ block traced per frame:
+every other pixel is reprojected history. Horizon traces 1 of 16 \cite{schneider2015}, Red Dead
+Redemption~2 1 of 4 at half resolution \cite{bauer2019}, \wb\ 1 of 8 at HIGH. Hillaire contrasts
+the first, ``16 frame latency but looks full-res'', with the second, ``instant result but looks
+blurrier'' \cite[slide 25]{hillaire2020course}.}
+\label{fig:amort}
+\end{figure}
+
+\paragraph{Horizon Zero Dawn \cite{schneider2015}.} Each frame traces one pixel in every
+$4{\times}4$ block into a quarter-resolution buffer and reprojects the other 15. Where nothing
+can be reprojected (the screen's edge), a low-resolution buffer fills in (slides 91--92). This
+made the shader ``10x faster or more'', down from about 20\,ms toward a 2\,ms target (slides 90,
+92) \verif{FT}.
+
+\paragraph{Frostbite \cite{hillaire2016}.} Clouds at half resolution, reprojected, blended with a
+constant weight (\S5.5.3, \S5.10). 0.91\,ms at 720p and 1.60\,ms at 1080p on Xbox One
+\verif{FT}.
+
+\paragraph{Red Dead Redemption 2, Bauer (2019) \cite{bauer2019}.}
+\begin{itemize}
+\item Near volumetrics are a frustum voxel grid. Bauer calls it ``unstable, even with temporal
+integration'' at large distances, so a raymarch takes over beyond it (slide 49) \verif{notes}.
+\item The raymarch casts 1 ray in each $2{\times}2$ tile at half resolution, reconstructed over 4
+frames (slides 51--52).
+\item The reconstruction clamps history to the colour box of the $3{\times}3$ neighbourhood,
+leaving out neighbours of very different depth. Large boxes ``can't sufficiently clamp the
+reprojected pixel and therefore cause ghosting in motion''.
+\item Rays are placed so each neighbourhood covers its depth range. A uniform placement ``results
+in flickering due to the overly aggressive clamp'' (slide 53).
+\item The upscale to full resolution is a single blue-noise dithered tap, stabilised by the
+game's TAA. Its kernel width follows the ray's weighted depth, so far detail is not blurred
+(slide 56). The speaker notes add: ``some flickering can still occur from undersampling +
+clamp'' \verif{notes}.
+\item The scattered-light volume gets no temporal blending at all, because of ``trailing with
+strong forward scattering on moving camera'' (slide 48) \verif{notes}.
+\item The material volume reprojects with the wind velocity as its motion vector (slide 46).
+\item Timings on PS4 (slide 57): raymarch 1.31\,ms, its reconstruction 0.232\,ms.
+\end{itemize}
+
+\paragraph{Unreal Engine \cite{epicclouds,hillaire2020course}.} Three render-target modes
+\verif{doc}:
+\begin{itemize}
+\item Mode~0, ``recommended for quality'': trace at quarter resolution, reconstruct at half,
+upsample to full. It ``supports fast-paced gameplay that may have ground-to-space transitions,
+or flying through clouds'', but the clouds ``can appear to have low resolution''.
+\item Mode~1: trace at half resolution.
+\item Mode~2: ``a less reactive mode but looks full resolution''.
+\end{itemize}
+The modes that look full resolution are the less reactive ones. For flight, Epic recommends the
+lower-resolution, more reactive mode.
+
+\paragraph{Nubis, Evolved (2022) \cite{schneider2022}.} The cloud distance buffer is reprojected
+with the clouds' own motion (wind scroll, a superstorm's rotation) added to the camera's
+(reprojection code in the slides) \verif{FT}. Scaling table: maximum resolution
+$960{\times}540$ on PS4 and $1920{\times}1080$ on PS5; view samples 60--90 and 96--180; light
+samples 6 and 10.
+
+\paragraph{DCS World 2.7 \cite{dcs2021}.} ``Complete abandonment of the particle systems in favor
+of the raymarching technique'', to 400\,km. Temporal reprojection ``introduces a whole class of
+problems and artifacts'' \verif{FT}.
+
+\takes Nobody ships a full-resolution, every-pixel, every-frame cloud march. Two families:
+\begin{itemize}
+\item \textbf{Sparse in time}: Horizon, Unreal Mode~2, \wb's block. These look full resolution,
+with latency.
+\item \textbf{Sparse in space}: Unreal Mode~0, Nubis$^3$'s two passes, Frostbite's half
+resolution. These are immediate, and blurrier.
+\end{itemize}
+Red Dead Redemption~2 combines the two.
+\motion Every one of them documents a motion artifact: latency (Hillaire), ghosting and
+flickering (Bauer), ``a whole class of problems'' (DCS). Epic recommends the spatial family for
+flight.
+
+%====================================================================
+\section{Temporal accumulation in motion}\label{sec:temporal}
+
+\paragraph{Karis (2014) \cite{karis2014}; Salvi (2016) \cite{salvi2016}.} History is accepted
+only within the range of this frame's neighbourhood. Karis clamps or clips it to the
+neighbourhood's colour box. Salvi's \emph{variance clipping} uses a box of $\mu\pm\gamma\sigma$
+from the neighbourhood's first two moments. ``Larger gammas produced more temporally stable
+results at the cost of increased ghosting'', and Salvi uses $\gamma=1$ \verif{FT}. Two of his
+points apply to us directly:
+\begin{itemize}
+\item \textbf{Clip-induced flicker.} When the neighbourhood's samples miss a feature, the box
+shrinks, the history is clipped to the new sample, and ``if these events are repeated... they
+will cause flickering, even when nothing is moving on the screen''.
+\item \textbf{Stochastic input.} With a $3{\times}3$ window, noisy input (his example: stochastic
+alpha) gives an ``unsatisfactory'' result. A $7{\times}7$ window reconstructs the distribution
+better but ``increases the amount of ghosting we can see under motion''. Large windows are cheap
+if the two moments are pre-filtered by a blur.
+\end{itemize}
+
+\paragraph{Yang, Liu \& Salvi (2020), survey \cite{yang2020}.}
+\begin{itemize}
+\item With a typical blend weight $\alpha=0.1$, 5 frames of exponential average are worth 2.2
+uniformly weighted samples, 15 frames 9.8, and the steady state at best 19, provided the history
+stays valid. A pixel whose history is rejected starts over.
+\item History rejection and rectification cause blur: resampling the history at fractional
+positions blurs it a little every frame, unless $\alpha$ is raised with motion speed (\S6.1.1).
+\item ``Avoiding ghosting and flickering are often contradicting goals in the design of history
+rejection or rectification'' (\S6.3, Fig.~\ref{fig:yang}).
+\item Sharpening the TAA output is common, to recover the blur \verif{FT}.
+\end{itemize}
+
+\begin{figure}[ht]\centering
+\includegraphics[width=0.5\linewidth]{cloud-review-figures/yang2020-fig11.png}
+\caption{Clamping noisy input makes the result flicker; without the clamp it is stable but would
+ghost in motion. Rows: input samples, TAA with rectification, TAA without. From
+\citet[Fig.~11]{yang2020}.}
+\label{fig:yang}
+\end{figure}
+
+\paragraph{Wronski (2014) \cite{wronski2014}.} Temporal jitter of a froxel volume's samples, with
+reprojection, removes most edge artifacts. Reprojection is ``much easier in 3D than in 2D'',
+since a volume has no occlusion or disocclusion \verif{FT}.
+
+\paragraph{Wolfe et al.\ (2022), spatiotemporal blue noise \cite{wolfe2022}.} Traditional 2D blue
+noise is a white-noise signal over time, so an exponential moving average filters it poorly.
+Animating it by adding the golden ratio each frame ``damag[es] the frequency content of the
+spatial domain''. Masks that are blue in space and in time converge faster under the same
+average (Fig.~\ref{fig:stbn}, a cloud scene at $\alpha=0.1$) \verif{FT}. \citet{wolfe2020} shows
+the same for a fog raymarch \verif{FT}.
+
+\begin{figure}[ht]\centering
+\includegraphics[width=\linewidth]{cloud-review-figures/wolfe2022-fig1.png}
+\caption{A cloud rendered with an exponential moving average ($\alpha=0.1$, 64 frames). The step
+offsets come from 2D blue noise (left) and from spatiotemporal blue noise (right). From
+\citet[Fig.~1]{wolfe2022}.}
+\label{fig:stbn}
+\end{figure}
+
+\takes \wb's resolve already does what this literature recommends:
+\begin{itemize}
+\item variance clipping at $\gamma=1.25$;
+\item a statistics window wider than $3{\times}3$ (a radial bump of reach 2 samples, i.e.\ 8 or
+16 pixels);
+\item a moving weight of one block cycle (Yang's motion-raised $\alpha$);
+\item a widened clamp when still (Salvi's clip-induced flicker);
+\item depth-aware taps (Bauer).
+\end{itemize}
+Spatiotemporal blue noise was tried and changed nothing (\texttt{performance.md} \S24). Two
+differences from the shipped titles remain:
+\begin{itemize}
+\item \wb's reprojection uses the camera's motion only, while Nubis and RDR2 add the clouds' own
+wind;
+\item \wb\ keeps an animated jitter at every distance, while Nubis$^3$ holds it static beyond
+250\,m.
+\end{itemize}
+\motion The weight in motion is the lever. Raising it gives fresh samples, so less lag and more
+noise; lowering it gives more history, so more lag. \S\ref{sec:measure} shows where \wb\ stands:
+at rest the history is long enough for the march's view noise but not for its light noise, and
+in motion it is about one sample. The literature agrees that history cannot be lengthened in
+motion without lag or ghosting \cite{salvi2016,yang2020,bauer2019}. The fix belongs in the
+sample, not in the history.
+
+%====================================================================
+\section{Upscaling and sharpening}\label{sec:rcas}
+
+\paragraph{AMD FidelityFX FSR~1 \cite{amdfsr1}.} RCAS ``solv[es] for the maximum local sharpness
+possible before clipping''. Its strength is set in stops: 0 is the maximum, and each stop halves
+it. It ``has a built in process to limit sharpening of what it detects as possible noise''. A
+more expensive path, \texttt{FSR\_RCAS\_DENOISE}, ``avoid[s] some sharpening of noise''. That path
+multiplies RCAS's negative lobe by a noise estimate from a normalised high-pass of the 5-tap
+cross. AMD suggests that film grain be applied after RCAS instead \verif{FT, header}.
+
+\takes \wb's port (\texttt{post/shaders/fsr\_rcas.frag}) leaves the denoise path out and ships at
+0.1 stops, near the maximum. It sharpens the clouds' 1-pixel noise (\S\ref{sec:measure}), but
+it does not make the 10--20\,px mottling. A weaker default is a separate, small choice for the
+user; the plan does not depend on it.
+
+%====================================================================
+\section{Distant clouds without a march}\label{sec:sprites}
+
+\paragraph{Sprites and impostors.} Microsoft Flight Simulator~2004 drew clouds as textured
+sprites in boxes \cite{wang2003,wang2004} \verif{meta}. Harris (2003) rendered them as
+``dynamically-generated impostors\ldots re-used for several rendering frames''
+\cite{harris2003} \verif{FT}. FlightGear's sprite clouds re-sort their depth at most every 128
+frames (\texttt{CloudShaderGeometry.cxx}, \cite{simgear}) \verif{FT}. Sorting translucent
+sprites against each other and against other transparent objects is the difficulty that \wb's
+0.3-era billboards had. X-Plane~10/11 used ``puffs'' \cite{xplane2014} \verif{FT}, and
+X-Plane~12 moved to raymarching \cite{xplane12} \verif{FT, press}. DCS dropped particles for
+raymarching \cite{dcs2021}.
+
+\takes The industry has moved from sprites to raymarching. An impostor of the march itself
+(Harris's idea applied to a far-cloud panorama, refreshed as the view moves) keeps the march's
+look, and is a form of temporal reuse at a coarser scale.
+
+%====================================================================
+\section{Synthesis for WorldBuilder}\label{sec:synth}
+
+\begin{table}[ht]\centering\small
+\begin{tabular}{p{4.6cm}p{2.2cm}p{1.3cm}p{4.6cm}}
+\toprule
+Technique & Source & History? & In motion \\
+\midrule
+Light samples at a coarser detail (cone/LOD) & \cite{schneider2015,schneider2017} & no & holds; \S\ref{sec:measure} \\
+Depth weights that ignore what is behind an opaque cloud & \cite{bauer2019}, \S\ref{sec:measure} & no & holds \\
+RCAS weaker, or its denoise path & \cite{amdfsr1} & no & 1-px noise only \\
+Distance-bound empty-space skipping & \cite{schneider2017,schneider2023} & no & holds \\
+$\sqrt{t}$ step growth, analytic integral & \cite{schneider2023,hillaire2016} & no & holds; far banding risk \\
+Static jitter beyond a distance & \cite{schneider2023} & no & less flicker; fixed pattern \\
+Cheaper light once opaque & \cite{schneider2015} & no & holds \\
+Air from tables & \cite{hillaire2020} & no & holds; 1\,ms of the gas giant's 81 \\
+Lower trace resolution, spatial upsample & \cite{epicclouds,schneider2023,hillaire2016} & no & blurrier, immediate \\
+Block amortisation (\wb's today) & \cite{schneider2015,bauer2019} & yes & lag/ghost vs flicker trade \\
+Clouds' wind in the reprojection & \cite{schneider2022,bauer2019} & yes & less clamping when clouds move \\
+Far-cloud panorama impostor & \cite{harris2003} & yes, coarse & refresh on motion \\
+\bottomrule
+\end{tabular}
+\caption{Techniques and their reliance on history. Those without history hold in motion by
+construction.}
+\label{tab:synth}
+\end{table}
+
+\section{What could not be verified}
+\begin{itemize}
+\item Microsoft Flight Simulator 2020/2024's cloud internals: no primary source found.
+\item SpaceEngine's and Elite Dangerous's gas giants: no primary source found.
+\item X-Plane~12's cloud resolution and temporal scheme: press coverage only.
+\item Bouthors et al.\ (2008), Heitz \& Belcour (2019) \cite{heitz2019}, Wang (2003, 2004):
+the documents could not be downloaded; cited from bibliographic data only.
+\item An earlier statement in this project, that ``Nubis, Evolved runs at 1080p without temporal
+upscaling'', is not in the slides. The slides give a $1920{\times}1080$ maximum on PS5, and their
+code reprojects. It is withdrawn.
+\end{itemize}
+
+\bibliographystyle{plainnat}
+\bibliography{cloud-rendering}
+\end{document}

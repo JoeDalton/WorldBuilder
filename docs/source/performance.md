@@ -3215,6 +3215,110 @@ trees 0.20).
 - **`perf`** is not allowed for users here (`perf_event_paranoid` 4), so
   there is no native profile of Panda's GL backend.
 
+## 48. The clouds from 100 km to a radius away: blobs would not pay (#97, 2026-12-20)
+
+**The question.** Between 100 km and about a planet's radius away, the
+clouds are still marched in full detail: on the home planet at 2560 x 1440
+(0.48 mrad a pixel), a 2 km cumulus feature at 600 km is at a footprint of
+0.14, and `genusDensity`'s flat far branch only starts at 0.15. Would they be
+cheaper drawn as opaque, lit blobs with the march's own outline (the same
+density deciding the shape, the light taken once a ray), blending into the
+march when the camera comes closer?
+
+**How.** Before building anything, three temporary `uCloudDebug` bits in
+`cloud_march.glsl` gave rough forms of the two blob models and the ceiling
+(table and method: [frame_profile.md](frame_profile.md), "The clouds from
+100 km to a radius away"):
+- **one light** (65536): past 100 km, the light held from the sample where
+  the ray's opacity reaches 0.6 and reused after it. The outline and the
+  soft edges are the march's (the same density, steps and alpha);
+- **opaque** (262144): the same, the pixel then opaque and the ray ended;
+- **none** (131072): no clouds past 100 km.
+
+The home planet in the demo_world scene, RTX 3070, 2560 x 1440, every preset,
+the world's weather and a uniform 0.9 coverage, seven poses from 10 km
+grazing views to 3 radii; GPU time of the march pass (`GpuTimer`). The gas
+giant trial (`trials/demo_gas_giant.py`, back to a full raymarch: 256 steps,
+a 5-tap light march a sample) at its default start pose (55 km up, pitch
+−8°, the horizon 2 770 km away), with the same three variants (a copy of
+the trial; the trial unchanged).
+
+**Results, the march's GPU time, ms (HIGH, then ULTRA):**
+
+| Pose | march | one light | opaque | none |
+|---|---|---|---|---|
+| graze30, world's weather | 2.08 / 4.59 | 2.04 / 4.76 | 1.86 / 4.77 | 0.74 / 2.21 |
+| graze20, world's weather | 1.84 / 5.33 | 1.99 / 5.24 | 1.98 / 5.25 | 1.14 / 4.21 |
+| limb, world's weather | 0.93 / 3.71 | 0.91 / 3.44 | 0.85 / 3.48 | 0.29 / 0.70 |
+| limb, coverage 0.9 | 0.61 / 2.53 | 0.57 / 2.09 | 0.50 / 1.85 | 0.27 / 0.67 |
+| radii3, world's weather | 0.62 / 1.32 | 0.60 / 1.30 | 0.56 / 1.26 | 0.24 / 0.56 |
+| ground, in_clouds | unchanged | unchanged | unchanged | unchanged |
+
+| Gas giant, start pose | GPU frame, ms |
+|---|---|
+| full raymarch | 81.0-81.7 |
+| one light past 100 km | 79.0-79.4 |
+| opaque past 100 km | 77.1 |
+| nothing past 100 km | 48.9-49.2 |
+
+**What it shows.**
+- **The range is worth having a cheaper path for**: with nothing past 100 km
+  the march takes 0.3-1.3 ms less at HIGH (2-3 ms at ULTRA, 40 % of the gas
+  giant's frame) at the grazing and limb poses. The controls do not move.
+- **Blobs lit once a ray recover almost none of it**: 0-0.2 ms at HIGH,
+  0.1-0.7 at ULTRA (the limb at 0.9 coverage the best case), 2-4 ms of 81 on
+  the gas giant. At graze20 the held light was slower than the march
+  (0.13-0.15 ms, both runs).
+- **Why**: out there the light is already cheap. Past 0.04 of a feature
+  (`LIGHT_LOCAL_FOOTPRINT`, about 170 km for a 2 km cumulus at 1440p) a
+  sample's sun depth is one read of the light volume, with no local sun
+  steps. What the range costs is the stepping: the many samples a grazing ray
+  takes through 100-600 km of slab (the step budget, `SEGMENT_SAMPLES`, no
+  empty-space skip past `nearReach`), each reading the density. A blob with
+  the march's exact outline must take the same samples to find that outline,
+  so it keeps the cost. The opaque variant ends the ray at an opacity of 0.6
+  instead of 0.96 (`OPAQUE`), which saves little because the marched clouds
+  are dense: few samples lie between the two.
+- **The look**: both blob variants changed under 1.5 % of the pixels by more
+  than 4 levels (of 255) at graze30 and the limb (HIGH), so they would be
+  near-invisible. The gain, not the look, rules them out.
+
+**Where a gain would have to come from**: fewer samples, not cheaper ones.
+That means a shape that is cheaper to find than by stepping the density,
+which cannot keep the exact outline of the volume. Examples are a
+height-field of the tops (the far-clouds prompt's surface, in a footprint
+range where the outline's details are sub-pixel), the decks (the solar-system
+tiers, `plan_solar_system.txt`), or longer steps past 100 km (the
+the kind of trade `march.STEP_FADES` makes). Not decided; the user's call.
+
+**The switch at 10 km instead of 100 km** (`MID_SHAPE_M` 10 000, the gas
+giant's 10 km; the same runs, twice, agreeing within 0.07 ms except ULTRA
+limb, 0.24). GPU time of the march, ms, HIGH then ULTRA:
+
+| Pose | march | one light | opaque | none past 10 km |
+|---|---|---|---|---|
+| graze30, world's weather | 2.11 / 4.59 | 2.04 / 4.50 | 2.06 / 4.50 | 0.29 / 0.72 |
+| graze10, coverage 0.9 | 1.13 / 3.63 | 1.12 / 3.62 | 1.12 / 3.59 | 0.83 / 2.53 |
+| limb, coverage 0.9 | 0.63 / 2.51 | 0.58 / 2.09 | 0.51 / 1.85 | 0.28 / 0.66 |
+| ground, world's weather | 1.37 / 4.83 | 1.37 / 4.81 | 1.36 / 4.77 | 1.16 / 3.70 |
+| ground, coverage 0.9 | 1.13 / 3.65 | 1.10 / 3.51 | 1.09 / 3.34 | 1.04 / 2.86 |
+| in_clouds | 0.88 / 2.52 | unchanged | unchanged | unchanged |
+
+| Gas giant, start pose | GPU frame, ms |
+|---|---|
+| full raymarch | 81.2-81.4 |
+| one light past 10 km | 78.2-78.3 |
+| opaque past 10 km | 75.1-75.3 |
+| nothing past 10 km | 9.7 |
+
+The ceiling grows (85-90 % of the march at the grazing poses, 88 % of the
+gas giant's frame), but the blobs still recover almost none of it: at most
+0.3 ms at HIGH, 0.3-0.7 at ULTRA (the ground and the limb under heavy
+cover), 3-6 ms of 81 on the gas giant. Moving the switch nearer brings more
+of the view into the blob tier without making a blob cheaper: each still
+steps the density to find its outline, and its light was never the cost.
+Inside the clouds nothing changes (the rays are opaque before 10 km).
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

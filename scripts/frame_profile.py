@@ -5,7 +5,8 @@ reference profile; results in docs/source/frame_profile.md)::
     python scripts/frame_profile.py [WORLD.yaml] [--pose NAME ...] [--size "W H"]
         [--quality LEVEL] [--frames N] [--offscreen] [--pipelined]
         [--terrain-passes] [--at LAT LON ALT HEADING PITCH ...]
-        [--scene bench-sea|bench-dry]
+        [--scene bench-sea|bench-dry] [--parts NAME ...]
+        [--uniform-coverage C] [--cloud-debug BITS ...] [--gpu-passes]
 
 The poses are over the world file's first body (default: the home planet of
 solar_system.yaml), at its home point (world_file.SHIPPED_STARTS).
@@ -45,6 +46,16 @@ reflection).
 With --scene, a bench scene (BENCH_SCENES): the first planet simple (no
 vegetation, mountains 600 m), with its reflective sea or without, at the
 ground, 1.5 km and 10 km up over the start.
+
+--parts times only the parts named (e.g. ``clouds``). --uniform-coverage C
+gives the home body's low and middle clouds coverage C everywhere
+(``tools.uniform_cover_world``). --cloud-debug BITS adds a column a value,
+**d<BITS>**: the frame with those ``uCloudDebug`` bits less without
+(negative: they save). --gpu-passes adds the GPU time of the clouds' passes
+(``perf.gpu_timer``, the median frame's): **g_march**, **g_resolve**,
+**g_ground**, **g_light**, **g_shadow**, and **g_m<BITS>** the march's with
+each --cloud-debug value. The composite draws in the scene's pass (none of
+its own).
 
 A part's cost includes its CPU's when the frame is CPU-bound. Every number
 is a median of --frames frames; two runs differ by 0.3-0.5 ms. Frames faster
@@ -98,6 +109,9 @@ POSES = (
     "high",
     "orbit",
 )
+#: The clouds' mid-range poses (100 km to a radius away in view; Phase 1 of the
+#: mid-range plan, performance.md "Mid-range clouds"), and two controls.
+MID_POSES = ("graze10", "graze20", "graze30", "limb", "radii3", "ground", "in_clouds")
 
 #: Sun per pose: (azimuth, elevation) as seen there; default (210, 35).
 SUNS = {
@@ -130,6 +144,15 @@ def _poses(demo: WorldDemo) -> dict:
         # The clouds from above, looking across the sun's azimuth (210).
         "clouds_noon": (lat, lon, 6000.0, -120.0, -35.0, 0),
         "clouds_low": (lat, lon, 6000.0, -120.0, -35.0, 0),
+        # Grazing views 5 degrees down (the horizon 10-18 degrees down), the
+        # clouds 100 km to a radius away across most of the view.
+        "graze10": (lat, lon, 10000.0, -120.0, -5.0, 0),
+        "graze20": (lat, lon, 20000.0, -120.0, -5.0, 0),
+        "graze30": (lat, lon, 30000.0, -120.0, -5.0, 0),
+        # The limb from a radius up (the horizon 60 degrees down) and from 3
+        # radii (75.5 degrees down).
+        "limb": (lat, lon, radius, -120.0, -60.0, 0),
+        "radii3": (lat, lon, 3.0 * radius, -120.0, -70.0, 0),
     }
 
 
@@ -211,6 +234,38 @@ def _time_pipelined(demo: WorldDemo, probe, frames: int) -> tuple[float, float, 
         probe.get_screenshot()
     frame, p95 = _summary(whole)
     return frame, p95, _summary(steps)[0]
+
+
+#: --gpu-passes: column -> the GPU timer's pass names (prefixes) it sums
+GPU_COLUMNS = {
+    "g_march": ("cloud_march",),
+    "g_resolve": ("cloud_march_resolve",),
+    "g_ground": ("cloud_march_ground",),
+    "g_light": ("cloud_light",),
+    "g_shadow": ("cloud_shadow",),
+}
+
+
+def _gpu_passes(timer) -> dict:
+    """:returns: GPU_COLUMNS' median ms over the frames *timer* holds (then
+    emptied); ``cloud_march`` alone, not its resolve, ground or flash"""
+    frames = timer.take()
+    out = {}
+    for column, prefixes in GPU_COLUMNS.items():
+        totals = []
+        for frame in frames:
+            total = 0.0
+            for name, ms in frame.passes.items():
+                base = name.split(":")[0]
+                if column == "g_march":
+                    hit = base == "cloud_march"
+                else:
+                    hit = any(base.startswith(p) for p in prefixes)
+                total += ms if hit else 0.0
+            totals.append(total)
+        if totals:
+            out[column] = float(np.median(totals))
+    return out
 
 
 def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
@@ -322,6 +377,32 @@ def main() -> None:
         default=None,
         help="a bench scene (BENCH_SCENES) and its poses instead of the default",
     )
+    parser.add_argument(
+        "--parts", nargs="*", default=None, help="only these parts (default: all)"
+    )
+    parser.add_argument(
+        "--uniform-coverage",
+        type=float,
+        default=None,
+        help="the home body's low and middle clouds this coverage everywhere",
+    )
+    parser.add_argument(
+        "--cloud-debug",
+        type=int,
+        nargs="*",
+        default=[],
+        help="uCloudDebug values, each timed against none (columns d<BITS>)",
+    )
+    parser.add_argument(
+        "--gpu-passes",
+        action="store_true",
+        help="the clouds' passes' GPU time (columns g_*)",
+    )
+    parser.add_argument(
+        "--mid",
+        action="store_true",
+        help="the clouds' mid-range poses (MID_POSES) by default",
+    )
     tools.add_quality_arguments(parser)
     tools.add_clock_arguments(parser)  # frozen at 0 unless asked
     parser.set_defaults(frame_cap=0)  # timings: never capped (--frame-cap N)
@@ -329,11 +410,25 @@ def main() -> None:
     tools.window_config("Frame profile", args.size, args.offscreen, vsync=False)
     settings = tools.settings_from_args(args)
     path = args.world
+    temporary = []
     if args.scene:
         path = _bench_world(path, BENCH_SCENES[args.scene])
+        temporary.append(path)
+    if args.uniform_coverage is not None:
+        path = tools.uniform_cover_world(path, args.uniform_coverage)
+        temporary.append(path)
     demo = WorldDemo(path, settings=settings, clock=tools.clock_from_args(args))
     demo.setFrameRateMeter(False)
     print(tools.describe_window(demo))
+    timer = None
+    if args.gpu_passes:
+        from world_builder.perf.gpu_timer import GpuTimer
+
+        timer = GpuTimer(demo.graphicsEngine)
+        if not timer.available:
+            print("warning: no GPU timer queries here: no g_* columns")
+            timer = None
+    clouds = [body.clouds for body in demo.planets if body.clouds is not None]
     win = demo.win
     probe = win.make_display_region(0, 1 / win.get_x_size(), 0, 1 / win.get_y_size())
     poses = _poses(demo)
@@ -345,15 +440,20 @@ def main() -> None:
         for alt in (1500.0, 10000.0):
             poses[f"bench_{alt:.0f}"] = (lat, lon, alt, 0.0, 3.0, 0)
     atmo = settings.atmosphere
-    timer = _time_pipelined if args.pipelined else _time
+    time_frames = _time_pipelined if args.pipelined else _time
     frames = args.frames or (400 if args.pipelined else 80)
     columns = ["frame", "p95", "step", "terrain"]
     if args.terrain_passes:
         columns += list(TERRAIN_PASSES)
     columns += ["refl", "sky", "sun", "clouds", "cirrus", "asteroids"]
     columns += ["skyview", "aerial", "godrays", "atmo"]
+    if args.parts is not None:
+        columns = ["frame", "p95", "step", *args.parts]
+    columns += [f"d{bits}" for bits in args.cloud_debug]
+    if timer is not None:
+        columns += list(GPU_COLUMNS) + [f"g_m{bits}" for bits in args.cloud_debug]
     print(f"{'pose':<12} " + " ".join(f"{c:>7}" for c in columns))
-    default = list(BENCH_POSES if args.scene else POSES)
+    default = list(BENCH_POSES if args.scene else MID_POSES if args.mid else POSES)
     try:
         for name in (args.pose or default) + extra:
             if name in SUN_VIEWS:
@@ -365,15 +465,34 @@ def main() -> None:
                 demo.place_camera(lat, lon, alt, heading, pitch, demo.planets[body])
                 tools.set_local_sun(demo, *SUNS.get(name, DEFAULT_SUN))
             settled = tools.settle(demo, args.timeout)
-            frame, p95, step = timer(demo, probe, frames)
+            if timer is not None:
+                timer.attach()  # again: the settling may have made buffers
+                time_frames(demo, probe, 8)
+                timer.take()
+            frame, p95, step = time_frames(demo, probe, frames)
             row = {"frame": frame, "p95": p95, "step": step}
+            if timer is not None:
+                row.update(_gpu_passes(timer))
             for part, (off, on) in _parts(demo, args.terrain_passes).items():
+                if args.parts is not None and part not in args.parts:
+                    continue
                 off()
-                row[part] = frame - timer(demo, probe, frames)[0]
+                row[part] = frame - time_frames(demo, probe, frames)[0]
                 on()
-            if atmo.steps > 2:
+            for bits in args.cloud_debug:
+                for c in clouds:
+                    c.set_debug(bits)
+                if timer is not None:
+                    time_frames(demo, probe, 8)
+                    timer.take()
+                row[f"d{bits}"] = time_frames(demo, probe, frames)[0] - frame
+                if timer is not None:
+                    row[f"g_m{bits}"] = _gpu_passes(timer).get("g_march", float("nan"))
+                for c in clouds:
+                    c.set_debug(0)
+            if args.parts is None and atmo.steps > 2:
                 demo.world.world.atmospheres.set_settings(replace(atmo, steps=2))
-                fewer = timer(demo, probe, frames)[0]
+                fewer = time_frames(demo, probe, frames)[0]
                 demo.world.world.atmospheres.set_settings(atmo)
                 row["atmo"] = (frame - fewer) * atmo.steps / (atmo.steps - 2)
             cells = " ".join(
@@ -382,9 +501,11 @@ def main() -> None:
             print(f"{name:<12} {cells}{'' if settled else '  (not settled)'}")
             sys.stdout.flush()
     finally:
+        if timer is not None:
+            timer.detach()
         demo.destroy_world()
-        if args.scene:
-            Path(path).unlink(missing_ok=True)
+        for name in temporary:
+            Path(name).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

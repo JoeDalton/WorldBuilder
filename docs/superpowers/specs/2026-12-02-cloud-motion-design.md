@@ -198,8 +198,7 @@ re-bakes above address.
   `uCloudShift`.
 - `terrain_shots.py` at t = 0: unchanged.
 - `scripts/cloud_timelapse.py`'s frames, judged by the user: drift, boiling,
-  calm stratus, forming and fading at the edges. Not on the `jupiter_rocky`
-  preset.
+  calm stratus, forming and fading at the edges.
 
 ## Left to the builder
 

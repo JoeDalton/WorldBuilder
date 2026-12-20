@@ -1,0 +1,203 @@
+\begin{thebibliography}{26}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[{Advanced Micro Devices}(2021)]{amdfsr1}
+{Advanced Micro Devices}.
+\newblock {FidelityFX} super resolution 1.0, \texttt{ffx\_fsr1.h}.
+\newblock GPUOpen-Effects/FidelityFX-FSR on GitHub, 2021.
+\newblock URL
+  \url{https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/master/ffx-fsr/ffx_fsr1.h}.
+
+\bibitem[Bauer(2019)]{bauer2019}
+Fabian Bauer.
+\newblock Creating the atmospheric world of {Red Dead Redemption 2}: A complete
+  and integrated solution.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2019
+  Courses}, 2019.
+\newblock URL
+  \url{https://advances.realtimerendering.com/s2019/slides_public_release.pptx}.
+
+\bibitem[Bouthors et~al.(2008)Bouthors, Neyret, Max, Bruneton, and
+  Crassin]{bouthors2008}
+Antoine Bouthors, Fabrice Neyret, Nelson Max, Eric Bruneton, and Cyril Crassin.
+\newblock Interactive multiple anisotropic scattering in clouds.
+\newblock In \emph{ACM Symposium on Interactive 3D Graphics and Games (I3D)},
+  2008.
+\newblock URL \url{https://hal.inria.fr/inria-00333007}.
+
+\bibitem[{Eagle Dynamics}(2021)]{dcs2021}
+{Eagle Dynamics}.
+\newblock {DCS World} 2.7: Volumetric weather white paper, 2021.
+\newblock URL
+  \url{https://www.digitalcombatsimulator.com/upload/medialibrary/4be/i4yclzs5ict5bkd1pe4bxrz0zqz1dffz/Volumetric_Weather_White_Paper.pdf}.
+
+\bibitem[{Epic Games}()]{epicclouds}
+{Epic Games}.
+\newblock Volumetric cloud component in {Unreal Engine}.
+\newblock Unreal Engine documentation.
+\newblock URL
+  \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine}.
+\newblock Accessed 2026-12-20.
+
+\bibitem[Harris(2003)]{harris2003}
+Mark~J. Harris.
+\newblock \emph{Real-Time Cloud Simulation and Rendering}.
+\newblock PhD thesis, University of North Carolina at Chapel Hill, 2003.
+\newblock URL \url{https://techreports.cs.unc.edu/papers/03-040.pdf}.
+\newblock Technical report TR03-040.
+
+\bibitem[Heitz and Belcour(2019)]{heitz2019}
+Eric Heitz and Laurent Belcour.
+\newblock Distributing {Monte Carlo} errors as a blue noise in screen space by
+  permuting pixel seeds between frames.
+\newblock \emph{Computer Graphics Forum}, 38\penalty0 (4), 2019.
+\newblock URL \url{https://hal.science/hal-02158423}.
+
+\bibitem[Hillaire(2016)]{hillaire2016}
+S{\'e}bastien Hillaire.
+\newblock Physically based sky, atmosphere and cloud rendering in {Frostbite}.
+\newblock In \emph{Physically Based Shading in Theory and Practice, SIGGRAPH
+  2016 Courses}, 2016.
+\newblock URL
+  \url{https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/s2016_pbs_frostbite_sky_clouds.pdf}.
+
+\bibitem[Hillaire(2020{\natexlab{a}})]{hillaire2020}
+S{\'e}bastien Hillaire.
+\newblock A scalable and production ready sky and atmosphere rendering
+  technique.
+\newblock \emph{Computer Graphics Forum}, 39\penalty0 (4):\penalty0 13--22,
+  2020{\natexlab{a}}.
+\newblock \doi{10.1111/cgf.14050}.
+
+\bibitem[Hillaire(2020{\natexlab{b}})]{hillaire2020course}
+S{\'e}bastien Hillaire.
+\newblock Physically based and scalable atmospheres in {Unreal Engine}.
+\newblock In \emph{Physically Based Shading in Theory and Practice, SIGGRAPH
+  2020 Courses}, 2020{\natexlab{b}}.
+\newblock URL
+  \url{https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf}.
+
+\bibitem[Karis(2014)]{karis2014}
+Brian Karis.
+\newblock High-quality temporal supersampling.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2014
+  Courses}, 2014.
+\newblock URL \url{https://advances.realtimerendering.com/s2014/index.html}.
+
+\bibitem[{Key.Aero}()]{xplane12}
+{Key.Aero}.
+\newblock {Laminar Research} announces {X-Plane} 12.
+\newblock URL
+  \url{https://www.key.aero/article/laminar-research-announces-x-plane-12}.
+
+\bibitem[{Laminar Research}(2014)]{xplane2014}
+{Laminar Research}.
+\newblock The cloud texture layout didn't change.
+\newblock X-Plane developer blog, 2014.
+\newblock URL
+  \url{https://developer.x-plane.com/2014/09/the-cloud-texture-layout-didnt-change/}.
+
+\bibitem[Salvi(2016)]{salvi2016}
+Marco Salvi.
+\newblock An excursion in temporal supersampling.
+\newblock Game Developers Conference, 2016.
+\newblock URL
+  \url{https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf}.
+
+\bibitem[Schneider(2017)]{schneider2017}
+Andrew Schneider.
+\newblock Nubis: Authoring real-time volumetric cloudscapes with the {Decima}
+  engine.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2017
+  Courses}, 2017.
+\newblock URL
+  \url{https://advances.realtimerendering.com/s2017/Nubis%20-%20Authoring%20Realtime%20Volumetric%20Cloudscapes%20with%20the%20Decima%20Engine%20-%20Final%20.pdf}.
+
+\bibitem[Schneider(2022)]{schneider2022}
+Andrew Schneider.
+\newblock Nubis, evolved: Real-time volumetric clouds for skies, environments,
+  and {VFX}.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2022
+  Courses}, 2022.
+\newblock URL
+  \url{https://advances.realtimerendering.com/s2022/SIGGRAPH2022-Advances-NubisEvolved-NoVideos.pdf}.
+
+\bibitem[Schneider(2023)]{schneider2023}
+Andrew Schneider.
+\newblock {Nubis}$^3$: Methods (and madness) to model and render immersive
+  real-time voxel-based clouds.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2023
+  Courses}, 2023.
+\newblock URL
+  \url{https://advances.realtimerendering.com/s2023/Nubis%20Cubed%20(Advances%202023).pdf}.
+
+\bibitem[Schneider and Vos(2015)]{schneider2015}
+Andrew Schneider and Nathan Vos.
+\newblock The real-time volumetric cloudscapes of {Horizon Zero Dawn}.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2015
+  Courses}, 2015.
+\newblock URL
+  \url{https://www.advances.realtimerendering.com/s2015/The%20Real-time%20Volumetric%20Cloudscapes%20of%20Horizon%20-%20Zero%20Dawn%20-%20ARTR.pdf}.
+
+\bibitem[{SimGear developers}()]{simgear}
+{SimGear developers}.
+\newblock \texttt{CloudShaderGeometry.cxx}.
+\newblock SimGear source (FlightGear).
+\newblock URL
+  \url{https://simgear.sourceforge.net/doxygen/CloudShaderGeometry_8cxx_source.html}.
+
+\bibitem[Toft et~al.(2016)Toft, Bowles, and Zimmermann]{toft2016}
+Alex Toft, Huw Bowles, and Daniel Zimmermann.
+\newblock Optimisations for real-time volumetric cloudscapes, 2016.
+\newblock URL \url{https://arxiv.org/abs/1609.05344}.
+
+\bibitem[Wang(2003)]{wang2003}
+Niniane Wang.
+\newblock Realistic and fast cloud rendering in computer games.
+\newblock In \emph{SIGGRAPH 2003 Sketches \& Applications}, 2003.
+\newblock URL
+  \url{https://history.siggraph.org/learning/realistic-and-fast-cloud-rendering-in-computer-games}.
+
+\bibitem[Wang(2004)]{wang2004}
+Niniane Wang.
+\newblock Realistic and fast cloud rendering.
+\newblock \emph{Journal of Graphics Tools}, 9\penalty0 (3):\penalty0 21--40,
+  2004.
+\newblock \doi{10.1080/10867651.2004.10504895}.
+
+\bibitem[Wolfe(2020)]{wolfe2020}
+Alan Wolfe.
+\newblock Ray marching fog with blue noise.
+\newblock The blog at the bottom of the sea, 2020.
+\newblock URL
+  \url{https://blog.demofox.org/2020/05/10/ray-marching-fog-with-blue-noise/}.
+
+\bibitem[Wolfe et~al.(2022)Wolfe, Morrical, Akenine-M{\"o}ller, and
+  Ramamoorthi]{wolfe2022}
+Alan Wolfe, Nathan Morrical, Tomas Akenine-M{\"o}ller, and Ravi Ramamoorthi.
+\newblock Spatiotemporal blue noise masks.
+\newblock In \emph{Eurographics Symposium on Rendering}, 2022.
+\newblock URL \url{https://arxiv.org/abs/2112.09629}.
+
+\bibitem[Wronski(2014)]{wronski2014}
+Bart Wronski.
+\newblock Volumetric fog: Unified compute shader-based solution to atmospheric
+  scattering.
+\newblock In \emph{Advances in Real-Time Rendering in Games, SIGGRAPH 2014
+  Courses}, 2014.
+\newblock URL
+  \url{https://bartwronski.files.wordpress.com/2014/08/bwronski_volumetric_fog_siggraph2014.pdf}.
+
+\bibitem[Yang et~al.(2020)Yang, Liu, and Salvi]{yang2020}
+Lei Yang, Shiqiu Liu, and Marco Salvi.
+\newblock A survey of temporal antialiasing techniques.
+\newblock \emph{Computer Graphics Forum}, 39\penalty0 (2):\penalty0 607--621,
+  2020.
+\newblock \doi{10.1111/cgf.14018}.
+\newblock URL \url{http://behindthepixels.io/assets/files/TemporalAA.pdf}.
+
+\end{thebibliography}

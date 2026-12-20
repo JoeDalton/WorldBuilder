@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+- **`scripts/frame_profile.py`**:
+  - `--uniform-coverage C`: the home body's low and middle clouds at that coverage everywhere, with the terrain and sea still drawn (`tools.uniform_cover_world`, a temporary world file);
+  - `--cloud-debug BITS ...`: each `uCloudDebug` value timed against none;
+  - `--gpu-passes`: the clouds' passes' GPU time (`GpuTimer`);
+  - `--parts NAME ...`: only the named parts;
+  - `--mid`: the clouds' mid-range poses (`graze10`, `graze20`, `graze30`, `limb`, `radii3`, plus `ground` and `in_clouds` as controls).
+- **Temporary `uCloudDebug` bits** for measuring the clouds past 100 km (`cloud_march.glsl` `MID_SHAPE_M`):
+  - 65536: light held once a ray;
+  - 262144: the same, and the ray opaque there;
+  - 131072: no clouds there;
+  - 524288: the solid clouds drawn bright green.
+- **`demo_world.py`: G cycles the clouds past 10 km** between marched (today), solid (opaque blobs lit once a ray) and solid in bright green, shown in the HUD (temporary, for looking at performance.md §48 live).
+- **Measured: the clouds 100 km to a radius away, as lit blobs** ([performance.md §48](docs/source/performance.md), [frame_profile.md](docs/source/frame_profile.md)). On the home planet, lighting once a ray saves 0-0.2 ms of the march at HIGH and at most 0.7 ms at ULTRA, out of the 0.3-3 ms that range costs. On the gas giant trial it saves 2-4 ms of 81. That range's cost is the stepping, not the light. Moved to 10 km (`MID_SHAPE_M`, now 10 000 m, and the G key's switch with it), the result is the same: at most 0.3 ms saved at HIGH and 0.7 ms at ULTRA, against a ceiling of 0.2-3.9 ms, and 3-6 ms of 81 on the gas giant against a ceiling of 72.
+- `BACKLOG.md`: shaped far tops (relief for the flat far slab), and the gas giant's clouds past 100 km.
+- **A literature review of real-time cloud rendering** ([docs/literature/cloud-rendering-review.tex](docs/literature/cloud-rendering-review.tex), its PDF and `cloud-rendering.bib`):
+  - it covers Horizon, Nubis, Frostbite, Red Dead Redemption 2, Unreal, the flight simulators, and temporal anti-aliasing and blue noise, each source checked against the downloaded document;
+  - the downloads are kept out of git in `docs/literature/cloud-sources/`;
+  - it diagnoses the decks' grain at the user's pose:
+    - the mottling is the noise of each sample's sunlight from the sun march's local steps, averaged over too few samples (about 4 at rest at 4×2, 1 in motion);
+    - the contour-like lines are the resolve's depth weights reacting to the terrain hidden behind an opaque deck;
+  - it breaks down the gas giant trial's 81 ms: light march 41 ms, detail octaves 22 ms, air 1 ms; a half-resolution trace costs 22 ms.
+- **Plan for the clouds' light noise and the gas giant's cost** ([docs/superpowers/plans/2026-12-20-cloud-light-noise.md](docs/superpowers/plans/2026-12-20-cloud-light-noise.md)).
+
+### Removed
+- The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.
+
 ## [0.8.1] 2026-12-11
 
 ### Added

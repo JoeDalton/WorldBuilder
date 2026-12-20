@@ -381,6 +381,50 @@ then the default) is measured, not built. What is left:
 
 ### Look
 
+- **Shaped far tops** (the user's review of the far-clouds prompt,
+  2026-12-20; not made: the user kept today's far look). Past a footprint of
+  0.6 of a genus's feature (`genusDensity`'s `detail` 0, beyond about a
+  planet's radius at 2560 x 1440), the march draws each genus as a slab of
+  uniform density from its base to its top, `-log2(1 - 0.92 cover) /
+  (extinction * thickness)` with `cover = macroCover * macroThickness`, lit
+  by its far table (`genusFarTable`). Seen from afar it has no relief: the
+  height where the optical depth from above reaches 1 only moves with the
+  coverage, over the macro cover's 14-40 km, and below a coverage of about
+  0.69 the column is a veil (its whole optical depth under 1). The idea, to
+  weigh on the look and the cost:
+  - **a vertical profile**: extinction rising linearly over a ramp below a
+    soft top, constant down to the base, the top raised by the coverage (and
+    for a convective genus by `tops.top_fraction` of its depth, as
+    `tops.genus_tops` bakes the empty-space skip's bound). The height of
+    optical depth 1 is then in closed form, the gas giant trial's
+    `layerTau1`: with `k = sigma cover / ramp`, `tau_ramp = sigma cover ramp
+    / 2`, it is `top - sqrt(2 / k)` inside the ramp, `top - ramp - (1 -
+    tau_ramp) / (sigma cover)` below it, and a veil (no surface; blended by
+    its optical depth, the trial's `overlay`) when the whole column holds
+    less than 1. Several genera stack from the bottom up the same way;
+  - **the same profile in the march's far branch and in any surface** drawn
+    from it (a height-field trace, or the decks of the solar-system tiers,
+    `plan_solar_system.txt`), so a handoff between them does not jump;
+  - **normals** from central differences of that height, the stencil at
+    least a noise texel wide (trilinear interpolation's slope kinks show as
+    a fine grid otherwise), and the far table or a few cheap taps toward the
+    sun for the shadows, not a sun march;
+  - **risks**: periodic relief reads as a pattern at once, and pits read as
+    sand (the trial's lesson): irregular, patchy noise, rounded tops and
+    creased lanes read as cloud. It changes the far look (decks and ground
+    shadows, `planetCloudShadow`'s far mean, would have to follow), and the
+    trace with bisection costs 8-25 field reads a pixel unless the far field
+    stays the cheap macro cover.
+
+- **The gas giant's clouds past 100 km** (measured 2026-12-20,
+  [performance.md §48](docs/source/performance.md)): at the trial's start
+  pose (55 km up, the horizon 2 770 km away) the full raymarch takes 81 ms of
+  GPU at 2560 x 1440. Past 100 km, lighting once a ray saves 2 ms and an
+  opaque blob 4 ms; drawing nothing there saves 32 ms. The cost is the
+  stepping through the deck, not the light, so a gas giant needs fewer
+  samples out there: the far-tops surface the trial had, or a coarser
+  march.
+
 - **Far cloud detail against shimmer** (the shapes lost in Phase 4.1 are back,
   partly): `STEP_FADE` (features finer than a share of the step fade to their
   means) was 0.4 everywhere and the steps are long (the budget lengthens them,

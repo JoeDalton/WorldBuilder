@@ -114,3 +114,76 @@ So at HIGH, 1440p, a plain scene needs 1-2 ms off and a genera scene 2.5-4 to
 reach 160 fps: the clouds' second order (0.7-0.85 with genera), the atmosphere's
 tables (up to ~0.7), and the terrain's draw cost are the levers in that order of
 certainty.
+
+## The clouds from 100 km to a radius away (2026-12-20)
+
+What the march spends on the clouds between 100 km and about a planet's
+radius (600 km) away, where a 2 km cumulus feature still spans more than a
+pixel and the march draws it in full detail. Measured to decide whether
+drawing them as opaque lit blobs would pay. The conclusion is in
+[performance.md §48](performance.md).
+
+    python scripts/frame_profile.py --offscreen --mid --parts clouds \
+        --cloud-debug 65536 262144 131072 --gpu-passes --frames 60 \
+        --quality high [--uniform-coverage 0.9]
+
+- RTX 3070, 2560 x 1440, offscreen, the solar system's home planet in the
+  demo_world scene (terrain and sea drawn), sun at 210/35, the game clock at 0.
+  Two runs each; they agree within 0.05 ms except where noted. The table is
+  the second run.
+- Poses (`MID_POSES`) over the home point, heading −120°: **graze10**,
+  **graze20**, **graze30** (10, 20, 30 km up, pitch −5°; the horizon 110 to
+  190 km away); **limb** (a radius up, pitch −60°); **radii3** (3 radii up,
+  pitch −70°); **ground** and **in_clouds** as controls (nothing in view past
+  100 km).
+- `--uniform-coverage 0.9` gives the home planet's low and middle clouds that
+  coverage everywhere (`tools.uniform_cover_world`: no pressure systems,
+  pins, climate or mesoscale texture). "default" is the world's own weather.
+- Columns: the GPU time of the `cloud_march` pass, ms (median frame), as
+  today and with the measurement bits (`uCloudDebug`, temporary):
+  - **one light**, bit 65536: past 100 km, the same density, steps and alpha,
+    but the light held from the sample where the ray's opacity reaches 0.6
+    and reused after it;
+  - **opaque**, bit 262144: the same, and the pixel opaque and the ray ended
+    there;
+  - **none**, bit 131072: no clouds past 100 km (the most any change of that
+    range can save; the cirrus sheet stays).
+- The resolve (0.3-0.6 ms at HIGH, 0.5-1.0 at ULTRA) and the ground shadow
+  (0.1-0.3 ms) do not depend on the range and did not change with any bit;
+  the light volume and the cloud shadow maps did not re-bake at these still
+  poses.
+
+| Preset | Coverage | Pose | march | one light | opaque | none |
+|---|---|---|---|---|---|---|
+| HIGH | default | graze10 | 1.19 | 1.16 | 1.18 | 1.19 |
+| HIGH | default | graze20 | 1.84 | 1.99 | 1.98 | 1.14 |
+| HIGH | default | graze30 | 2.08 | 2.04 | 1.86 | 0.74 |
+| HIGH | default | limb | 0.93 | 0.91 | 0.85 | 0.29 |
+| HIGH | default | radii3 | 0.62 | 0.60 | 0.56 | 0.24 |
+| HIGH | default | ground | 1.37 | 1.38 | 1.37 | 1.36 |
+| HIGH | default | in_clouds | 0.93 | 0.93 | 0.93 | 0.93 |
+| HIGH | 0.9 | graze10 | 1.10 | 1.10 | 1.10 | 1.07 |
+| HIGH | 0.9 | graze20 | 1.56 | 1.57 | 1.57 | 1.25 |
+| HIGH | 0.9 | graze30 | 1.58 | 1.56 | 1.56 | 0.79 |
+| HIGH | 0.9 | limb | 0.61 | 0.57 | 0.50 | 0.27 |
+| HIGH | 0.9 | radii3 | 0.45 | 0.43 | 0.39 | 0.24 |
+| HIGH | 0.9 | ground | 1.11 | 1.11 | 1.11 | 1.11 |
+| HIGH | 0.9 | in_clouds | 1.02 | 1.01 | 1.01 | 1.02 |
+| ULTRA | default | graze10 | 4.35 | 4.36 | 4.20 | 4.20 |
+| ULTRA | default | graze20 | 5.33 | 5.24 | 5.25 | 4.21 |
+| ULTRA | default | graze30 | 4.59 | 4.76 | 4.77 | 2.21 |
+| ULTRA | default | limb | 3.71 | 3.44 | 3.48 | 0.70 |
+| ULTRA | default | radii3 | 1.32 | 1.30 | 1.26 | 0.56 |
+| ULTRA | 0.9 | graze20 | 4.51 | 4.51 | 4.52 | 4.19 |
+| ULTRA | 0.9 | graze30 | 3.23 | 3.22 | 3.24 | 2.32 |
+| ULTRA | 0.9 | limb | 2.53 | 2.09 | 1.85 | 0.67 |
+| ULTRA | 0.9 | radii3 | 0.96 | 0.91 | 0.83 | 0.56 |
+| MID | default | graze30 | 1.28 | 1.24 | 1.15 | 0.58 |
+| MID | 0.9 | graze30 | 0.83 | 0.75 | 0.66 | 0.47 |
+| LOW | default | graze20 | 0.63 | 0.59 | 0.53 | 0.43 |
+| LOW | default | limb | 0.34 | 0.34 | 0.33 | 0.12 |
+
+At HIGH graze20, "one light" was 0.13-0.15 ms *slower* than the march in both
+runs, and "opaque" in one of the two: the held light's branch costs about what
+it saves there (the rays reach an opacity of 0.6 late, if at all, and the
+pixels of a block diverge).

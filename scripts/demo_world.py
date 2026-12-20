@@ -52,6 +52,8 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     C          the star's corona off / on (as its file has it)
     H          the star's chromosphere off / on (as its file has it)
     P          the star's prominences off / on (as its file has them)
+    G          the clouds past 10 km: marched, solid (opaque blobs lit once a
+               ray), solid in bright green (temporary: performance.md §48)
     ] / [      the game clock twice / half as fast (the clouds' wind, morph
                and boiling: a time-lapse)
     O          pause / resume the game clock
@@ -108,6 +110,8 @@ BOOST = 5.0
 MIN_CLEARANCE = 3.0  # metres the camera stays above the ground
 ORBIT_RADII = 3.0  # HOME and TAB jump this high
 HUD_PERIOD = 0.2  # seconds between HUD refreshes
+#: G: the clouds past 10 km (uCloudDebug bits; performance.md §48): name, bits
+SOLID_CLOUDS = (("marched", 0), ("solid", 262144), ("solid, green", 262144 | 524288))
 #: Frames between two reckonings of the light at the camera, the game's
 #: (SpaceFlight's LIGHT_PERIOD_FRAMES): a benchmark of the demo costs what it does
 LIGHT_PERIOD = 3
@@ -594,6 +598,7 @@ class WorldDemo(ShowBase):
             f"   corona (C) {self._corona_name()}"
             f"   chromosphere (H) {self._chromosphere_name()}"
             f"   prominences (P) {self._prominences_name()}"
+            f"   clouds past 10 km (G) {SOLID_CLOUDS[self._solid_clouds][0]}"
         )
         self._show_hud(lines)
 
@@ -655,6 +660,7 @@ class WorldDemo(ShowBase):
             ("c", self._cycle_corona, []),
             ("h", self._toggle_chromosphere, []),
             ("p", self._toggle_prominences, []),
+            ("g", self._cycle_solid_clouds, []),
             ("+", self._scale_time, [2.0]),
             ("-", self._scale_time, [0.5]),
             ("o", self._pause_time, []),
@@ -764,6 +770,18 @@ class WorldDemo(ShowBase):
         render = self.settings.render
         sharpness = round(min(2.0, max(0.0, render.sharpness + stops)), 2)
         self._set_render(replace(render, sharpness=sharpness), keep=True)
+
+    _solid_clouds = 0  # SOLID_CLOUDS' index
+
+    def _cycle_solid_clouds(self) -> None:
+        """The clouds past 10 km marched as today, solid (opaque blobs lit
+        once a ray), or solid in bright green (live)."""
+        self._solid_clouds = (self._solid_clouds + 1) % len(SOLID_CLOUDS)
+        name, bits = SOLID_CLOUDS[self._solid_clouds]
+        for body in self.planets:
+            if body.clouds is not None:
+                body.clouds.set_debug(bits)
+        print(f"clouds past 10 km: {name}")
 
     def _toggle_exposure(self) -> None:
         world = self.world.world

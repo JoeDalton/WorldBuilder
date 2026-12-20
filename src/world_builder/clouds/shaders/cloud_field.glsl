@@ -52,7 +52,10 @@ uniform samplerCube weatherMap;
 // march's window, 2048 no diffuse fade, 4096 no edge widening, 8192 a
 // recipe genus's own sun depth, not its table's, 16384 a far pixel's cover
 // the weather's coverage alone (no macro edges or thinning), 32768 no
-// empty-space skipping. (Bit 2 is free.)
+// empty-space skipping; past 10 km (cloud_march.glsl MID_SHAPE_M; temporary
+// measurements): 65536 one light a ray (held where its opacity reaches 0.6),
+// 262144 the same and the ray opaque there, 131072 no clouds, 524288 the rays
+// whose light was held drawn bright green. (Bit 2 is free.)
 uniform int   uCloudDebug;
 // The far clouds' averages, by the sun's cosine (x, from deckLightCosMin to
 // 1) and the weather's coverage (y): the deck's lighting
