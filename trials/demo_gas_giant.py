@@ -1,16 +1,18 @@
 """
 Minimal gas giant demo: a baked Jupiter-like flow, drawn as volumetric clouds.
 
-    python trials/demo_gas_giant.py [--bake trials/gas_giant_baker/bakes/jupiter] [options]
+    python trials/demo_gas_giant.py [--bake trials/gas_giant_baker/bakes/jupiter_tracers] [options]
 
 Throwaway trial, not wired into the codebase. The bake (trials/gas_giant_baker/gpu_sim.py
---export 4096 --out DIR) gives the colour of the cloud tops (6 cube faces) and the wind
-(velocity.npy). One full-screen pass raymarches a shell round the planet (kilometres above
-the 1 bar level):
+--export 4096 --out DIR) gives four tracers of the cloud tops (6 cube faces, RGBA: ammonia,
+chromophore, clearing, plume; the colour from their palette, gas_giant_baker/tracers.py) and
+the wind (velocity.npy). One full-screen pass raymarches a shell round the planet (kilometres
+above the 1 bar level), through a clear atmosphere (Rayleigh + haze, single scattering):
 
-    60 km   top of the upper haze
-    10-40   the cloud deck's tops: higher where the bake is bright (the zones' ammonia ice),
-            eroded by 3D noise into billows
+   160 km   top of the air
+    60 km   top of the clouds' shell
+    0-50    the cloud deck's tops: higher where the ammonia is thick (the zones' ice), lower
+            in clearings, towering in fresh plumes; eroded by 3D noise into billows
      0      the deck's base; below it, a brown murk thickening toward
    -60      the floor (solid, dark)
 
@@ -43,7 +45,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import math
 import sys
 import time
@@ -54,7 +55,9 @@ from panda3d.core import load_prc_file_data
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
+sys.path.insert(0, str(HERE / "gas_giant_baker"))
 from world_builder.utils.chart import TangentFrame, latlon  # noqa: E402
+import tracers  # noqa: E402
 
 RADIUS_KM = 69911.0
 CLOUD_TOP_KM = 25.0  # "the ground" for the speed: a mid cloud top
@@ -77,12 +80,11 @@ out vec2 vNdc;
 void main() { vNdc = p3d_Vertex.xz; gl_Position = vec4(p3d_Vertex.xz, 0.0, 1.0); }
 """
 
-FRAG_SRC = """
+FRAG = """
 #version 330
-//DEFINES
 in vec2 vNdc;
 out vec4 oColor;
-uniform sampler2DArray uDye;   // 6 cube faces (the bake's layout), sRGB
+uniform sampler2DArray uDye;   // 6 cube faces (the bake's layout): tracers r ammonia, g chromophore/3, b clearing, a plume
 uniform sampler2D uVel;        // lat-lon, 3D wind in the planet frame, units of Omega a
 uniform sampler3D uNoise;      // tileable band-pass noise in [0, 1]
 uniform vec3 uCamPos;          // km, planet frame
@@ -96,26 +98,11 @@ uniform float uPixel;          // radians per pixel
 uniform float uTexelKm;        // a cube texel, km
 uniform float uOmegaA;         // km/s per velocity unit
 uniform float uVelW;           // velocity texture width
-uniform float FLOW_T;          // game seconds of one flow-map cycle
-uniform vec2 uWhite;           // the bake's whiteness range (low, high percentiles)
-uniform sampler2DArray uHeight;  // the tops baked from the dye: r = height share (0 brown, 1 white), g = billows
-uniform float uHeightTexelKm;
-#if !defined(PREPASS) && !defined(NO_PRE)
-uniform sampler2D uPre;        // the half-resolution pre-pass: a safe distance to start the trace from (1e9: missed)
-#endif
 
 const float R = 69911.0;
-const float TOP_LO = 4.0, TOP_HI = 46.0;  // cloud tops, km above 1 bar: brown low, white high
-const float DOME_KM = 80.0;               // the domes' smoothing width
-const float MARGIN = 7.5;                 // the most the detail relief adds or takes, km
-const float SLOPE = 0.8;                  // the steepest the tops get (km per km): the trace's safe step
-const float AIR_TOP = 160.0;
+const float FLOOR = -60.0, HAZE_TOP = 60.0, AIR_TOP = 160.0;
 const float PI = 3.14159265;
-const vec3 BETA_R = vec3(0.17, 0.40, 1.0) * 0.012;  // Rayleigh at 1 bar, per km (H2: blue)
-const float H_R = 27.0;
-const vec3 BETA_M = vec3(0.0035);                   // the upper haze, per km at 30 km
-const float H_M = 9.0;
-const vec3 SKY = vec3(0.55, 0.68, 1.0);
+uniform float FLOW_T;          // game seconds of one flow-map cycle
 
 vec3 cubeCoord(vec3 d) {
     vec3 a = abs(d);
@@ -129,72 +116,75 @@ vec3 cubeCoord(vec3 d) {
     }
     return vec3(B * 0.5 + 0.5, 0.5 - A * 0.5, f);  // the bake's PNG rows run from y = n-1 down
 }
+vec4 tracersAt(vec3 n, float lod) { return textureLod(uDye, cubeCoord(n), lod); }
+//PALETTE
 vec3 windAt(vec3 n) {  // km/s
     float lon = atan(n.y, n.x);
     float lat = asin(clamp(n.z, -1.0, 1.0));
-    return textureLod(uVel, vec2(lon / (2.0 * PI) + 0.5 / uVelW, (lat + 0.5 * PI) / PI), 0.0).xyz * uOmegaA;
+    vec2 uv = vec2(lon / (2.0 * PI) + 0.5 / uVelW, (lat + 0.5 * PI) / PI);
+    return textureLod(uVel, uv, 0.0).xyz * uOmegaA;
 }
 float noiseAt(vec3 q, float period) { return textureLod(uNoise, q / period, 0.0).r; }
-float octave(float period, float fp) { return clamp(2.0 - 12.0 * fp / period, 0.0, 1.0); }
-float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+// amplitude of a noise octave seen at a footprint (fades out before it aliases)
+float octave(float period, float fp) { return clamp(1.5 - 4.0 * fp / period, 0.0, 1.0); }
 
-float whiteness(vec3 c) {
-    float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
-    float sat = (mx - mn) / max(mx, 1e-3);
-    float lum = dot(c, vec3(0.3, 0.55, 0.15));
-    return clamp((lum * (1.0 - 0.9 * sat) - uWhite.x) / (uWhite.y - uWhite.x), 0.0, 1.0);
-}
+float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }  // interleaved gradient noise
 
 // the flow map: two layers half a cycle apart, each displaced by the wind, crossfaded
-float gD0, gD1, gW0;
-void flowPhases() {
+void flowPhases(out float d0, out float d1, out float w0) {
     float p0 = fract(uTime / FLOW_T), p1 = fract(uTime / FLOW_T + 0.5);
-    gD0 = (p0 - 0.5) * FLOW_T;
-    gD1 = (p1 - 0.5) * FLOW_T;
-    gW0 = 1.0 - abs(2.0 * p0 - 1.0);
+    d0 = (p0 - 0.5) * FLOW_T;
+    d1 = (p1 - 0.5) * FLOW_T;
+    w0 = 1.0 - abs(2.0 * p0 - 1.0);
 }
 
-// the tops (km above 1 bar) and the albedo (linear) at the unit direction n, seen at footprint fp (km);
-// detail: the noise relief too (else the tops without it: within MARGIN)
-float gQ0x; vec3 gQ0, gQ1;  // the last height lookup's two flow-displaced points (for the albedo at the hit)
-// the tops (km above 1 bar) at the unit direction n, seen at footprint fp (km): a smooth dome from the
-// baked whiteness (blurred over ~DOME_KM), plus noise relief when detail (else within MARGIN of it)
-float topAt(vec3 n, float fp, bool detail) {
-    vec3 p = n * R;
+// extinction (per km) and albedo (linear) at p (km), altitude h, footprint fp (km)
+float cloud(vec3 p, float h, float fp, out vec3 albedo, out float topOut) {
+    float d0, d1, w0;
+    flowPhases(d0, d1, w0);
+    vec3 n = p / (R + h);
     vec3 v = windAt(n);
-    vec3 q0 = p - v * gD0, q1 = p - v * gD1;
-    gQ0 = q0; gQ1 = q1;
-    float lodH = max(log2(max(fp, 0.01) / uHeightTexelKm), log2(DOME_KM / uHeightTexelKm));
-    vec2 hw = gW0 * textureLod(uHeight, cubeCoord(normalize(q0)), lodH).rg
-            + (1.0 - gW0) * textureLod(uHeight, cubeCoord(normalize(q1)), lodH).rg;
-    float top = TOP_LO + (TOP_HI - TOP_LO) * hw.r;
-#ifdef NO_DETAIL
-    detail = false;
-#endif
-    if (detail) {
-        float aM = octave(60.0, fp), aS = octave(14.0, fp);
-        float puff = hw.g;  // the whitest tops boil: convective billows
-        if (aM > 0.0) top += aM * (mix(noiseAt(q1, 60.0), noiseAt(q0, 60.0), gW0) - 0.5) * (2.0 + 6.0 * puff);
-        if (aS > 0.0) top += aS * (mix(noiseAt(q1, 14.0), noiseAt(q0, 14.0), gW0) - 0.5) * (0.4 + 1.5 * puff);
-    }
-    return top;
-}
-float topOnly(vec3 n, float fp, bool detail) { return topAt(n, fp, detail); }
-// the dye's colour (linear) at the last topAt's points
-vec3 albedoAt(float fp) {
+    vec3 q0 = p - v * d0, q1 = p - v * d1;
     float lod = log2(max(fp, 0.01) / uTexelKm);
-    vec3 c = gW0 * textureLod(uDye, cubeCoord(normalize(gQ0)), lod).rgb
-           + (1.0 - gW0) * textureLod(uDye, cubeCoord(normalize(gQ1)), lod).rgb;
-    return pow(c, vec3(2.2));
-}
-float deckTop(vec3 n, float fp, bool detail, out vec3 albedo, out float white) {
-    float top = topAt(n, fp, detail);
-    albedo = albedoAt(fp);
-    white = 0.0;
-    return top;
+    vec4 tr = w0 * tracersAt(normalize(q0), lod) + (1.0 - w0) * tracersAt(normalize(q1), lod);
+    vec3 c = paletteColour(tr, n.z);  // the bake's colour (sRGB-ish)
+    // noise octaves, each from both flow layers
+    float aL = octave(150.0, fp), aM = octave(40.0, fp), aS = octave(12.0, fp);
+    float nL = mix(noiseAt(q1, 150.0), noiseAt(q0, 150.0), w0);
+    float nM = aM > 0.0 ? mix(noiseAt(q1, 40.0), noiseAt(q0, 40.0), w0) : 0.5;
+    float nS = aS > 0.0 ? mix(noiseAt(q1, 12.0), noiseAt(q0, 12.0), w0) : 0.5;
+    // the tops from the tracers: thick ammonia high (the zones' ice), clearings low (hot spots), plumes towering
+    float top = 10.0 + 24.0 * smoothstep(0.45, 0.95, tr.r) - 12.0 * smoothstep(0.05, 0.3, tr.b)
+              + 16.0 * smoothstep(0.01, 0.08, tr.a) + 10.0 * aL * (nL - 0.5);
+    topOut = top;
+    float erosion = 1.6 * aM * (nM - 0.5) + 0.9 * aS * (nS - 0.5);
+    float cover = clamp((top - h) / 4.0 + erosion, 0.0, 1.0);
+    float sigma = 0.5 * cover;
+    vec3 lin = pow(c, vec3(2.2));
+    albedo = lin;
+    if (h < 0.0) {  // the murk under the deck
+        float m = 0.02 + 0.03 * clamp(-h / 60.0, 0.0, 1.0);
+        albedo = mix(albedo, vec3(0.25, 0.16, 0.1), clamp(m / max(sigma + m, 1e-4), 0.0, 1.0));
+        sigma += m;
+    }
+    float haze = 0.0012 * exp(-max(h - top, 0.0) / 10.0) * step(0.0, h - top + 2.0);
+    if (haze > 0.0) {
+        albedo = mix(albedo, vec3(0.85, 0.8, 0.72), haze / max(sigma + haze, 1e-4));
+        sigma += haze;
+    }
+    return sigma;
 }
 
-// stable ray / sphere of altitude ha from the camera: (near, far), far < near when missed
+// the deck's extinction toward the light: the sample's cloud top kept, only the detail noise read
+float deckAt(vec3 p, float h, float top, float fp) {
+    float aM = octave(40.0, fp), aS = octave(12.0, fp);
+    float nM = aM > 0.0 ? noiseAt(p, 40.0) : 0.5;
+    float nS = aS > 0.0 ? noiseAt(p, 12.0) : 0.5;
+    float cover = clamp((top - h) / 4.0 + 1.6 * aM * (nM - 0.5) + 0.9 * aS * (nS - 0.5), 0.0, 1.0);
+    return 0.5 * cover + (h < 0.0 ? 0.02 + 0.03 * clamp(-h / 60.0, 0.0, 1.0) : 0.0);
+}
+
+// stable ray / sphere of altitude ha: (near, far), far < near when missed
 vec2 sphere(vec3 d, float ha) {
     float b = (R + uCamAlt) * dot(uCamUp, d);
     float c = (uCamAlt - ha) * (2.0 * R + uCamAlt + ha);
@@ -203,213 +193,122 @@ vec2 sphere(vec3 d, float ha) {
     float s = sqrt(disc);
     return vec2(-b - s, -b + s);
 }
+
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (4.0 * PI * pow(1.0 + g2 - 2.0 * g * c, 1.5)); }
 
+// ── the clear atmosphere: Rayleigh (H2, blue) and an upper haze, single scattering ──
+const vec3 BETA_R = vec3(0.17, 0.40, 1.0) * 0.012;  // Rayleigh at altitude 0, per km
+const float H_R = 27.0;
+const vec3 BETA_M = vec3(0.0035);                   // the upper haze, per km at 30 km
+const float H_M = 9.0;
+const float AIR_GAIN = 1.6;                         // the air's in-scattered light, brightened
 float hazeDensity(float h) { return exp(-max(h - 30.0, 0.0) / H_M) * smoothstep(0.0, 20.0, h); }
-// transmittance of the air from altitude h toward the light (a Chapman-like slant column), and the terminator
+// the air's transmittance from altitude h toward the light (a slant column), and the terminator
 vec3 sunThrough(float h, float mu) {
     vec3 column = BETA_R * H_R * exp(-h / H_R) + BETA_M * H_M * hazeDensity(h);
     return exp(-column / max(mu + 0.12, 0.06)) * smoothstep(-0.12, 0.02, mu);
 }
-
-// the air between the camera and t1 along d: (in-scattered light, transmittance)
-void air(vec3 d, float t0, float t1, out vec3 inscatter, out vec3 trans) {
-    inscatter = vec3(0.0);
-    trans = vec3(1.0);
+// the air over a step ds at p (altitude h), behind the clouds' transmittance Tc: in-scatter into col, extinction into Ta
+void airStep(vec3 p, float h, float ds, float pr, float pm, float Tc, inout vec3 col, inout vec3 Ta) {
+    float rr = exp(-h / H_R), rm = hazeDensity(h);
+    vec3 ext = BETA_R * rr + BETA_M * rm;
+    vec3 tstep = exp(-ext * ds);
+    col += Tc * Ta * AIR_GAIN * (BETA_R * rr * pr + BETA_M * rm * pm) * sunThrough(max(h, 0.0), dot(p, uLight) / (R + h))
+         * (1.0 - tstep) / max(ext, 1e-6);
+    Ta *= tstep;
+}
+// the air from t0 to t1 along d, in 12 steps
+void air(vec3 d, float t0, float t1, float pr, float pm, float Tc, inout vec3 col, inout vec3 Ta) {
     if (t1 <= t0) return;
-    float c = dot(d, uLight);
-    float pr = 3.0 / (16.0 * PI) * (1.0 + c * c), pm = hg(c, 0.7);
-    const int N = 12;
-    float ds = (t1 - t0) / float(N);
-    for (int i = 0; i < N; i++) {
+    float ds = (t1 - t0) / 12.0;
+    for (int i = 0; i < 12; i++) {
         vec3 p = uCamPos + d * (t0 + (float(i) + 0.5) * ds);
-        float h = length(p) - R;
-        float rr = exp(-h / H_R), rm = hazeDensity(h);
-        vec3 ext = BETA_R * rr + BETA_M * rm;
-        vec3 tstep = exp(-ext * ds);
-        vec3 sun = sunThrough(h, dot(p / (R + h), uLight));
-        inscatter += trans * (BETA_R * rr * pr + BETA_M * rm * pm) * sun * (1.0 - tstep) / max(ext, 1e-6);
-        trans *= tstep;
+        airStep(p, length(p) - R, ds, pr, pm, Tc, col, Ta);
     }
 }
 
 void main() {
-#ifdef TRIVIAL
-    oColor = vec4(vNdc, 0.0, 1.0); return;
-#endif
-    flowPhases();
     vec3 d = normalize(uFwd + vNdc.x * uTan.x * uRight + vNdc.y * uTan.y * uUp);
     vec2 atm = sphere(d, AIR_TOP);
-    vec3 col = vec3(0.0);
-    if (atm.y <= 0.0) { oColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-    float t = max(atm.x, 0.0);
-    float tEnd = atm.y;
-    vec3 fogCol = vec3(0.0);
-    float fogT = 1.0;
-
-    // inside a cloud mass: fog until out of it (the depths below are not resolved: analytic murk)
-#ifndef PREPASS
-    {
-#else
-    if (false) {
-#endif
-        float h = uCamAlt;
-        float top = topOnly(uCamUp, 0.05, true);
-        if (h < top) {
-            vec3 alb; float w;
-            float s = 0.0;
-            for (int i = 0; i < 48 && fogT > 0.02; i++) {
-                vec3 p = uCamPos + d * s;
-                float hp = length(p) - R;
-                float tp = deckTop(p / (R + hp), 0.05, true, alb, w);
-                if (hp > tp) break;
-                float depth = tp - hp;
-                float lit = exp(-depth / 6.0) * smoothstep(-0.05, 0.08, dot(uCamUp, uLight));
-                vec3 S = alb * (0.9 * lit + 0.05) + vec3(0.02, 0.015, 0.01);
-                float sigma = 0.6 + 0.05 * depth;
-                float a = 1.0 - exp(-sigma * 0.35);
-                fogCol += fogT * a * S;
-                fogT *= 1.0 - a;
-                s += 0.35;
-            }
-            if (fogT <= 0.02) { col = fogCol / (1.0 - fogT); t = tEnd; }
-            t = max(t, s);
-        }
-    }
-
-    // the tops: traced as a height field, safe steps (gap / (descent + slope)), detail only near them
-    bool hit = false;
-    float tPrev = t;
-    vec2 low = sphere(d, TOP_LO - MARGIN);
-    if (low.x > 0.0 && low.y >= low.x) tEnd = min(tEnd, low.x + 1.0);
-#if !defined(PREPASS) && !defined(NO_PRE)
-    {   // start where the pre-pass's nearest neighbour was still above the tops, a little before it
-        ivec2 c = ivec2(gl_FragCoord.xy) / 2, top = textureSize(uPre, 0) - 1;
-        float tm = 1e9;
-        for (int k = 0; k < 9; k++)
-            tm = min(tm, texelFetch(uPre, clamp(c + ivec2(k % 3 - 1, k / 3 - 1), ivec2(0), top), 0).r);
-        if (tm < 1e8 && tm > t) {
-            float t0 = t;
-            float back = 1.5 / max(-dot(d, normalize(uCamPos + d * tm)), 0.05);
-            t = max(t0, tm - back);
-            for (int k = 0; k < 3; k++) {  // already under the tops (a peak between the pre-pass's rays): back off
-                vec3 p = uCamPos + d * t;
+    vec3 col = vec3(0.0), Ta = vec3(1.0);  // the colour so far; the air's transmittance
+    float T = 1.0;                         // the clouds' (grey)
+    if (atm.y > 0.0) {
+        float cosL = dot(d, uLight);
+        float pr = 3.0 / (16.0 * PI) * (1.0 + cosL * cosL), pm = hg(cosL, 0.7);
+        vec2 fl = sphere(d, FLOOR);
+        bool hitsFloor = fl.y >= fl.x && fl.x > 0.0;
+        float tA = max(atm.x, 0.0);
+        vec2 outer = sphere(d, HAZE_TOP);
+        bool shell = outer.y > 0.0 && outer.y >= outer.x;
+        float t0 = shell ? max(outer.x, 0.0) : atm.y;  // the clouds' shell along the ray
+        float t1 = shell ? (hitsFloor ? fl.x : outer.y) : atm.y;
+        air(d, tA, t0, pr, pm, 1.0, col, Ta);  // the clear air down to the shell
+        if (shell) {
+            float phase = 4.0 * PI * mix(hg(cosL, 0.6), hg(cosL, -0.25), 0.35);
+            float jitter = hash(gl_FragCoord.xy + fract(uTime) * 61.0);
+            float t = t0;
+            vec3 albedo;
+            float sigPrev = 0.0;
+            bool backed = false;
+            for (int i = 0; i < 256 && t < t1 && T > 0.01; i++) {
+                float fp = max(t, 0.05) * uPixel;
+                float dt = clamp(max(fp * 1.5, 0.15 + 0.02 * (t - t0)), 0.15, 40.0);
+                dt = min(dt, max(0.35 / max(sigPrev, 1e-3), fp * 0.75));  // at most ~0.35 optical depth a step
+                float vz = abs(dot(d, normalize(uCamPos + d * t)));
+                dt = min(dt, max(1.5 / max(vz, 1e-3), 0.15));  // never more than 1.5 km of altitude a step
+                dt = min(dt, t1 - t + 1e-3);
+                float ts = t + dt * jitter;
+                vec3 p = uCamPos + d * ts;
                 float h = length(p) - R;
-                if (h > topOnly(p / (R + h), max(t, 0.05) * uPixel, true)) break;
-                back *= 4.0;
-                t = max(t0, tm - back);
+                float top;
+                float sigma = cloud(p, h, fp, albedo, top);
+                if (sigma > 0.05 && sigPrev < 0.05 && dt > 0.4 && !backed) {
+                    backed = true;  // into the deck with a long step: back, and in again with short ones
+                    sigPrev = sigma;
+                    continue;
+                }
+                if (sigma < 0.01) backed = false;
+                sigPrev = sigma;
+                vec3 n = p / (R + h);
+                if (sigma > 1e-4) {
+                    float mu = dot(n, uLight);
+                    float day = smoothstep(-0.06, 0.06, mu);
+                    vec3 sunT = sunThrough(max(h, 0.0), mu);  // the air's reddening, and the terminator
+                    // light march toward the light
+                    float od = 0.0, s = 0.0, ls = 0.5 + fp;
+                    for (int k = 0; k < 5; k++) {
+                        s += ls;
+                        vec3 pl = p + uLight * s;
+                        od += deckAt(pl, length(pl) - R, top, fp + ls) * ls;
+                        ls *= 2.0;
+                    }
+                    float tl = exp(-od);
+                    float ms = 0.35 * exp(-0.25 * od);  // light scattered many times in the deck
+                    float amb = (0.10 * day + 0.01) * mix(0.15, 1.0, exp(-max(30.0 - h, 0.0) / 12.0));
+                    vec3 S = albedo * (1.8 * (tl * phase + ms) * sunT + amb);
+                    float a = 1.0 - exp(-sigma * dt);
+                    col += T * Ta * a * S;
+                    T *= 1.0 - a;
+                } else {
+                    dt = min(dt * 2.0, max(3.0 / max(vz, 1e-3), 0.15));  // empty: stride on
+                    dt = min(dt, t1 - t + 1e-3);
+                }
+                airStep(p, h, dt, pr, pm, T, col, Ta);
+                t += dt;
             }
-            tPrev = t;
-        }
-#ifdef DEBUG_PRE
-        oColor = vec4(vec3(tm < 1e8 ? tm / 2000.0 : 0.0), 1.0); return;
-#endif
-    }
-#endif
-    bool jumped = false;
-    int iters = 0;
-    for (int i = 0; i < 160 && t < tEnd; i++) {
-        iters = i;
-        vec3 p = uCamPos + d * t;
-        float h = length(p) - R;
-        if (!jumped && h > TOP_HI + MARGIN) {  // once: float rounding may leave the ray a hair above  // above everything: on to the highest tops' sphere
-            vec2 s = sphere(d, TOP_HI + MARGIN);
-            if (s.y < s.x || s.y < t) break;
-            jumped = true;
-            if (s.x > t) { tPrev = t; t = s.x; continue; }
-        }
-        vec3 n = p / (R + h);
-        float fp = max(t, 0.05) * uPixel;
-        float gap = h - topOnly(n, fp, false);
-        if (gap < MARGIN) gap = h - topOnly(n, fp, true);
-        if (gap < 0.0) { hit = true; break; }
-        tPrev = t;
-        if (t >= tEnd - 0.02) break;
-        // never past the clip sphere: just above it every top is above the ray, so the last test there hits
-        // over-relaxed (the bisection below repairs an overshoot): a grazing ray closes its gap in a few steps
-        t = min(t + max(1.6 * max(gap, 0.0) / (max(-dot(d, n), 0.0) + SLOPE), max(0.05, 1.5 * fp)), tEnd - 0.01);
-    }
-
-#ifdef DEBUG_ITERS
-    oColor = vec4(float(iters) / 40.0, float(iters) / 160.0, hit ? 0.0 : 1.0, 1.0); return;
-#endif
-#ifdef PREPASS
-    oColor = vec4(hit ? tPrev : 1e9);  // the last point found above the tops
-    return;
-#endif
-    vec3 albedo = vec3(0.0);
-    float tHit = tEnd;
-    vec3 surf = vec3(0.0);
-    if (hit) {
-        float a = tPrev, b = t;  // bisect the crossing
-        for (int k = 0; k < 8; k++) {
-            float m = 0.5 * (a + b);
-            vec3 p = uCamPos + d * m;
-            float h = length(p) - R;
-            if (h < topOnly(p / (R + h), max(m, 0.05) * uPixel, true)) b = m; else a = m;
-        }
-        tHit = b;
-        vec3 p = uCamPos + d * tHit;
-        float h = length(p) - R;
-        vec3 n = p / (R + h);
-        float fp = max(tHit, 0.05) * uPixel;
-        float white;
-        float top = deckTop(n, fp, true, albedo, white);
-        // the normal from the tops' slope
-        vec3 east = normalize(cross(vec3(0.0, 0.0, 1.0), n) + vec3(1e-6, 0.0, 0.0));
-        vec3 north = cross(n, east);
-        float e = max(2.0 * fp, 0.25);
-#ifndef NO_NORMAL
-        float tE = topOnly(normalize(n + east * (e / R)), fp, true);
-        float tN = topOnly(normalize(n + north * (e / R)), fp, true);
-#else
-        float tE = top, tN = top;
-#endif
-        vec3 N = normalize(n - east * ((tE - top) / e) - north * ((tN - top) / e));
-        // soft shadow: a march toward the light over the tops
-        float mu = dot(n, uLight);
-        float sh = 1.0;
-#ifndef NO_SHADOW
-        if (mu > -0.1 && fp < 40.0) {
-            float s = max(e, 4.0 * fp);
-            for (int k = 0; k < 8 && sh > 0.02; k++) {
-                vec3 q = p + uLight * s;
-                float hq = length(q) - R;
-                if (hq > TOP_HI + MARGIN) break;
-                float tq = topOnly(q / (R + hq), max(fp, 0.05 * s), s < 12.0);  // the hit's own relief near it: no self-shadow
-                sh = min(sh, smoothstep(-0.6, 1.0, (hq - tq) / (0.12 * s + 2.0 * fp)));  // penumbra no sharper than the pixel
-                s *= 2.0;
+            if (T > 0.01 && hitsFloor && t >= t1) {
+                float dayF = smoothstep(-0.06, 0.06, dot(normalize(uCamPos + d * t1), uLight));
+                col += T * Ta * vec3(0.30, 0.20, 0.12) * (0.06 * dayF + 0.004);
+                T = 0.0;
             }
+            // out of the shell, upward (the limb): the clear air beyond
+            if (!hitsFloor && T > 0.01) air(d, max(t1, t0), atm.y, pr, pm, T, col, Ta);
         }
-#endif
-        // ambient occlusion: lower than the neighbourhood's tops = darker
-        float lodB = log2(max(fp, 60.0) / uTexelKm) + 1.0;
-        float topB = TOP_LO + (TOP_HI - TOP_LO) * textureLod(uHeight, cubeCoord(n), lodB - log2(uHeightTexelKm / uTexelKm)).r;
-        float ao = clamp(1.0 - (topB - top) / 22.0, 0.35, 1.0);
-        vec3 sun = sunThrough(top, mu);
-        sh = mix(sh, 1.0, smoothstep(15.0, 40.0, fp));  // wider than the domes: no shadows to resolve
-        float diff = max(dot(N, uLight) + 0.35, 0.0) / 1.35;  // wrapped: light diffuses into the cloud
-        float day = smoothstep(-0.12, 0.05, mu);
-        vec3 amb = SKY * (0.22 * day + 0.006) * (0.6 + 0.4 * dot(N, n)) * ao;
-        float rim = 0.35 * hg(dot(d, uLight), 0.75) * 4.0 * PI * pow(1.0 - abs(dot(N, d)), 3.0);
-        surf = albedo * (sun * (diff + rim) * sh + amb);
     }
-    vec3 ins, tr;
-#ifndef NO_AIR
-    air(d, max(atm.x, 0.0), tHit, ins, tr);
-#else
-    ins = vec3(0.0); tr = vec3(1.0);
-#endif
-    col = mix(col, (surf * tr + ins * 1.6), fogT);
-    if (fogT < 1.0) col = fogCol + fogT * col;
-    col = 1.0 - exp(-col * 1.2);
+    col = 1.0 - exp(-col * 1.1);
     oColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
 }
 """
-# debug switches, e.g. GIANT_DEFINES="NO_SHADOW NO_AIR"
-_DEFINES = os.environ.get("GIANT_DEFINES", "").split()
-FRAG = FRAG_SRC.replace("//DEFINES", "\n".join(f"#define {d}" for d in os.environ.get("GIANT_DEFINES", "").split()) + "\n//DEFINES")
-
 
 
 def quat_from_axes(x, y, z):
@@ -447,62 +346,23 @@ def load_cube(bake: Path, size: int | None):
     if not sizes:
         raise SystemExit(f"no cube*_0.png in {bake}: bake with --export 4096")
     n = size if size in sizes else sizes[-1]
-    data = np.empty((6, n, n, 3), np.uint8)
+    data = np.empty((6, n, n, 4), np.uint8)
     for f in range(6):
         im = PNMImage(str(bake / f"cube{n}_{f}.png"))
+        if im.get_num_channels() != 4:
+            raise SystemExit(f"{bake} is a bake of colours (RGB): this demo needs tracers (RGBA), e.g. bakes/jupiter_tracers")
         t = Texture()
         t.load(im)
-        data[f] = np.frombuffer(t.get_ram_image_as("RGB"), np.uint8).reshape(n, n, 3)[::-1]
+        data[f] = np.frombuffer(t.get_ram_image_as("RGBA"), np.uint8).reshape(n, n, 4)[::-1]
     tex = Texture("dye")
-    tex.setup_2d_texture_array(n, n, 6, Texture.T_unsigned_byte, Texture.F_rgb8)
-    tex.set_ram_image(np.ascontiguousarray(data[..., ::-1]).tobytes())  # Panda keeps BGR
+    tex.setup_2d_texture_array(n, n, 6, Texture.T_unsigned_byte, Texture.F_rgba8)
+    tex.set_ram_image(np.ascontiguousarray(data[..., [2, 1, 0, 3]]).tobytes())  # Panda keeps BGRA
     tex.set_minfilter(SamplerState.FT_linear_mipmap_linear)
     tex.set_magfilter(SamplerState.FT_linear)
     tex.set_anisotropic_degree(8)
     tex.set_wrap_u(SamplerState.WM_clamp)
     tex.set_wrap_v(SamplerState.WM_clamp)
     return tex, n
-
-
-def whiteness_range(tex):
-    """The bake's whiteness (bright and unsaturated: the shader's) at its 3rd and 99.5th percentiles."""
-    from panda3d.core import LVecBase2f
-
-    n = tex.get_x_size()
-    c = np.frombuffer(tex.get_ram_image(), np.uint8).reshape(6, n, n, 3)[:, ::8, ::8, ::-1] / 255.0
-    mx, mn = c.max(-1), c.min(-1)
-    w = (c @ np.array([0.3, 0.55, 0.15])) * (1.0 - 0.9 * (mx - mn) / np.maximum(mx, 1e-3))
-    lo, hi = np.percentile(w, [3.0, 99.5])
-    return LVecBase2f(float(lo), float(hi))
-
-
-def height_texture(dye, white, n_out: int = 2048):
-    """The tops baked from the dye, at n_out per face: r = smoothstep of the whiteness (0 brown low, 1 white
-    high), g = billows (the whitest). Small and single-purpose, so the trace's many lookups stay in cache."""
-    from panda3d.core import SamplerState, Texture
-
-    n = dye.get_x_size()
-    k = max(1, n // n_out)
-    m = n // k
-    rgb = np.frombuffer(dye.get_ram_image(), np.uint8).reshape(6, n, n, 3)
-    out = np.empty((6, m, m, 2), np.uint8)
-    for f in range(6):
-        c = rgb[f, ..., ::-1].astype(np.float32) / 255.0
-        mx, mn = c.max(-1), c.min(-1)
-        w = (c @ np.array([0.3, 0.55, 0.15], np.float32)) * (1.0 - 0.9 * (mx - mn) / np.maximum(mx, 1e-3))
-        w = np.clip((w - white[0]) / (white[1] - white[0]), 0.0, 1.0)
-        w = w.reshape(m, k, m, k).mean((1, 3))
-        out[f, ..., 0] = np.round(255.0 * w * w * (3.0 - 2.0 * w))
-        b = np.clip((w - 0.75) / 0.25, 0.0, 1.0)
-        out[f, ..., 1] = np.round(255.0 * b * b * (3.0 - 2.0 * b))
-    tex = Texture("height")
-    tex.setup_2d_texture_array(m, m, 6, Texture.T_unsigned_byte, Texture.F_rg)
-    tex.set_ram_image(np.ascontiguousarray(out[..., ::-1]).tobytes())  # Panda keeps BG(R)
-    tex.set_minfilter(SamplerState.FT_linear_mipmap_linear)
-    tex.set_magfilter(SamplerState.FT_linear)
-    tex.set_wrap_u(SamplerState.WM_clamp)
-    tex.set_wrap_v(SamplerState.WM_clamp)
-    return tex, m
 
 
 def load_velocity(bake: Path):
@@ -557,30 +417,19 @@ class GasGiantDemo:
         cm = CardMaker("screen")
         cm.set_frame(-1, 1, -1, 1)
         self.quad = base.render2d.attach_new_node(cm.generate())
-        frag = FRAG if args.prepass else FRAG.replace("//DEFINES", "#define NO_PRE", 1)
-        self.quad.set_shader(Shader.make(Shader.SL_GLSL, VERT, frag))
-        self.quads = [self.quad]
+        pal = dict(tracers.load(), **meta.get("palette", {}))  # the bake's own palette if it has one
+        self.quad.set_shader(Shader.make(Shader.SL_GLSL, VERT, FRAG.replace("//PALETTE", tracers.glsl(pal))))
+        self.quad.set_depth_test(False)
+        self.quad.set_depth_write(False)
+        self.quad.set_shader_input("uDye", dye)
+        self.quad.set_shader_input("uVel", vel)
+        self.quad.set_shader_input("uNoise", noise)
+        self.quad.set_shader_input("uTexelKm", 2.0 * RADIUS_KM / self.cube_n)
+        self.quad.set_shader_input("uOmegaA", meta["omega_a_mps"] / 1000.0)
+        self.quad.set_shader_input("uVelW", float(vel_w))
+        self.quad.set_shader_input("FLOW_T", FLOW_PERIOD)
         if args.scale != 1.0:
             self._render_scaled(args.scale)
-        if args.prepass:
-            self._add_prepass()
-        white = whiteness_range(dye)
-        t0 = time.perf_counter()
-        height, height_n = height_texture(dye, white)
-        print(f"baked the tops ({height_n}) in {time.perf_counter() - t0:.1f} s")
-        for quad in self.quads:
-            quad.set_depth_test(False)
-            quad.set_depth_write(False)
-            quad.set_shader_input("uDye", dye)
-            quad.set_shader_input("uVel", vel)
-            quad.set_shader_input("uNoise", noise)
-            quad.set_shader_input("uTexelKm", 2.0 * RADIUS_KM / self.cube_n)
-            quad.set_shader_input("uOmegaA", meta["omega_a_mps"] / 1000.0)
-            quad.set_shader_input("uVelW", float(vel_w))
-            quad.set_shader_input("FLOW_T", FLOW_PERIOD)
-            quad.set_shader_input("uWhite", white)
-            quad.set_shader_input("uHeight", height)
-            quad.set_shader_input("uHeightTexelKm", 2.0 * RADIUS_KM / height_n)
 
         self.fov = 70.0
         self.speed = SPEED
@@ -627,32 +476,6 @@ class GasGiantDemo:
         card = base.render2d.attach_new_node(cm.generate())
         card.set_texture(tex)
         card.set_bin("background", 0)
-
-    def _add_prepass(self) -> None:
-        """Trace the tops at half resolution first: the full pass starts each ray where its neighbours hit."""
-        from panda3d.core import CardMaker, FrameBufferProperties, NodePath, SamplerState, Shader, Texture
-
-        base = self.base
-        scale = self.args.scale
-        w = max(1, int(base.win.get_x_size() * scale) // 2)
-        h = max(1, int(base.win.get_y_size() * scale) // 2)
-        tex = Texture("prepass")
-        fbp = FrameBufferProperties()
-        fbp.set_float_color(True)
-        fbp.set_rgba_bits(32, 32, 32, 32)
-        buf = base.win.make_texture_buffer("giant_pre", w, h, tex, False, fbp)
-        buf.set_sort(-20)
-        tex.set_minfilter(SamplerState.FT_nearest)
-        tex.set_magfilter(SamplerState.FT_nearest)
-        scene = NodePath("giant_pre_scene")
-        cm = CardMaker("pre")
-        cm.set_frame(-1, 1, -1, 1)
-        pre = scene.attach_new_node(cm.generate())
-        pre.set_shader(Shader.make(Shader.SL_GLSL, VERT, FRAG_SRC.replace("//DEFINES", "#define PREPASS", 1)))
-        cam = base.make_camera2d(buf)
-        cam.reparent_to(scene)
-        self.quad.set_shader_input("uPre", tex)
-        self.quads.append(pre)
 
     # ── camera ─────────────────────────────────────────────────────────────
 
@@ -724,12 +547,6 @@ class GasGiantDemo:
     def _update(self, task):
         from panda3d.core import LVecBase2f, LVecBase3f
 
-        if self.args.finish:  # wait for the last frame's GPU work: honest GPU timings offscreen
-            if not hasattr(self, "_gl_finish"):
-                import ctypes
-
-                self._gl_finish = ctypes.CDLL("libGL.so.1").glFinish
-            self._gl_finish()
         dt = min(self.clock.get_dt(), 0.1)
         if not self.paused:
             self.game_time += dt * self.time_scale
@@ -740,17 +557,17 @@ class GasGiantDemo:
         tan_x = math.tan(math.radians(self.fov) / 2.0)
         tan_y = tan_x * win_h / win_w
         v3 = lambda a: LVecBase3f(*map(float, a))  # noqa: E731
-        for s in self.quads:  # the pre-pass takes the full pass's footprints: it traces the same tops
-            s.set_shader_input("uCamPos", v3(self.cam / 1000.0))
-            s.set_shader_input("uCamUp", v3(self._up()))
-            s.set_shader_input("uCamAlt", float(self._alt_km()))
-            s.set_shader_input("uRight", v3(q.get_right()))
-            s.set_shader_input("uFwd", v3(q.get_forward()))
-            s.set_shader_input("uUp", v3(q.get_up()))
-            s.set_shader_input("uTan", LVecBase2f(tan_x, tan_y))
-            s.set_shader_input("uLight", v3(self.light / np.linalg.norm(self.light)))
-            s.set_shader_input("uTime", float(self.game_time % 1.0e5))
-            s.set_shader_input("uPixel", 2.0 * tan_x / (win_w * self.args.scale))
+        s = self.quad
+        s.set_shader_input("uCamPos", v3(self.cam / 1000.0))
+        s.set_shader_input("uCamUp", v3(self._up()))
+        s.set_shader_input("uCamAlt", float(self._alt_km()))
+        s.set_shader_input("uRight", v3(q.get_right()))
+        s.set_shader_input("uFwd", v3(q.get_forward()))
+        s.set_shader_input("uUp", v3(q.get_up()))
+        s.set_shader_input("uTan", LVecBase2f(tan_x, tan_y))
+        s.set_shader_input("uLight", v3(self.light / np.linalg.norm(self.light)))
+        s.set_shader_input("uTime", float(self.game_time % 1.0e5))
+        s.set_shader_input("uPixel", 2.0 * tan_x / (win_w * self.args.scale))
         now = self.clock.get_frame_time()
         if now - self._hud_time >= HUD_PERIOD:
             self._hud_time = now
@@ -775,7 +592,7 @@ class GasGiantDemo:
         heading = math.degrees(math.atan2(-(f @ frame.east), f @ frame.north))
         pitch = math.degrees(math.asin(float(np.clip(f @ frame.up, -1, 1))))
         lines = [
-            f"altitude {self._alt_km():.2f} km above 1 bar   (cloud tops 4-46 km: white high, brown low)",
+            f"altitude {self._alt_km():.2f} km above 1 bar   (cloud tops ~0-50 km, air to 160 km, floor {FLOOR_KM:.0f} km)",
             f"lat {float(lat[0]):.3f}  lon {float(lon[0]):.3f}   heading {heading:.0f}  pitch {pitch:.0f}",
             f"speed x{self.speed / SPEED:g}   clock x{self.time_scale:g}{' (paused)' if self.paused else ''}"
             f"   t {self.game_time:.0f} s",
@@ -847,12 +664,10 @@ class GasGiantDemo:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("--bake", default=str(HERE / "gas_giant_baker" / "bakes" / "jupiter"))
+    ap.add_argument("--bake", default=str(HERE / "gas_giant_baker" / "bakes" / "jupiter_tracers"))
     ap.add_argument("--cube", type=int, default=None, help="cube size to load (default: the largest)")
     ap.add_argument("--size", default="1600 900")
     ap.add_argument("--scale", type=float, default=1.0, help="render scale of the raymarch")
-    ap.add_argument("--finish", action="store_true", help="glFinish every frame (GPU timings, with --offscreen)")
-    ap.add_argument("--prepass", action="store_true", help="a half-res pre-pass finds where to start each ray")
     ap.add_argument("--lat", type=float, default=-17.0)
     ap.add_argument("--lon", type=float, default=None, help="default: 12 degrees west of the red spot")
     ap.add_argument("--alt", type=float, default=55.0, help="km above the 1 bar level")

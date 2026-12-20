@@ -1,0 +1,125 @@
+# Far-planet tiers: one "near" body, deck-shell clouds for the others
+
+## Context
+
+The solar system (`worlds/solar_system.yaml`: planet, moon, ice + ring, volcanic, sun) is getting
+heavy in frame time and VRAM, and gas giants will add more. The first idea was "one planet loaded,
+impostors for the rest". The code shows the waste is not where a whole-planet impostor would help:
+
+- **Terrain already scales with distance.** A far body keeps a few dozen tiles; leaving a planet
+  frees its ground within a frame or two (performance.md §6). The sea's reflection is already off
+  away from its planet (`Sea.update`, `near_look_fade_altitudes_m`).
+- **Clouds don't scale.** Every cloudy body builds and runs, every frame, whatever its size on
+  screen (even behind the camera):
+  - its own `CloudMarch` layer (`clouds/march.py` `_MarchLayer`): a full-screen march at
+    `march_block`, two full-resolution half-float resolve/history buffers, a half-resolution
+    ground-shadow pass, a composite card. These buffers are view-sized, so they cost tens of
+    MB per planet at 1440p (an estimate, not measured);
+  - `CloudLightVolumes` (`clouds/light_volume.py`): 256-texel slices, 32 per sky band, RG16F,
+    with a front and a baking atlas, about 25–50 MB (estimate). It re-bakes as the camera
+    moves or the clouds move;
+  - `CloudShadowMaps` (`clouds/shadow_map.py`): a near map and a far map.
+- A whole-planet sprite would have to copy the air, terminator, eclipses and ring shadows, which
+  amounts to a second renderer. The swap itself is where popping would come from.
+
+**Decision (with the user):** per-body distance tiers. At most one body is NEAR, with everything
+built. Every other body is FAR: its march, light volume and cloud shadow maps are freed, and its
+clouds are drawn by the **decks**, the per-genus sphere meshes that already exist for the sea's
+reflection (`deck.deck_nodes`, `cloud.frag`). They draw the march's far level (`_configure`:
+"the far level is the reflection's deck too"), so they should match the march's own far branch.
+They are ordinary geometry, so far clouds also show correctly in secondary cameras (the
+rear-view mirror).
+Flying must stay smooth (pre-warm, cross-fade); a teleport may hitch (`World.loading`).
+Out of scope: gas giants (they can join through the same tier interface later), and the near
+planet's clouds in a mirror (BACKLOG entry).
+
+## Approach
+
+### 0. Measure first (the user runs it; no benchmarks on this machine without their go-ahead)
+- `scripts/frame_profile.py`: add a VRAM reading per pose (`perf/gl.py` `video_memory_kb`,
+  NVIDIA's NVX extension only; reported as "n/a" elsewhere, e.g. Intel UHD under WSL). Add
+  poses in open space between bodies and on the moon looking at the planet. Add per-body
+  clouds on/off (`PlanetClouds.set_visible`), so each far planet's share is visible.
+- Record a baseline in `docs/source/frame_profile.md` before any change.
+
+### 1. Tier selection (`world.py`)
+- `Body` gains `tier` (NEAR/FAR) and `fade` (0 = march, 1 = deck).
+- New settings in `CloudSettings` (`clouds/cloud.py`, knobs with `help`), in planet radii above
+  the slab: `deck_fade_start`, `deck_fade_end`, and `march_warm` (> fade end, where the
+  NEAR build starts). Default values come from where the march's far level already dominates
+  (`_layer_far`, the last level's distance), so the fade happens where both draw the same field.
+- In `World.update`: rank cloudy bodies by `altitude / radius`; the best one inside `march_warm`
+  is the NEAR candidate; hysteresis (leave at 1.2× the enter distance) and a minimum hold time
+  stop thrashing at a boundary. At most one NEAR (the user's rule).
+- Replace the per-body cloud loop (`world.py` ~2081–2095) with a tier-aware one: FAR bodies skip
+  `cloud_maps.update`/`cloud_light.update` entirely and run only the clouds' clock and motion.
+
+### 2. Tier transitions without spikes or pops (`clouds/planet.py`, `clouds/march.py`)
+- `PlanetClouds.set_tier(tier)` and `PlanetClouds.warm() -> bool` (ready). A body becoming NEAR:
+  1. **Warm**, spread over frames with `utils.Stages` (budget like `FINISH_MS`): `CloudMarch`
+     builds its layer with buffers inactive (`_build_layers` split into stages); the
+     `CloudLightVolumes` volume and `CloudShadowMaps` pair are made again and baked at their
+     usual per-frame pace (they already bake over frames). The march's shader variant is
+     drawn once into a 1×1 region so the GL program is linked before it is needed (no compile
+     hitch on first show).
+  2. **Fade** only once warm: the composite (`cloud_composite.frag`) gets a `uMarchFade`
+     uniform (march alpha × (1 − fade)); the decks get `uDeckFade` in `cloud.frag` (alpha × fade),
+     with `fade` a smoothstep of altitude between `deck_fade_end` and `deck_fade_start`.
+     If the camera dives faster than the warm-up, the fade waits at deck (coarse, never a hole)
+     and the march fades in when ready.
+- A body becoming FAR: fade to deck, then after the hold time free things:
+  `CloudMarch.detach()` (already frees the layer's buffers), `CloudLightVolumes.destroy()`,
+  `CloudShadowMaps.destroy()`. Freeing is cheap; do one per frame to keep each frame flat.
+- **Decks in the main view:** today they are hidden from the view cameras
+  (`root.hide(HIDE_FROM_NEAR | HIDE_FROM_FAR)`, march.py ~2374) and shown only to
+  `REFLECTION_CAMERA_MASK`. In FAR, and in the fade band, show them to the view cameras, with
+  the view's depth test (already set in `attach`), and slot them into `_order_clouds_and_haze`
+  (farthest first, a ring after its planet).
+- **Teleport:** a NEAR body that is not warm sets `World.loading`, and `ready` waits for it, as
+  terrain does today (the hitch accepted on a jump).
+
+### 3. What the FAR tier must still show
+- **Cloud shadows on the far body's ground.** The ground-shadow pass goes away with the march.
+  Check what `terrain.frag` does with `uGroundShadowOn = 0` and the maps off (the per-pixel
+  fallback over `cloud_shadow_steps`). If it is per pixel over the full march field, give the FAR
+  tier a cheap one: one lookup of the deck's coverage along the sun ray. At a few dozen pixels
+  of planet, either is cheap; the goal is that terminator shadows don't vanish at the fade.
+- **Lightning** stays NEAR-only (`in_reach` already culls far storms).
+- **Air in front of the decks:** confirm `cloud.frag` applies the aerial perspective / limb
+  from space as the composite does (it is drawn in the reflection from below; check from orbit).
+
+### 4. Then, depending on the step-0 numbers
+- The terrain's mountain shadow map (`terrain/shadow_map.py` `ShadowMap`, 6 faces at
+  `terrain_map_size`) for FAR bodies: keep it if small, otherwise a 256 map in FAR, built in the pool.
+- Leave sea and terrain as they are (already distance-driven).
+
+### 5. Docs
+- `docs/source/clouds.md`: "Far planets: the deck tier" (thresholds, fade, warm-up, what is
+  freed). `docs/source/performance.md`: before/after table from step 0. `BACKLOG.md`: near
+  planet's clouds in a secondary camera (decks only today); gas giants joining the tiers
+  (stream their cube by distance: 512 far, 4096 near).
+
+## Critical files
+- `src/world_builder/world.py`: `Body`, tier choice in `update`, cloud loop, `_order_clouds_and_haze`, `loading`
+- `src/world_builder/clouds/planet.py`: `set_tier`, `warm`
+- `src/world_builder/clouds/march.py`: staged `_build_layers`, `detach`, deck visibility, fade inputs
+- `src/world_builder/clouds/deck.py`, `shaders/cloud.frag`, `shaders/cloud_composite.frag`: fade uniforms
+- `src/world_builder/clouds/light_volume.py`, `clouds/shadow_map.py`: staged make/destroy
+- `src/world_builder/clouds/cloud.py`: new knobs and presets
+- `scripts/frame_profile.py`: VRAM, space poses, per-body clouds
+
+Reuse: `utils.Stages` (frame-budgeted work), `CloudMarch.detach/attach`,
+`CloudLightVolumes.destroy/_make_volume`, `CloudShadowMaps._destroy_maps`, `deck_nodes`,
+`perf/gl.py` `video_memory_kb`, `perf/gpu_timer.py`.
+
+## Verification
+- **Unit tests** (`tests/test_world.py`, `tests/test_clouds_march.py`): tier choice (at most one
+  NEAR, hysteresis, hold time); fade weights sum to 1 across the band; FAR frees the march's
+  buffers / light volume / maps and NEAR makes them again; `loading` true while a NEAR body warms.
+- **Look match:** shots at fixed poses across the fade band, march alone vs deck alone
+  (`scripts/scene_shots.py`, `scripts/compare_shots.py`); the difference must be small at the
+  band's middle. Also a shot from the moon at the planet, and through a secondary camera.
+- **No spikes:** a scripted flight planet → moon → back (`scripts/perf_flights.py` /
+  `flight_bench.py`), frame times per frame: no frame at a transition above the flight's p95
+  plus a small margin. Then VRAM and GPU per pose from step 0, before and after.
+- All benchmark/flight runs only when the user says so (none on this machine by default).

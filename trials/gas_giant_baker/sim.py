@@ -4,8 +4,9 @@ Equivalent-barotropic (one-layer quasi-geostrophic) potential vorticity on a
 lat-lon grid, unit radius, Omega = 1 (time unit 1/Omega; Jupiter: 1.58 h).
   q = lap(psi) - psi / Ld(lat)^2 + f,   Dq/Dt = forcing - hyperviscosity
 Jets: the zonal mean u relaxed to a Jupiter-like profile. Vortices: Gaussian
-PV stamps nudged where the vortex is. Dye: RGB carried by the flow, relaxed
-slowly to the band colours, with white convective plumes popping in belts.
+PV stamps nudged where the vortex is. Dye: four tracers carried by the flow (tracers.py: ammonia,
+chromophore, clearing, plume), relaxed slowly to the bands' tracers, with fresh convective plumes
+popping in belts; colour from the tracers through the palette (palette.json, fit_palette.py).
 Advection: semi-Lagrangian, cubic, clamped to the cell's corners (monotone).
 """
 
@@ -23,6 +24,9 @@ from scipy import ndimage
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[2] / "src"))
 from world_builder.terrain.pngio import write_png  # noqa: E402
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tracers  # noqa: E402
+
 OMEGA_A_MPS = 1.76e-4 * 7.1e7  # Jupiter's Omega * a: 12,500 m/s per unit speed
 PAD = 3
 
@@ -34,7 +38,8 @@ JETS = [
     (16.5, -35, 1.8), (23.7, 165, 1.6), (29, -25, 1.8), (35, 35, 1.8), (40, -15, 1.8),
     (45, 30, 1.8), (50, -15, 2.0), (55, 30, 2.0), (61, -15, 2.0), (66, 25, 2.5),
 ]
-# Band colours by latitude (deg, linear-ish sRGB 0..1), interpolated.
+# Band colours by latitude (deg, linear-ish sRGB 0..1), interpolated: the far look the tracers' palette
+# is fitted to (fit_palette.py), no longer used by the model itself.
 BANDS = [
     (-90, (0.42, 0.40, 0.33)), (-62, (0.52, 0.47, 0.38)), (-45, (0.70, 0.60, 0.48)),
     (-38, (0.86, 0.80, 0.70)), (-30, (0.66, 0.52, 0.40)), (-26, (0.92, 0.88, 0.80)),
@@ -45,7 +50,7 @@ BANDS = [
     (38, (0.88, 0.80, 0.68)), (45, (0.70, 0.60, 0.46)), (60, (0.56, 0.50, 0.40)),
     (90, (0.42, 0.40, 0.34)),
 ]
-# Vortices: (lat, lon deg, radius rad, strength (rel. PV, units of Omega), colour)
+# Vortices: (lat, lon deg, radius rad, strength (rel. PV, units of Omega), colour: fit_palette.py's target)
 VORTICES = [
     (-22.0, 60.0, 0.11, 0.15, (0.80, 0.28, 0.14)),   # the big red oval
     (-33.0, 140.0, 0.035, 0.30, (0.97, 0.95, 0.92)),  # white ovals
@@ -119,13 +124,15 @@ class Model:
         self.tau_drag = tau_drag
         self.tau_ls, self.ls_m = tau_ls, ls_m
         self.tau_q = tau_q
+        self.tau_plume = 30.0
         self.k_relax = k_relax
         self.t = 0.0
         # 1/Ld^2: Ld = ld0 / |sin lat|, capped near the equator
         self.inv_ld2 = (np.maximum(np.abs(g.sin), 0.2) / ld0) ** 2
         self.f = 2.0 * g.sin
         self.U = self.jet_profile(g.phi)
-        self.band = self.band_colour(g.phi)
+        self.pal = tracers.load()
+        self.band = self.band_tracers(g.phi, self.pal)  # (nlat, 4), stored units
         self._build_poisson()
         self._build_filters(hyper_steps)
         # start: the jets' PV, plus noise
@@ -136,13 +143,14 @@ class Model:
         q += 2e-4 * ndimage.gaussian_filter(self.rng.standard_normal(q.shape), 1.5 * nlat / 256, mode="wrap") * (nlat / 256)
         self.qr = q  # relative PV (q - f)
         self.vort = [dict(lat=np.radians(v[0]), lon=np.radians(v[1]), r=v[2],
-                          s=v[3] * (1 if v[0] < 0 else -1), col=np.array(v[4])) for v in VORTICES]
+                          s=v[3] * (1 if v[0] < 0 else -1), col=tracers.pack(tv))
+                     for v, tv in zip(VORTICES, tracers.vortex_tracers(self.pal))]
         for v in self.vort:
             self.qr += v["s"] * self.gauss(v)
-        # dye: band colours with mottling, and the vortices' colours
+        # dye: band tracers with mottling (ammonia and chromophore), and the vortices' tracers
         dye = np.repeat(self.band[:, None, :], g.nlon, 1)
         mott = ndimage.gaussian_filter(self.rng.standard_normal((g.nlat, g.nlon)), 2.0, mode="wrap")
-        dye *= (1 + 0.06 * mott / mott.std())[..., None]
+        dye[..., :2] *= (1 + 0.06 * mott / mott.std())[..., None]
         for v in self.vort:
             w = self.gauss(v)[..., None]
             dye = dye * (1 - w) + v["col"] * w
@@ -160,10 +168,20 @@ class Model:
 
     @staticmethod
     def band_colour(phi):
+        """The old colour table, interpolated (fit_palette.py's target)."""
         lat = np.degrees(phi)
         ks = np.array([b[0] for b in BANDS], float)
         cs = np.array([b[1] for b in BANDS], float)
         return np.stack([np.interp(lat, ks, cs[:, k]) for k in range(3)], -1)
+
+    @staticmethod
+    def band_tracers(phi, pal):
+        """The bands' tracers (stored units, plume 0) at latitudes phi; the old colours inverted through
+        the palette if palette.json has no table yet."""
+        if pal.get("bands"):
+            return tracers.pack(tracers.band_tracers(phi, pal))
+        t, _ = tracers.invert(Model.band_colour(phi), np.sin(phi), pal)
+        return tracers.pack(np.concatenate([t, np.zeros((len(phi), 1))], 1))
 
     def zeta_of_u(self, u):
         """zeta of a zonal flow u(lat): -1/cos d(u cos)/dphi."""
@@ -274,7 +292,7 @@ class Model:
         cd = coords(g, dep)
         f_dep = 2.0 * dep[..., 2]
         qr = sample(g, self.qr, cd) + f_dep - self.f[:, None]
-        dye = np.stack([sample(g, self.dye[..., k], cd) for k in range(3)], -1)
+        dye = np.stack([sample(g, self.dye[..., k], cd) for k in range(4)], -1)
         # jets: relax the zonal mean u
         du = (self.U - self.u.mean(1)) * (dt / self.tau_jet)
         qr += (self.zeta_of_u(du) - self.inv_ld2 * self.psi_of_u(du))[:, None]
@@ -293,7 +311,7 @@ class Model:
                 lat = np.radians(self.rng.uniform(lo, hi))
                 pv = dict(lat=lat, lon=self.rng.uniform(0, 2 * np.pi), r=self.rng.uniform(0.008, 0.02))
                 w = self.gauss(pv)
-                dye += (np.array([0.98, 0.97, 0.95]) - dye) * (0.8 * w)[..., None]
+                dye += (tracers.pack(tracers.PLUME) - dye) * (0.8 * w)[..., None]
                 qr += self.rng.choice([-1.0, 1.0]) * 0.15 * w
         # eddy drag: the eddies lose their energy over tau_drag
         qr -= (qr - qr.mean(1, keepdims=True)) * (dt / self.tau_drag)
@@ -301,8 +319,9 @@ class Model:
         Q = np.fft.rfft(qr, axis=1)
         Q[:, 1 : self.ls_m + 1] *= 1 - dt / self.tau_ls
         qr = np.fft.irfft(Q, n=g.nlon, axis=1)
-        # dye: slowly back to its bands
+        # dye: slowly back to its bands; the plumes' freshness fades
         dye += (self.band[:, None, :] - dye) * (dt / self.tau_dye)
+        dye[..., 3] *= 1.0 - dt / self.tau_plume
         self.qr = self.smooth(qr)
         self.dye = np.clip(dye, 0, 1)
         self.solve()
@@ -327,6 +346,13 @@ def to_srgb8(c):
     return (np.clip(c, 0, 1) ** (1 / 1.0) * 255 + 0.5).astype(np.uint8)
 
 
+def dye_colour(model: "Model", dye: np.ndarray, sin_lat) -> np.ndarray:
+    """Stored tracers -> display colour (the palette)."""
+    t = np.array(dye[..., :3], float)
+    t[..., 1] *= tracers.CHROMO_MAX
+    return tracers.colour(t, sin_lat, model.pal)
+
+
 def disc(model: Model, size: int, lon0: float, sun=(-0.5, 0.25, 0.83)):
     """Orthographic view from the equator at lon0, lit by a sun (view frame)."""
     g = model.g
@@ -338,7 +364,7 @@ def disc(model: Model, size: int, lon0: float, sun=(-0.5, 0.25, 0.83)):
     c0, s0 = np.cos(lon0), np.sin(lon0)
     P = np.stack([z * c0 - x * s0, z * s0 + x * c0, y], -1)
     c = coords(g, P)
-    col = np.stack([sample(g, model.dye[..., k], c) for k in range(3)], -1)
+    col = dye_colour(model, np.stack([sample(g, model.dye[..., k], c) for k in range(3)], -1), P[..., 2])
     s = np.array(sun) / np.linalg.norm(sun)
     mu_s = np.clip(x * s[0] + y * s[1] + z * s[2], 0, 1)
     light = mu_s**0.8 * (0.35 + 0.65 * z**0.35)
@@ -372,7 +398,7 @@ def close_view(model: Model, w: int, h: int, lat0: float, lon0: float, alt: floa
     P = o + t[..., None] * d
     P /= np.linalg.norm(P, axis=-1, keepdims=True)
     c = coords(g, P)
-    col = np.stack([sample(g, model.dye[..., k], c) for k in range(3)], -1)
+    col = dye_colour(model, np.stack([sample(g, model.dye[..., k], c) for k in range(3)], -1), P[..., 2])
     sun = up * 0.6 + east * 0.3 + north * 0.4
     sun /= np.linalg.norm(sun)
     light = np.clip(P @ sun, 0, 1) ** 0.8
@@ -412,7 +438,7 @@ def main():
         m.step()
         times.append(time.perf_counter() - s)
         if n % a.snap_every == 0 or n == a.steps:
-            write_png(a.out / f"eq_{n:05d}.png", to_srgb8(m.dye[::-1]))
+            write_png(a.out / f"eq_{n:05d}.png", to_srgb8(dye_colour(m, m.dye, m.g.sin[:, None])[::-1]))
             umax = np.abs(m.u).max() * OMEGA_A_MPS
             print(f"step {n} t={m.t:.0f} ({m.t / (2 * np.pi):.1f} days) "
                   f"{np.mean(times[-50:]) * 1e3:.0f} ms/step |u|max={umax:.0f} m/s", flush=True)

@@ -1,6 +1,8 @@
 """Throwaway spike, GPU version of sim.py: GLSL compute passes through Panda3D.
 
-Flow (PV, psi, velocity) on an NLON x NLAT lat-lon grid; dye on a finer DLON x DLAT grid.
+Flow (PV, psi, velocity) on an NLON x NLAT lat-lon grid; dye on a finer DLON x DLAT grid: four tracers
+(tracers.py: ammonia, chromophore / 3, clearing, plume), exported raw as RGBA cube faces; the previews
+(disc, zooms) colour them through the palette (gpu/palette.glsl, constants from palette.json).
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import sim  # noqa: E402
+import tracers  # noqa: E402
 from world_builder.terrain.pngio import write_png  # noqa: E402
 
 load_prc_file_data("", "window-type offscreen\naudio-library-name null\nwin-size 64 64\nsync-video false\ngl-check-errors true\ngl-enable-memory-barriers true")
@@ -158,6 +161,8 @@ class Gpu:
                 parts.append((GPU / "advect.glsl").read_text())
             if name in ("render", "export"):
                 parts.append((GPU / "dye_sample.glsl").read_text())
+            if name == "render":
+                parts.append(tracers.glsl(tracers.load()))
             sh = Shader.make_compute(Shader.SL_GLSL, "".join(parts) + body)
             np_ = NodePath(key)
             np_.set_shader(sh)
@@ -233,7 +238,7 @@ class GpuModel:
         self.qjets = g.tex("qjets", nlat, 1, T.F_r32)
         self.qjets.set_ram_image(cpu.q_jets.astype(np.float32).tobytes())
         lat = np.linspace(-np.pi / 2, np.pi / 2, 1024)
-        band = np.concatenate([sim.Model.band_colour(lat), np.ones((1024, 1))], 1).astype(np.float32)
+        band = sim.Model.band_tracers(lat, cpu.pal).astype(np.float32)  # stored tracers, plume 0
         self.band = g.tex("band", 1024, 1, T.F_rgba32, linear=True)
         self.band.set_ram_image_as(band.tobytes(), "RGBA")
         cen = np.zeros((MAX_VORT, 4), np.float32)
@@ -246,7 +251,7 @@ class GpuModel:
         self.centres.set_ram_image_as(cen.tobytes(), "RGBA")
         nv = len(self.vort)
         self.u_vortex = pta4([(v["r"], v["s"], 0, 0) for v in self.vort], MAX_VORT)
-        self.u_vortex_col = pta4([(*v["col"], 1) for v in self.vort], MAX_VORT)
+        self.u_vortex_col = pta4([tuple(v["col"]) for v in self.vort], MAX_VORT)  # stored tracers
         self.u_vortex_lat = pta4([(v["lat"], 0, 0, 0) for v in self.vort], MAX_VORT)
         self.nv = nv
         self.t = prev.t if prev else 0.0
@@ -330,7 +335,8 @@ class GpuModel:
         if not SKIP_DYE: g.run(g.shader("advect_dye"), self.groups_d, uDyeIn=self.dye_a, uDyeOut=self.dye_b, uVel=self.vel,
               uVelPrev=self.vel_prev, uDt=dt, uCentres=self.centres, uBand=self.band, uVortex=self.u_vortex,
               uVortexCol=self.u_vortex_col, uVortexCount=self.nv, uPlume=plume, uPlumeCount=npl,
-              uDyeRates=LVecBase4f(self.dye_relax(dt), dt / a.tau_vortex, 0, 0))
+              uDyeRates=LVecBase4f(self.dye_relax(dt), dt / a.tau_vortex, dt / getattr(a, "tau_plume", 30.0), 0),
+              uPlumeTracer=LVecBase4f(*tracers.pack(tracers.PLUME)))
         self.dye_a, self.dye_b = self.dye_b, self.dye_a
         g.run(g.shader("centres"), (1, 1, 1), uCentres=self.centres, uVel=self.vel, uVelPrev=self.vel_prev, uDt=dt,
               uVortexLat=self.u_vortex_lat, uVortexCount=self.nv)
@@ -391,7 +397,7 @@ class GpuModel:
             g.run(g.shader("export"), ((n + 15) // 16, (n + 15) // 16, 1), uImage=img, uDyeIn=self.dye_a,
                   uFace=f, uN=n)
             p = out / f"cube{n}_{f}.png"
-            write_png(p, g.read(img, "RGB")[::-1].copy())
+            write_png(p, g.read(img, "RGBA")[::-1].copy())  # the raw tracers
             total += p.stat().st_size
         return total
 
@@ -403,6 +409,7 @@ def main():
     ap.add_argument("--ld0", type=float, default=0.03)
     ap.add_argument("--tau-dye", type=float, default=4000.0)
     ap.add_argument("--tau-vortex", type=float, default=60.0)
+    ap.add_argument("--tau-plume", type=float, default=30.0, help="the plumes' freshness fades over this")
     ap.add_argument("--tau-drag", type=float, default=1000.0)
     ap.add_argument("--tau-jet", type=float, default=100)
     ap.add_argument("--tau-q", type=float, default=30.0)
@@ -470,7 +477,10 @@ def main():
     vel = m.gpu.read(m.vel, "RGB", np.float32)
     np.save(a.out / "velocity.npy", vel.astype(np.float16))
     cen = m.gpu.read(m.centres, dtype=np.float32)[0, 0]
-    json.dump(dict(cube_sizes=a.export, omega_a_mps=sim.OMEGA_A_MPS, velocity_shape=list(vel.shape),
+    pal = tracers.load()
+    json.dump(dict(cube_sizes=a.export, dye=tracers.DESCRIPTION,
+                   palette={k: pal[k] for k in ("white", "tan", "k", "deep", "haze")},
+                   omega_a_mps=sim.OMEGA_A_MPS, velocity_shape=list(vel.shape),
                    velocity_grid="column i: lon = i 2pi/w; row j: lat = -pi/2 + (j + 1/2) pi/h",
                    cube_faces="face f, texel (x, y): a = (y+.5)/n*2-1, b = (x+.5)/n*2-1; "
                               "d = (1,b,-a) (-1,b,a) (a,1,-b) (a,-1,b) (a,b,1) (-a,b,-1); PNG row = n-1-y",

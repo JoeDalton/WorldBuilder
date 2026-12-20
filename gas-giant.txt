@@ -1,0 +1,136 @@
+# Gas giant trial: resume notes (session of 2026-12-17)
+
+Branch `96-gas-giants`. Nothing committed. The approved plan is in
+`~/.claude/plans/in-the-gas-giant-fluttering-fiddle.md`.
+
+## Intent
+
+The user likes the far look of `trials/demo_gas_giant.py`; up close it is ugly. They asked for:
+
+- finer turbulence the lower the camera goes;
+- clouds raymarched up close; the "solid" height field is acceptable only beyond ~100 km;
+- depressions (cyclones) hollow, anticyclones domed (bulbous);
+- sheared and turbulent zones with volumes of their own;
+- Jupiter's three cloud layers (NASA: NH₃ ice on top, NH₄SH in the middle, H₂O at the bottom, spanning ~71 km), belts and zones, and colour from chromophores rising from below.
+
+Their choices (asked in one batch of questions):
+
+| Question | Choice |
+|---|---|
+| Layer data | **The dye becomes physical tracers**; colour comes from a palette (the far look gets retuned) |
+| How deep the volume is resolved | **Down to the NH₄SH deck**; the water deck stays an unresolved murk |
+| Features | **All four**: shear streaks and KH crests, vortex domes and hollows, convective towers, strain filaments |
+| Scope | **Stays a trial**, near volume at half resolution |
+
+Rules for this work:
+
+- Never commit or push.
+- Ask before running the renderer or the baker. **Offscreen runs (`--offscreen`) are OK**: the user wants to keep working in parallel, so no windows.
+
+## What is written
+
+### Baker (`trials/gas_giant_baker/`)
+
+- `tracers.py` (new): the 4 tracers (RGBA), the palette and its inverse (projected Gauss-Newton with an active set), and the band and vortex tables.
+  - r: `ammonia`, the NH₃ deck's thickness.
+  - g: `chromophore`, stored ÷3.
+  - b: `clearing`, the thinning of the NH₄SH deck.
+  - a: `plume`, the freshness of convection; it fades over `--tau-plume`, default 30.
+  - Palette: `colour = mix(mix(TAN, WHITE, a)·exp(−c·K), DEEP, h) · mix(1, HAZE, polar(|sin lat|))`.
+- `gpu/palette.glsl` (new): the GLSL copy of the palette.
+- `fit_palette.py` (new) writes `palette.json`:
+  - TAN, DEEP and WHITE are held by hand; K and HAZE are fitted to the old `BANDS` and `VORTICES` colours.
+  - The band table is dense (every 0.25°).
+  - Fit: max error 0.016, mean 0.005 (one 8-bit step is 0.004).
+- `sim.py`, `gpu_sim.py`, `gpu/init_dye.comp`, `advect_dye.comp`, `export.comp`, `render.comp`:
+  - tracers instead of RGB;
+  - the export is RGBA raw tracers;
+  - the previews (disc, zooms) go through the palette;
+  - `bake.json` gets `dye` and `palette`.
+
+### Demo (`trials/demo_gas_giant.py`, rewritten)
+
+The original is backed up as `/tmp/claude-1000/s/976652784324/scratchpad/demo_gas_giant.orig.py`, which may have been cleared; `git show HEAD:trials/demo_gas_giant.py` also has it.
+
+**Layers** (km above 1 bar):
+
+| Layer | Height |
+|---|---|
+| NH₃ deck | base 6, top 10 + 18·ammonia + dome |
+| NH₄SH deck | −20 to −5 |
+| Towers | up to 42 |
+| Murk | below −22 |
+
+**`flow_features(vel)`** reads the baked wind and gives an RGBA32F lat-lon texture:
+- r: vorticity;
+- g, b: strain (normal, shear);
+- a: anticyclonicity, the vorticity anomaly against the zonal mean, blurred at 4 and 12 cells, with a dead zone of 0.35 and faded within 10° of the equator.
+
+The named vortices give domes of +1.4 to +9 km (GRS +7.8). Shader references: `STRAIN_REF` 0.15, `OW_REF` 0.012.
+
+**`VOLPASS`**, the near volume:
+- a separate buffer at `--vol-scale` 0.5, out to `--vol-far` 100 km, crossfaded with the far tops from 60 km;
+- 6 noise octaves (periods 64 to 2 km) that fade in by pixel footprint;
+- smears along the wind or the strain axis, KH crests along the local east;
+- per-layer colours, sun taps, a long-range shadow from `topOnly`, and air in-scattering inside the march;
+- step refinement on entering a cloud, white-noise jitter, and temporal history (a copy pass and `uHistory`).
+
+**Composite:**
+- the far surface only beyond 60 km;
+- `uExposure` rises below the tops;
+- `DEBUG_VOL` and `DEBUG_FX` defines; `--no-vol` gives the old surface-only look.
+
+**Old RGB bakes** load through `legacy_tracers` (a lookup table of the palette's inverse, 40–90 s). Set `GIANT_CACHE=DIR` to cache the result.
+
+## Findings
+
+- **No compute shaders under WSL.** The d3d12 Mesa driver gives GL 4.1, so the baker cannot run on the GPU here. llvmpipe (GL 4.5) runs it at ~27 ms/step at 256/1024. The full 8192 bake needs the user's other machine.
+  - A medium bake (default stages, `--export 4096`, into `bakes/jupiter_tracers/`) was **cut at stage 1** when the session ended. Only `disc_s0/s1` and `eq_*` exist; there are no cube faces.
+- **The demo compiles and runs offscreen.** Timings with `--finish` on the UHD:
+  - 67 ms/frame surface only;
+  - 73 ms with the first volume;
+  - **178 ms at 55 km** after the long shadow was added at every lit sample (the shadow was then moved to once per ray, not re-timed);
+  - 87 ms at 15 km.
+- **What the shots showed:**
+  - From orbit, the far look holds.
+  - At 55 km the near volume works: fluffy tops with the same relief as the far tops, banding fixed, NaN check clean.
+  - Remaining at 55 km: grain on shadowed slopes, warmer and brighter than the far tops at the seam.
+  - Inside the NH₃ deck (15 km) the view was uniformly dark brown, and between the decks (0 km) dark grey. A diffusion term and the exposure were added for these, but not checked.
+
+## In progress when the session ended (unverified)
+
+The last edits compile (`py_compile`), but **no shot was taken after them**:
+1. the long shadow (`farShadow`) computed once per ray;
+2. a diffusion term `0.25·day·exp(−(top−h)/8)` replacing the multiple-scattering term;
+3. `uExposure`;
+4. temporal history: the `giant_vol_prev` copy pass, `uVolPrev`, and `uHistory` of 0.2 when the camera is still, 1 when it moves.
+
+The batch run that would have checked them was killed with the session.
+
+## Plan (next steps)
+
+1. Re-shoot offscreen and look at the results:
+   ```
+   export GALLIUM_DRIVER=d3d12 GIANT_CACHE=<scratch>/cache
+   .venv/bin/python trials/demo_gas_giant.py --offscreen --frames 20 --shot <png> [pose]
+   ```
+   Poses: default; `--alt 15 --pitch -5`; `--alt 0 --pitch 5`; `--lat 26 --alt 45 --pitch -25`; `--no-vol --alt 140000 --pitch -89.9`.
+   Timing: `--offscreen --finish --frames 25`.
+   Check that the history pass works (Panda buffer sort −30 vol, −25 copy) and that the grain is gone when the camera is still.
+2. Performance. Target well under 100 ms on the UHD. Levers:
+   - fewer sun taps;
+   - `farShadow` with fewer points;
+   - `--vol-steps`;
+   - `--vol-scale 0.35`.
+3. Match the seam: the near volume's brightness and hue against the far surface (shadows, ambient blue).
+4. In-cloud and under-deck looks: brightness, the NH₄SH deck's visibility from 0 km, the murk.
+5. Check the features visually with `GIANT_DEFINES=DEBUG_FX` and poses on a jet flank, a cyclone and the GRS dome. Tune `KH_WAVE`/`KH_AMP`, the smear, and the filament erosion.
+6. Bake:
+   - Either finish a medium bake on llvmpipe (`GALLIUM_DRIVER=llvmpipe .venv/bin/python trials/gas_giant_baker/gpu_sim.py --export 4096 --out trials/gas_giant_baker/bakes/jupiter_tracers`, ~15+ min, RAM is tight at 7 GB);
+   - or have the user run the full bake on their GPU machine with the original's stages (`--stages 256:1024:1.2:1200,512:2048:0.6:400,1024:8192:0.3:400`).
+
+   Then check the towers and anvils, which need the plume tracer: old bakes have no plumes. Compare its `disc*.png` with `bakes/jupiter/`.
+7. Not done yet (from the plan, or simplified):
+   - depth-aware upsampling of the volume (it is bilinear now);
+   - reprojection of the history while the camera moves;
+   - lightning and a resolved water deck.

@@ -1,4 +1,4 @@
-// one cube face (uFace) of uN^2 texels, the same faces as sizes.py
+// one cube face (uFace) of uN^2 texels, the same faces as sizes.py: the raw tracers (RGBA)
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(rgba8) uniform writeonly image2D uImage;
 uniform int uFace;
@@ -11,5 +11,5 @@ void main() {
     if (uFace == 0) d = vec3(1, b, -a); else if (uFace == 1) d = vec3(-1, b, a);
     else if (uFace == 2) d = vec3(a, 1, -b); else if (uFace == 3) d = vec3(a, -1, b);
     else if (uFace == 4) d = vec3(a, b, 1); else d = vec3(-a, b, -1);
-    imageStore(uImage, c, vec4(sampleDye(normalize(d)).rgb, 1.0));
+    imageStore(uImage, c, sampleDye(normalize(d)));
 }

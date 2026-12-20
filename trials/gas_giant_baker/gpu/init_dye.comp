@@ -1,9 +1,9 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 layout(rgba16f) uniform writeonly image2D uDyeOut;
 layout(rgba32f) uniform readonly image2D uCentres;
-uniform sampler2D uBand;
+uniform sampler2D uBand;          // the bands' tracers by latitude (tracers.py)
 uniform vec4 uVortex[MAX_VORT];
-uniform vec4 uVortexCol[MAX_VORT];
+uniform vec4 uVortexCol[MAX_VORT];  // each vortex's tracers
 uniform int uVortexCount;
 
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
@@ -17,15 +17,15 @@ void main() {
     ivec2 c = ivec2(gl_GlobalInvocationID.xy);
     if (c.x >= DLON || c.y >= DLAT) return;
     vec3 p = cellDir(c, DLON, DLAT);
-    vec3 col = textureLod(uBand, vec2(latOf(p) / PI + 0.5, 0.5), 0.0).rgb;
+    vec4 col = textureLod(uBand, vec2(latOf(p) / PI + 0.5, 0.5), 0.0);
     float n = 0.0, a = 0.5;
     for (int o = 0; o < 6; o++) { n += a * (vnoise(p * 24.0 * float(1 << o)) - 0.5); a *= 0.5; }
-    col *= 1.0 + 0.25 * n;
+    col.rg *= 1.0 + 0.25 * n;  // mottled ammonia and chromophore
     for (int k = 0; k < uVortexCount; k++) {
         vec3 ctr = imageLoad(uCentres, ivec2(k, 0)).xyz;
         float dd = acos(clamp(dot(p, ctr), -1.0, 1.0)) / uVortex[k].x;
         float w = exp(-dd * dd);
-        col = mix(col, uVortexCol[k].rgb, w);
+        col = mix(col, uVortexCol[k], w);
     }
-    imageStore(uDyeOut, c, vec4(clamp(col, 0.0, 1.0), 1.0));
+    imageStore(uDyeOut, c, clamp(col, 0.0, 1.0));
 }

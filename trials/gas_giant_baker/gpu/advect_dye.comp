@@ -2,13 +2,14 @@ layout(local_size_x = 16, local_size_y = 16) in;
 layout(rgba16f) uniform readonly image2D uDyeIn;
 layout(rgba16f) uniform writeonly image2D uDyeOut;
 layout(rgba32f) uniform readonly image2D uCentres;  // MAX_VORT x 1: xyz
-uniform sampler2D uBand;     // 1024 x 1, band colour by latitude
+uniform sampler2D uBand;     // 1024 x 1, the bands' tracers by latitude (tracers.py), plume 0
 uniform vec4 uVortex[MAX_VORT];   // (radius, unused, unused, unused)
-uniform vec4 uVortexCol[MAX_VORT];
+uniform vec4 uVortexCol[MAX_VORT];  // each vortex's tracers
 uniform int uVortexCount;
 uniform vec4 uPlume[MAX_PLUMES];  // xyz, radius
 uniform int uPlumeCount;
-uniform vec4 uDyeRates;  // dt / tau_dye, dt / tau_vortex
+uniform vec4 uDyeRates;  // dt / tau_dye, dt / tau_vortex, dt / tau_plume
+uniform vec4 uPlumeTracer;  // a fresh plume's tracers
 
 vec4 fetchD(ivec2 c) { return imageLoad(uDyeIn, wrapCell(c, DLON, DLAT)); }
 
@@ -33,18 +34,19 @@ void main() {
     }
     s = clamp(s, lo, hi);
     float lat = latOf(p);
-    vec3 band = textureLod(uBand, vec2((lat / PI + 0.5), 0.5), 0.0).rgb;
-    s.rgb += (band - s.rgb) * uDyeRates.x;
+    vec4 band = textureLod(uBand, vec2((lat / PI + 0.5), 0.5), 0.0);
+    s += (band - s) * uDyeRates.x;
+    s.a *= 1.0 - uDyeRates.z;  // the plumes' freshness fades
     for (int k = 0; k < uVortexCount; k++) {
         vec3 ctr = imageLoad(uCentres, ivec2(k, 0)).xyz;
         float dd = acos(clamp(dot(p, ctr), -1.0, 1.0)) / uVortex[k].x;
         float w = exp(-dd * dd);
-        s.rgb += (uVortexCol[k].rgb - s.rgb) * (w * w * uDyeRates.y);
+        s += (uVortexCol[k] - s) * (w * w * uDyeRates.y);
     }
     for (int k = 0; k < uPlumeCount; k++) {
         float dd = acos(clamp(dot(p, uPlume[k].xyz), -1.0, 1.0)) / uPlume[k].w;
         float w = exp(-dd * dd);
-        s.rgb += (vec3(0.98, 0.97, 0.95) - s.rgb) * (0.8 * w);
+        s += (uPlumeTracer - s) * (0.8 * w);
     }
     imageStore(uDyeOut, c, roundHalf(clamp(s, 0.0, 1.0)));
 }
