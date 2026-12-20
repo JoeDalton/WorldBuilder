@@ -127,6 +127,9 @@ drawing them as opaque lit blobs would pay. The conclusion is in
         --cloud-debug 65536 262144 131072 --gpu-passes --frames 60 \
         --quality high [--uniform-coverage 0.9]
 
+(The bits 65536, 262144 and 131072 were temporary and have been removed since;
+they are in commit `d22eefd`.)
+
 - RTX 3070, 2560 x 1440, offscreen, the solar system's home planet in the
   demo_world scene (terrain and sea drawn), sun at 210/35, the game clock at 0.
   Two runs each; they agree within 0.05 ms except where noted. The table is
@@ -187,3 +190,26 @@ At HIGH graze20, "one light" was 0.13-0.15 ms *slower* than the march in both
 runs, and "opaque" in one of the two: the held light's branch costs about what
 it saves there (the rays reach an opacity of 0.6 late, if at all, and the
 pixels of a block diverge).
+
+## The clouds' light noise at the user's pose (2026-12-20)
+
+The mottled "orange-peel" texture and the contour-like lines on a cloud deck,
+measured by `scripts/cloud_noise.py` (its docstring has the measures) at the
+pose where the user saw them:
+
+    python scripts/cloud_noise.py --body planet --start-lat 20.91 \
+        --start-lon 30.4 --start-alt 30000 --start-heading -120 \
+        --start-pitch -5 --at 18.76235 33.83702 6326 -97.3 -4.8 \
+        --quality high --offscreen [--time-scale 1]
+
+RTX 3070, 2560 x 1440, offscreen, HIGH; 8-bit levels over the cloud pixels
+(61 % of the image); two runs each, the second's numbers.
+
+| Clock | still_noise | still_flicker | turn_noise | mean_lum |
+|---|---|---|---|---|
+| frozen (baseline) | 1.249 | 1.047 | 1.914 | 203.14 |
+| live, x1 (baseline) | 1.546 | 1.054 | 1.851 | 203.34 |
+
+The two runs agree within 0.02 frozen and 0.04 live. The plan's gates
+(docs/superpowers/plans/2026-12-20-cloud-light-noise.md) compare against
+these rows.

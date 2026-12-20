@@ -579,17 +579,6 @@ float opaqueResidual(float transmittance) {
 }
 // A cloudy column's alpha seen from afar: the deck's.
 const float FAR_ALPHA = 0.92;
-// The mid-range measurements (uCloudDebug 65536, 131072, 262144; temporary,
-// performance.md "Mid-range clouds"): past this distance (metres) the march
-// draws the clouds as blobs lit once a ray, or not at all.
-const float MID_SHAPE_M = 10000.0;
-// The opacity at which a mid-range blob's light is held (65536, 262144), and
-// at which the opaque blob closes (262144).
-const float MID_HOLD = 0.6;
-// Whether a sample at t past MID_SHAPE_M reuses the ray's held light.
-bool midHeld(float t, bool held) {
-    return held && t > MID_SHAPE_M && (uCloudDebug & (65536 | 262144)) != 0;
-}
 
 // Far clouds' edges (genusDensity's far path): where a pixel no longer
 // resolves the clouds, a coverage c drawn as a slab of alpha 0.92 c was a
@@ -1085,6 +1074,9 @@ void main() {
     float transmittance = 1.0;
     vec3 light = vec3(0.0);
     float weightedDistance = 0.0;
+    // Where the ray turned opaque (transmittance OPAQUE or less), km; 0 if
+    // never: the resolve ignores the scene behind it (fragDistance.b).
+    float opaqueKm = 0.0;
     vec3 sunlight = vec3(0.0);
     vec3 skylight = vec3(0.0);
     vec3 twilight = vec3(0.0);
@@ -1099,10 +1091,6 @@ void main() {
     // Kept for the last genus read: the stretch is shorter than a step
     // (WEATHER_STRETCH), so a sample reads each of its genera's anyway.
     vec4 weather = vec4(0.0);
-    // The mid-range blob's light (uCloudDebug 65536, 262144): held at the
-    // first sample past MID_SHAPE_M where the ray's opacity reaches MID_HOLD.
-    vec3 heldRadiance = vec3(0.0);
-    bool held = false;
 #ifdef CLOUD_HIGH
     if (highDown.y > highDown.x) {
         highCrossing(highDown, dir, transmittance, light, weightedDistance);
@@ -1113,12 +1101,6 @@ void main() {
             break;
         }
         vec2 seg = segments[s];
-        if ((uCloudDebug & 131072) != 0) {
-            seg.y = min(seg.y, MID_SHAPE_M);  // nothing past the mid range
-            if (seg.y <= seg.x) {
-                continue;
-            }
-        }
         int genera = int(uSkyBands[bandOf[s]].z + 0.5);  // the band's, a bit each
         float weatherUntil = -1.0;
         float a = seg.x;
@@ -1175,23 +1157,15 @@ void main() {
                 lit = true;
                 litAt = t;
             }
-            vec3 radiance = midHeld(t, held) ? heldRadiance
-                : (uCloudDebug & 256) != 0 ? vec3(0.8)  // no lighting (profiling)
+            vec3 radiance = (uCloudDebug & 256) != 0 ? vec3(0.8)  // no lighting (profiling)
                 : cloudRadianceAt(only, lf, p, density, -dir, shading, farCoverage, sunlight,
                                   skylight, twilight, weather.gba);
             float weight = transmittance * alpha;
             light += weight * radiance;
             weightedDistance += weight * t;
             transmittance *= 1.0 - alpha;
-            if (!held && t > MID_SHAPE_M && transmittance < 1.0 - MID_HOLD) {
-                held = true;
-                heldRadiance = radiance;
-                if ((uCloudDebug & 262144) != 0) {
-                    // The opaque blob: the rest of the ray's weight here.
-                    light += transmittance * radiance;
-                    weightedDistance += transmittance * t;
-                    transmittance = 0.0;
-                }
+            if (transmittance <= OPAQUE) {
+                opaqueKm = t / KM;  // the loop ends here
             }
         }
         // Genera sharing a band: every genus whose slab holds the sample adds
@@ -1227,7 +1201,6 @@ void main() {
             int level = layerAt(t);
             float shading, farCoverage;
             float height = heightOf(p);
-            bool reuse = midHeld(t, held);  // the blob's held light (65536)
             float sigma = 0.0;
             vec3 radiance = vec3(0.0);
             int slot = -1;  // the genus's place among the band's
@@ -1271,9 +1244,6 @@ void main() {
                 }
                 float own = lf.extinction * density;
                 sigma += own;
-                if (reuse) {
-                    continue;
-                }
                 radiance += own * ((uCloudDebug & 256) != 0
                     ? vec3(0.8)
                     : cloudRadianceAt(g, lf, p, density, -dir, shading, farCoverage,
@@ -1286,18 +1256,11 @@ void main() {
             }
             float alpha = 1.0 - exp2(-sigma * dt);
             float weight = transmittance * alpha;
-            vec3 mean = reuse ? heldRadiance : radiance / sigma;
-            light += weight * mean;
+            light += weight * (radiance / sigma);
             weightedDistance += weight * t;
             transmittance *= 1.0 - alpha;
-            if (!held && t > MID_SHAPE_M && transmittance < 1.0 - MID_HOLD) {
-                held = true;
-                heldRadiance = mean;
-                if ((uCloudDebug & 262144) != 0) {
-                    light += transmittance * mean;
-                    weightedDistance += transmittance * t;
-                    transmittance = 0.0;
-                }
+            if (transmittance <= OPAQUE) {
+                opaqueKm = t / KM;  // the loop ends here
             }
         }
     }
@@ -1342,10 +1305,7 @@ void main() {
                               airT, airS);
         colour = displayColour((colour * airT + airS) * exposure);
     }
-    if (held && (uCloudDebug & 524288) != 0) {
-        colour = vec3(0.0, 1.0, 0.0);  // the solid clouds (262144) shown bright green
-    }
     fragColour = vec4(colour * alpha, alpha);  // premultiplied "over"
-    fragDistance = vec4(weightedDistance / covered / KM, sceneKm, 0.0, 1.0);
+    fragDistance = vec4(weightedDistance / covered / KM, sceneKm, opaqueKm, 1.0);
 }
 #endif  // CLOUD_FLASH_PASS

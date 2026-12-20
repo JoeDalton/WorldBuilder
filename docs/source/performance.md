@@ -3217,6 +3217,9 @@ trees 0.20).
 
 ## 48. The clouds from 100 km to a radius away: blobs would not pay (#97, 2026-12-20)
 
+(The temporary bits and `demo_world`'s G key used here were removed after
+these measurements; they are in commit `d22eefd`.)
+
 **The question.** Between 100 km and about a planet's radius away, the
 clouds are still marched in full detail: on the home planet at 2560 x 1440
 (0.48 mrad a pixel), a 2 km cumulus feature at 600 km is at a footprint of
@@ -3318,6 +3321,73 @@ cover), 3-6 ms of 81 on the gas giant. Moving the switch nearer brings more
 of the view into the blob tier without making a blob cheaper: each still
 steps the density to find its outline, and its light was never the cost.
 Inside the clouds nothing changes (the rays are opaque before 10 km).
+
+## 49. The clouds' light noise and contour lines on a deck (#97, 2026-12-20)
+
+The user's view of a cloud deck from 6 km (start `--body planet --lat 20.91
+--lon 30.4 --alt 30000 --heading -120 --pitch -5`, camera `--at 18.76235
+33.83702 6326 -97.3 -4.8`, 2560 x 1440, HIGH): a mottled "orange-peel"
+texture, worse in motion but visible at rest, and contour-like lines across
+the deck. The causes, measured variant by variant, and the literature are in
+`docs/literature/cloud-rendering-review.tex` §2; the plan is
+`docs/superpowers/plans/2026-12-20-cloud-light-noise.md`. Measured by
+`scripts/cloud_noise.py` (frame_profile.md has its baseline: still_noise
+1.249, still_flicker 1.047, turn_noise 1.914, mean_lum 203.14 frozen).
+
+- **The lines: the resolve's depth weights behind an opaque deck.** Each
+  sample weighs by its scene's distance against the pixel's own; under an
+  opaque deck that scene is hidden terrain, and a ridge's outline printed on
+  the deck (with the weights at 1: no lines). Now the march writes where its
+  ray turned opaque (the distance target's `.b`, km, 0 if never) and a sample
+  whose ray turned opaque nearer than both scenes weighs whole
+  (`march.depth_weight`). At the reference pose the lines are gone from the
+  still frame; the frame changes by 1.0 level on average, 0.03 % of the
+  pixels by more than 10. A tree or a ridge in front of the cloud is nearer
+  than the opaque point and keeps the weights. The tower pose (start
+  `29.7159 29.8232`, `--at 29.74164 29.82320 2358 0 -8`) and a 60-frame turn
+  at both poses: the moving frame against its held twin 1.378 / 0.323 before,
+  1.371 / 0.328 after (no halo at the cloud edges). The noise measures do not
+  move (flicker 1.05 both): the lines are a still pattern.
+- **Tried, not kept: the local sun steps faded with the footprint** instead
+  of stopping at 0.04 (their share 1 to 0 over footprints 0.01-0.04, the
+  light volume's own depth over their stretch for the rest). At the
+  reference pose still_noise 1.249 to 1.221, turn_noise 1.914 to 1.735,
+  mean_lum +0.26 (frozen; live 1.546 to 1.481, 1.851 to 1.725): far from the
+  0.6x the plan asked. The deck there is near, its footprints mostly under
+  0.01, where the steps keep their whole share; with no local steps at all
+  the flicker had fallen to 0.58 (the review's Table 1), so the steps are the
+  noise's source, but not the far ones. And the march cost +0.2 ms there
+  (2.73 to 2.95 ms, two runs each; the tower +0.03 ms).
+- **The mottle: a longer history at rest** (`MIN_WEIGHT` 0.03 to 0.01, only
+  where the view is wholly still: any motion, a slow pan or flight included,
+  keeps 0.03 as `MOVING_MIN_WEIGHT` beside `MOVING_WEIGHTS`, as before). 0.03 kept about four of a
+  pixel's own samples at 4 x 2, too few for the noise of each sample's
+  sunlight. Frozen: still_noise 1.249 to **0.593** (0.47x), still_flicker
+  1.047 to 0.560, turn_noise 1.914 to 1.495 (its held reference is cleaner);
+  live (x1): 1.546 to 0.988, flicker 1.054 to 0.569. No ghosting at the deck's
+  holes with the live clock over 600 frames, against 0.03 (offscreen at
+  ~12 fps: each frame drifts 13 times what it does at 160 fps).
+- **The history in full float.** With 0.01 the deck came out 4 levels darker
+  (mean_lum 199.20), and as much without the clamp: the resolve's half-float
+  colour rounded this frame's small share of a change away. In full float
+  (RGBA32F, `_buffer`'s `colour_bits`) both 0.03 and 0.01 give 205.11: the
+  half-float history had kept the deck **2 levels dark** at 0.03 already.
+  The resolve +0.01 ms (0.515 to 0.524 at the reference pose, 0.380 to 0.389
+  at the tower), +59 MB of video memory at 2560 x 1440 (its two results),
+  for each planet whose clouds are marched.
+- **Limits of the opaque point**: the high sheet's crossing never sets it (an
+  opaque cirrostratus over terrain keeps the old weights), and a far mass seen
+  steeply from above stays at transmittance 0.08 (`FAR_ALPHA`), above
+  `OPAQUE`: the lines could remain there. Neither seen at the poses measured.
+- **The gas giant trial** (`trials/demo_gas_giant.py`, in the main
+  checkout on branch 96-gas-giants, not in this branch; its default start pose, 2560 x 1440, GPU timer, two runs each).
+  Half-resolution trace by default (`--scale 0.5`) with a static
+  interleaved-gradient jitter (no history to average a moving one): 81 ms to
+  **22.7 ms**, a fine static dither left where a full-resolution frame is
+  smooth. Tried and reverted: the light march going cheap (2 taps, the step
+  quadrupling) once the ray's transmittance is under 0.3 (Horizon Zero
+  Dawn's): 22.6 ms, and 23.1 ms with the same dynamic loop never cheap. Most
+  of the light's 11 ms is spent before the ray is 70 % opaque.
 
 ## Not covered
 

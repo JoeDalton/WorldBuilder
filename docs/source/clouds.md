@@ -1469,7 +1469,7 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    each frame takes at least about a cycle of the block (`MOVING_WEIGHTS`:
    1/8 at 4 × 2; a sixteenth at 2 × 2 and 1 × 1, whose cycle's share left
    their raw samples' noise as grain all over a cloud in motion,
-   performance.md §37): with the full count's `MIN_WEIGHT` alone, ~33 frames of
+   performance.md §37): with the full count's `MIN_WEIGHT` alone (then 0.03), ~33 frames of
    history lagged the view of a cloud whose look changes fast as the camera
    flies (a lumpy anvil's base at a grazing angle from inside the slab), and
    the clamp cut that lag into grain wherever its box of noisy samples
@@ -1484,13 +1484,23 @@ from `use_depth_camera`; it covered both ranges of the split cameras before
    Gaussian) jumped at each cell's edge, and where the clamp cut the history
    its box printed the jumps: a mosaic of the block's cells in motion
    (Karis' "3x3 box artifacts"; performance.md §30). The distance the history
-   is moved by takes the same weights. A pixel that takes most of this
+   is moved by takes the same weights. Each sample also weighs by its scene's
+   distance against the pixel's own, (min / max)⁶ (`DEPTH_SHARPNESS`,
+   `march.depth_weight`), so a tree or a ridge in front of a cloud keeps its
+   edge; unless the sample's ray turned opaque nearer than both scenes (the
+   march writes that distance in the distance target's third channel, 0 if
+   never): behind an opaque deck the scene is hidden, and a ridge there drew
+   its outline on the deck as contour-like lines (performance.md §49). A pixel that takes most of this
    frame's samples (its history lost or short) takes their smooth mean instead
    of the bilinear mix of four, by `uSmooth` (`march.SMOOTHING`: all of it at
    4 × 4, 2 × 2 and 1 × 1, three quarters at 4 × 2 and 3 × 3), and in motion
    always: each sample's noise was a dot of its own. Each pixel counts the samples it has gathered (the distance
    target's second channel): this frame's share falls as 1 / (count + 1)
-   down to `MIN_WEIGHT` (0.03), and what the clamp takes away takes the
+   down to `MIN_WEIGHT` (0.01, wholly still only: about twelve of a pixel's
+   own samples at 4 × 2, which the noise of each sample's sunlight needs;
+   0.03 left an "orange-peel" mottle on a deck at rest, performance.md §49;
+   any motion keeps 0.03, `MOVING_MIN_WEIGHT`), and what the
+   clamp takes away takes the
    count down (to 4 at least, so a noisy sample is not taken
    whole). The history's distance is held within the fresh samples' around
    (their least and most): mixed like the colour it lagged them by up to

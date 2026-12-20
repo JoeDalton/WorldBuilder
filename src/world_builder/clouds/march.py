@@ -250,6 +250,25 @@ def opaque_residual(transmittance: float) -> float:
     return float(3.0 * x - x * x / OPAQUE)
 
 
+#: How sharply the resolve's weights fall with a sample's scene distance
+#: against the pixel's own (cloud_resolve.frag's): (min / max) to this power.
+DEPTH_SHARPNESS = 6.0
+
+
+def depth_weight(other: float, own: float, opaque: float) -> float:
+    """A resolve tap's weight by its scene's distance against the pixel's
+    (cloud_resolve.frag's ``depthWeight``), metres: (min / max) to the
+    :data:`DEPTH_SHARPNESS`, unless the tap's ray turned opaque (``opaque``,
+    0 if never) nearer than both. Behind an opaque deck the scene is hidden,
+    and a ridge there drew its outline on the deck as contour-like lines
+    (performance.md §49); a tree in front of the cloud keeps its edge.
+    """
+    if 0.0 < opaque < min(other, own):
+        return 1.0
+    a, b = max(other, 0.1), max(own, 0.1)
+    return float((min(a, b) / max(a, b)) ** DEPTH_SHARPNESS)
+
+
 #: The view ray's extinction over the field's (the sun march keeps the
 #: field's own): the billboards' crisp edge (each of their quads carried its
 #: sample's density over a whole chord); the field's own soft edge,
@@ -1234,8 +1253,18 @@ _ORDERS = {
 BLOCKS = tuple(_ORDERS)
 #: This frame's least share in a pixel that has gathered its full count of
 #: samples (cloud_resolve.frag): it averages the steps' jitter over about
-#: this many of its visits' inverse.
-MIN_WEIGHT = 0.03
+#: this many of its visits' inverse. Wholly still only: in motion
+#: MOVING_MIN_WEIGHT and each block's MOVING_WEIGHTS hold. 0.03 kept about
+#: four of a pixel's own samples at 4 x 2, and each sample's sunlight (the sun
+#: march's local steps, read at the jittered point) is noisy enough that four
+#: left an "orange-peel" mottle on a deck at rest; the light's noise needs
+#: about twelve (performance.md §49).
+MIN_WEIGHT = 0.01
+#: The same while the view moves at all (stillness under 1: a slow pan or
+#: flight, between the still and MOVING_WEIGHTS'): the 0.03 the still history
+#: had before, so only a wholly still view takes the longer one
+#: (cloud_resolve.frag's MOVING_MIN_WEIGHT).
+MOVING_MIN_WEIGHT = 0.03
 #: The camera may move this far between frames and keep its history, metres
 #: (more is a jump: a new pose, a teleport), or :data:`HISTORY_JUMP_SHARE` of
 #: its distance to the clouds' slab if more: from orbit a fast descent moves
@@ -1461,13 +1490,15 @@ def _buffer(
     size: tuple[int, int],
     sort: int,
     targets: dict[int, Texture],
+    colour_bits: int = 16,
 ) -> GraphicsOutput:
     """An offscreen buffer drawing into *targets* (render texture plane ->
-    texture): half-float colour and a half-float aux plane (the cloud's
-    distance, in kilometres), or a depth texture."""
+    texture): float colour of *colour_bits* a channel (half by default) and a
+    half-float aux plane (the cloud's distance, in kilometres), or a depth
+    texture."""
     props = FrameBufferProperties()
     if GraphicsOutput.RTP_color in targets:
-        props.set_rgba_bits(16, 16, 16, 16)
+        props.set_rgba_bits(colour_bits, colour_bits, colour_bits, colour_bits)
         props.set_float_color(True)
     else:
         props.set_rgba_bits(8, 8, 8, 8)
@@ -1518,6 +1549,10 @@ class _Resolve:
                 GraphicsOutput.RTP_color: self.colour,
                 GraphicsOutput.RTP_aux_hrgba_0: self.distance,
             },
+            # Full float: a history of half floats rounded this frame's 1-3 %
+            # share of a change away, biased dark (the deck 2 levels at
+            # MIN_WEIGHT 0.03, 6 at 0.01; performance.md §49).
+            colour_bits=32,
         )
         self.buffer.set_clear_color_active(False)
         self.card = _fullscreen(

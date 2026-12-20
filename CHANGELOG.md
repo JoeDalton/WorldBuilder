@@ -14,12 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `--gpu-passes`: the clouds' passes' GPU time (`GpuTimer`);
   - `--parts NAME ...`: only the named parts;
   - `--mid`: the clouds' mid-range poses (`graze10`, `graze20`, `graze30`, `limb`, `radii3`, plus `ground` and `in_clouds` as controls).
-- **Temporary `uCloudDebug` bits** for measuring the clouds past 100 km (`cloud_march.glsl` `MID_SHAPE_M`):
-  - 65536: light held once a ray;
-  - 262144: the same, and the ray opaque there;
-  - 131072: no clouds there;
-  - 524288: the solid clouds drawn bright green.
-- **`demo_world.py`: G cycles the clouds past 10 km** between marched (today), solid (opaque blobs lit once a ray) and solid in bright green, shown in the HUD (temporary, for looking at performance.md §48 live).
+- **`scripts/cloud_noise.py`**: the clouds' mottling at a pose, in 8-bit levels: the 3-15 px band of a still frame against the mean of 240 (`still_noise`), the frame-to-frame flicker, a turning flight's last frame against its pose held (`turn_noise`), and the clouds' mean luminance; the baseline at the user's pose is in [frame_profile.md](docs/source/frame_profile.md).
+- The temporary `uCloudDebug` bits (65536, 262144, 131072, 524288) and `demo_world`'s G key used to measure the clouds past 10 and 100 km were removed after the measurements below (they are in commit `d22eefd`).
 - **Measured: the clouds 100 km to a radius away, as lit blobs** ([performance.md §48](docs/source/performance.md), [frame_profile.md](docs/source/frame_profile.md)). On the home planet, lighting once a ray saves 0-0.2 ms of the march at HIGH and at most 0.7 ms at ULTRA, out of the 0.3-3 ms that range costs. On the gas giant trial it saves 2-4 ms of 81. That range's cost is the stepping, not the light. Moved to 10 km (`MID_SHAPE_M`, now 10 000 m, and the G key's switch with it), the result is the same: at most 0.3 ms saved at HIGH and 0.7 ms at ULTRA, against a ceiling of 0.2-3.9 ms, and 3-6 ms of 81 on the gas giant against a ceiling of 72.
 - `BACKLOG.md`: shaped far tops (relief for the flat far slab), and the gas giant's clouds past 100 km.
 - **A literature review of real-time cloud rendering** ([docs/literature/cloud-rendering-review.tex](docs/literature/cloud-rendering-review.tex), its PDF and `cloud-rendering.bib`):
@@ -31,8 +27,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - it breaks down the gas giant trial's 81 ms: light march 41 ms, detail octaves 22 ms, air 1 ms; a half-resolution trace costs 22 ms.
 - **Plan for the clouds' light noise and the gas giant's cost** ([docs/superpowers/plans/2026-12-20-cloud-light-noise.md](docs/superpowers/plans/2026-12-20-cloud-light-noise.md)).
 
+### Changed
+- **Trials (`trials/demo_gas_giant.py`, on branch 96-gas-giants in the main checkout, not in this branch): the gas giant traces at half resolution by default** (`--scale 0.5`) with a static interleaved-gradient jitter (no history to average a moving one): 81 ms to 22.7 ms at 2560 x 1440.
+
 ### Removed
 - The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.
+
+### Fixed
+- **The "orange-peel" mottle on cloud decks at rest**: the resolve's history is three times longer when the view is wholly still (`march.MIN_WEIGHT` 0.03 to 0.01; any motion keeps 0.03, `MOVING_MIN_WEIGHT`, and `MOVING_WEIGHTS`): the noise at the user's pose halves (still_noise 1.249 to 0.593, flicker 1.05 to 0.56) with no ghosting under the live clock ([performance.md §49](docs/source/performance.md)).
+- **Cloud decks 2 levels too dark**: the resolve's history is kept in full float (RGBA32F): in half float this frame's small share of a change was rounded away, biased dark (+0.01 ms, +59 MB at 1440p per planet with marched clouds).
+- **Contour-like lines on an opaque cloud deck** (the outline of the hidden terrain behind it): the march records where each ray turns opaque (the distance target's third channel) and the resolve's depth weights ignore the scene behind that point; a tree or ridge in front of a cloud keeps its edge ([performance.md §49](docs/source/performance.md), `march.depth_weight`).
 
 ## [0.8.1] 2026-12-11
 

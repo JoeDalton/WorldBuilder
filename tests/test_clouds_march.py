@@ -19,7 +19,10 @@ from world_builder.clouds.cloud import PRESETS, CloudSettings, CloudType
 from world_builder.clouds.field_setup import _noise
 from world_builder.clouds.march import (
     BLOCKS,
+    DEPTH_SHARPNESS,
     MIN_STEP_FEATURE,
+    MIN_WEIGHT,
+    MOVING_WEIGHTS,
     OPAQUE,
     SEGMENT_SAMPLES,
     STEP_GROWTH,
@@ -28,6 +31,7 @@ from world_builder.clouds.march import (
     bayer_offset,
     block_of,
     block_order,
+    depth_weight,
     march_ray,
     march_steps,
     march_transmittance,
@@ -662,8 +666,10 @@ def test_in_motion_the_history_spans_about_a_cycle_of_the_block():
         assert moving_weight_of(block) == pytest.approx(cycle)
         assert MIN_WEIGHT < moving_weight_of(block) <= 0.25
     text = (SHADER.parent / "cloud_resolve.frag").read_text()
-    # Mixed by the stillness: still, the full count's uMinWeight as before.
-    assert "mix(max(uMovingWeight, uMinWeight), uMinWeight, uStill)" in text
+    # Mixed by the stillness in motion; wholly still, the full count's
+    # uMinWeight (test_motion_keeps_its_weights_with_the_longer_still_history).
+    mixed = "mix(max(uMovingWeight, MOVING_MIN_WEIGHT), MOVING_MIN_WEIGHT, uStill)"
+    assert mixed in text
 
 
 @pytest.mark.parametrize("axis", [0, 1])
@@ -1100,3 +1106,49 @@ def test_the_set_up_is_staged_over_frames_and_matches_the_whole(
     finally:
         staged.remove()
         whole.remove()
+
+
+def test_depth_weight_without_an_opaque_point_is_todays():
+    assert depth_weight(9000.0, 10000.0, 0.0) == pytest.approx(0.9**6)
+
+
+def test_depth_weight_behind_the_opaque_point_is_whole():
+    # a deck opaque at 40 km over terrain at 50 and 80 km: the ridge behind
+    # does not split it
+    assert depth_weight(80e3, 50e3, 40e3) == 1.0
+
+
+def test_depth_weight_applies_in_front_of_the_opaque_point():
+    # a tree at 300 m in front of a cloud opaque at 2 km: still sharp-edged
+    assert depth_weight(300.0, 2500.0, 2000.0) == pytest.approx((300.0 / 2500.0) ** 6)
+
+
+def test_the_resolve_shares_the_depth_rule():
+    text = (SHADER.parent / "cloud_resolve.frag").read_text()
+    assert "float depthWeight(float other, float own, float opaqueM)" in text
+    sharpness = re.search(r"DEPTH_SHARPNESS = ([\d.]+);", text)
+    assert float(sharpness.group(1)) == DEPTH_SHARPNESS
+
+
+def test_motion_keeps_its_weights_with_the_longer_still_history():
+    # The longer history only when wholly still: any motion (a slow pan, a
+    # slow flight, uStill under 1) keeps the shorter floor it had.
+    from world_builder.clouds.march import MOVING_MIN_WEIGHT
+
+    assert MIN_WEIGHT == 0.01
+    assert MOVING_MIN_WEIGHT == 0.03
+    assert all(w >= 1.0 / 16.0 for w in MOVING_WEIGHTS.values())
+    text = (SHADER.parent / "cloud_resolve.frag").read_text()
+    shader = re.search(r"const float MOVING_MIN_WEIGHT = ([\d.]+);", text)
+    assert float(shader.group(1)) == MOVING_MIN_WEIGHT
+    assert "uStill >= 1.0 ? uMinWeight" in text
+
+
+def test_the_resolve_keeps_its_history_in_full_float():
+    # a 1 % update of a half-float history rounds away: the deck 2-6 levels dark
+    import inspect
+
+    from world_builder.clouds import march
+
+    assert "colour_bits=32" in inspect.getsource(march._Resolve.__init__)
+    assert "colour_bits: int = 16" in inspect.getsource(march._buffer)

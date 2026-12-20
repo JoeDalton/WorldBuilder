@@ -313,7 +313,10 @@ then the default) is measured, not built. What is left:
   under it): thin bright and dark rows through the deck's grazing far side,
   steady in a still view. Suspects, not checked: the march's 4 x 2 block at
   HIGH (rows traced two at a time) or the resolve's history at grazing
-  angles. Not looked into further.
+  angles. Not looked into further. Likely the same cause as the contour
+  lines fixed on 2026-12-20 (performance.md §49: the resolve's depth weights
+  reacting to the terrain hidden behind an opaque deck), not re-checked at
+  this pose.
 
 - **The light volume re-baked mid-flight lights the clouds anew at once**
   (found 2026-11-08, performance.md §30). A bake is started when the camera
@@ -340,6 +343,31 @@ then the default) is measured, not built. What is left:
   light-volume swap during the flight or the converged twin's settle. Worth a
   look if it comes back.
 
+- **The "orange-peel" mottle on a deck (the sun term's noise, at rest):
+  settled** 2026-12-20 (performance.md §49): a three times longer still
+  history (`MIN_WEIGHT` 0.01) halves it, the history in full float. In motion
+  it stays the moving weights' (each sample's sunlight noise, then the smooth
+  mean); the local sun steps are its source (none: flicker 1.05 to 0.58),
+  but fading them with the footprint did not reach the near deck. Ideas: a
+  smoother local read (fewer octaves, a wider step); see the review
+  (`docs/literature/cloud-rendering-review.tex` §2, §6).
+- **A per-pixel or per-genus wind in the reprojection** (review §6, Nubis
+  Evolved and RDR2 reproject with the wind): the resolve carries the history
+  by the camera's move less the clouds' (`CloudMarch.cloud_move`: one wind
+  vector, the low clouds' at the camera's column and the slab's mean
+  height). Other heights, genera, the high sheet's spin and far clouds under
+  another wind are carried by the camera alone. With the live clock the
+  still noise at the user's pose was 1.55 against 1.25 frozen before the
+  longer history, 0.99 against 0.59 after, and no ghosting at the deck's
+  holes over 600 frames. Worth it if a fast wind or a time-lapse (`]`)
+  ghosts.
+- **The RCAS default and its denoise** (review §7): `FSR_RCAS_DENOISE`
+  scales the sharpening by the local noise. Sharpening is a separate
+  one-pixel effect, not the mottle (review §2); to look at if the user finds
+  the clouds' edges crunchy at the default sharpness.
+- **A far-cloud impostor** (review §8, Harris 2003): clouds past a radius
+  drawn as cached sprites. Only if the far slab's cost shows up again; the
+  mid range measured not worth it (performance.md §48).
 - **Jitter is mostly gone** (Phase 4.1: still p99 under 2.5 levels at HIGH and
   ULTRA, moving grid under 0.05); what is left is the genera at LOW (24 steps
   over a 10 km slab: still p99 6-7) and a softer cumulus at LOW. Before 4.1 it

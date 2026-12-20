@@ -87,6 +87,10 @@ const float MOTION_FLOOR = 0.25;
 // the statistics keeps (a window all of other scenes still has a mean).
 const float DEPTH_SHARPNESS = 6.0;
 const float DEPTH_FLOOR = 1e-3;
+// This frame's least share with a full count while the view moves at all
+// (uStill under 1): the history's length before uMinWeight's longer one at
+// rest (march.MOVING_MIN_WEIGHT).
+const float MOVING_MIN_WEIGHT = 0.03;
 // The distance of a pixel with no scene (the sky), metres.
 const float SKY_DISTANCE = 1.0e9;
 
@@ -107,8 +111,15 @@ float sceneDistance(ivec2 viewPixel) {
 
 // exp(-DEPTH_SHARPNESS |ln(a / b)|) is (min / max)^DEPTH_SHARPNESS: no
 // transcendental a tap (12 a pixel, most of the pass's cost where it is
-// clear). DEPTH_SHARPNESS is 6: the cube, squared.
-float depthWeight(float other, float own) {
+// clear). DEPTH_SHARPNESS is 6: the cube, squared. Unless the tap's ray
+// turned opaque (opaqueM, metres; 0 if never) nearer than both: the scene
+// behind an opaque deck is hidden, and a ridge there drew its outline on the
+// deck as contour-like lines (performance.md §49). A tree in front of the
+// cloud is nearer than the opaque point and keeps its edge. march.depth_weight.
+float depthWeight(float other, float own, float opaqueM) {
+    if (opaqueM > 0.0 && opaqueM < min(other, own)) {
+        return 1.0;
+    }
     float a = max(other, 0.1);
     float b = max(own, 0.1);
     float r = min(a, b) / max(a, b);
@@ -202,9 +213,9 @@ void main() {
             }
             ivec2 clamped = clamp(tap, ivec2(0), last);
             vec4 v = texelFetch(uMarch, clamped, 0);
-            vec2 tapDistance = texelFetch(uMarchDistance, clamped, 0).rg;
+            vec3 tapDistance = texelFetch(uMarchDistance, clamped, 0).rgb;
             float tapScene = tapDistance.g > 0.0 ? tapDistance.g * 1000.0 : SKY_DISTANCE;
-            float dw = depthWeight(tapScene, own);
+            float dw = depthWeight(tapScene, own, tapDistance.b * 1000.0);
             float g = bump * bump * max(dw, DEPTH_FLOOR);
             if (dw > closestWeight) {
                 closestWeight = dw;
@@ -288,7 +299,11 @@ void main() {
         // anvil's base seen at a grazing angle from inside the slab), and the
         // clamp cut that lag wherever its box of noisy samples happened to be
         // narrow: grain over the cloud's shaded side (performance.md §30).
-        float least = mix(max(uMovingWeight, uMinWeight), uMinWeight, uStill);
+        // The full count's longer history (uMinWeight) only wholly still: a
+        // slow pan or flight (uStill under 1) keeps MOVING_MIN_WEIGHT's
+        // (march.MOVING_MIN_WEIGHT; performance.md §49).
+        float least = uStill >= 1.0 ? uMinWeight
+            : mix(max(uMovingWeight, MOVING_MIN_WEIGHT), MOVING_MIN_WEIGHT, uStill);
         float weight = max(1.0 / (count + 1.0), least);
         // The bilinear mix of four samples shows each one's noise as a dot of
         // its own: where the pixel takes most of this frame's (its history lost
