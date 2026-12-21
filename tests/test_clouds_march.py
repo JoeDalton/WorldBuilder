@@ -1275,3 +1275,38 @@ def test_past_the_fades_middle_the_far_table_lights_alone():
     cut = "#ifdef CLOUD_MAP_LIGHTING\n    if (shading < 0.5 && f.recipe == 0) {"
     assert cut in at
     assert "65536" not in shading and "131072" not in shading
+
+
+def test_the_local_sun_steps_reach_is_a_preset():
+    """LOW and MID take no local sun steps anywhere, HIGH and ULTRA as far as
+    the shapes go (footprint 0.6), live."""
+    from world_builder.quality import QualityLevel
+
+    assert CloudSettings().light_local_footprint == 0.6
+    for level, reach in (
+        (QualityLevel.LOW, 0.0),
+        (QualityLevel.MID, 0.0),
+        (QualityLevel.HIGH, 0.6),
+        (QualityLevel.ULTRA, 0.6),
+    ):
+        assert CloudSettings.preset(level).light_local_footprint == reach
+    source = (SHADER.parents[1] / "march.py").read_text()
+    live = source[source.index("def _apply_live") :]
+    assert "light_local_footprint" in live[: live.index("\n    def ")]
+    assert "LIGHT_LOCAL_FOOTPRINT" not in source
+
+
+def test_the_local_sun_steps_count_is_a_preset():
+    """HIGH takes one local sun step, ULTRA two (LOW and MID none: their
+    reach is 0), live: the march sets cloud_field's count from its uniform."""
+    from world_builder.quality import QualityLevel
+
+    assert CloudSettings().light_local_steps == 1
+    assert CloudSettings.preset(QualityLevel.ULTRA).light_local_steps == 2
+    field = (SHADER.parent / "cloud_field.glsl").read_text()
+    assert "min(f.sunSteps, cloudLocalSteps)" in field
+    assert "MAP_LOCAL_STEPS" not in field
+    assert "cloudLocalSteps = uLightLocalSteps;" in SHADER.read_text()
+    source = (SHADER.parents[1] / "march.py").read_text()
+    live = source[source.index("def _apply_live") :]
+    assert "light_local_steps" in live[: live.index("\n    def ")]

@@ -106,8 +106,12 @@ layout(location = 1) out vec4 fragDistance;
 
 // Past this view footprint (a pixel's share of the clouds' feature, as
 // shading's) a sample takes its sunlight from the light volume alone, without
-// the sun march's local steps (cloud_field.glsl's cloudLightLocal).
+// the sun march's local steps (cloud_field.glsl's cloudLightLocal):
+// CloudSettings.light_local_footprint, 0 for none.
 uniform float uLightLocalFootprint;
+// How many local steps those samples take (CloudSettings.light_local_steps;
+// cloud_field.glsl's cloudLocalSteps).
+uniform int   uLightLocalSteps;
 
 // The billows' spread (the ridged noise's they stand for: march.billow_gain;
 // the value noise's, uNoiseSigma, and edgeWidening are cloud_field.glsl's).
@@ -825,6 +829,7 @@ float genusDensity(int g, Field lf, vec3 p, vec4 weather, float t,
     // The light volume alone (no local sun steps) where a pixel spans this
     // much of the clouds' feature (cloud_field.glsl).
     cloudLightLocal = footprint < uLightLocalFootprint;
+    cloudLocalSteps = uLightLocalSteps;
     float density = 0.0;
     if (detail > 0.0 && weatherHolds(weather)) {
         float pixel = t * uPixelAngle / sqrt(float(uBlock.x * uBlock.y));

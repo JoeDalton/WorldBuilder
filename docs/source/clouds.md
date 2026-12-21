@@ -1428,10 +1428,17 @@ cloud). Here each pixel steps along its own ray:
   which the deck's `cloud.frag` includes too), with the sunward depth and the
   sky's reach coming from the **light volume** around the camera
   ([shadows](shadows.md#the-cloud-light-volume)) where it is whole, the
-  cloud shadow maps' levels without it, the sun march beyond both. Past a
-  view footprint of `march.LIGHT_LOCAL_FOOTPRINT` (0.04 of the clouds'
-  feature) a sample takes its sunlight from the volume alone, without the sun
-  march's two local steps. No air is drawn in front of the cloud
+  cloud shadow maps' levels without it, the sun march beyond both. Up to a
+  view footprint of `CloudSettings.light_local_footprint` (0.6 of the
+  clouds' feature at HIGH and ULTRA: as far as their shapes go; 0 at LOW and
+  MID) a sample first takes the sun march's local steps through the
+  field itself (`light_local_steps`: one at HIGH, two at ULTRA), then the
+  volume; past it, the volume alone. The local steps
+  are what light a cloud's own sunward faces and shade its far side: the
+  volume's texels (1-3 km at 30-200 km) are as wide as a cumulus, so by
+  the volume alone every part of a cloud takes nearly the same light, flat
+  (orange at a low sun). It was 0.04 (about 26 km at 1600 x 900): the clouds
+  past it kept their outlines but lost their shading. No air is drawn in front of the cloud
   ([atmosphere](atmosphere.md#clouds-at-the-horizon)); the sun's reddening
   is in its light already. The transmittance-weighted distance is written
   beside the colour, for the resolve and the composite's depth.

@@ -185,6 +185,13 @@ class CloudSettings(QualitySettings):
         ``nearReach``, ramped in from it). Live
     :ivar far_step_start: where that growth begins, as a share of
         ``nearReach``. Live
+    :ivar light_local_footprint: the view footprint (a raymarched pixel's
+        share of the clouds' feature) up to which a lit sample takes the sun
+        march's local steps through the field before the light volume:
+        its own shape's lit and shaded faces; past it, the volume's light
+        alone, kilometres coarse. 0: none. Live
+    :ivar light_local_steps: how many local steps those samples take (each
+        a field read toward the sun, ~54 m at HIGH's cumulus). Live
     :ivar march_block: the view's pixels per raymarched pixel, (across,
         up): the march traces one pixel of each block a frame, in turn
         (``march.block_order``). Live
@@ -242,6 +249,23 @@ class CloudSettings(QualitySettings):
         help="Where the raymarch's longer far steps begin, as a share of the "
         "distance where the clouds' shapes fade to their mean (nearReach): "
         "lower, fewer samples, the shapes there sampled coarser.",
+    )
+    light_local_footprint: float = knob(
+        0.6,
+        "Near cloud shading reach",
+        range=(0.0, 1.0),
+        help="How far the clouds keep their own lit and shaded sides, as a "
+        "view pixel's share of a cloud (0.6: as far as their shapes go; 0: "
+        "nowhere, the light volume's coarse light alone): one more field read "
+        "per lit sample per step.",
+    )
+    light_local_steps: int = knob(
+        1,
+        "Near cloud shading steps",
+        range=(1, 2),
+        help="Steps through the cloud toward the sun before the light volume, "
+        "where the clouds keep their own shading: 2, finer lit edges, one more "
+        "field read per lit sample.",
     )
     march_block: tuple[int, int] = knob(
         (4, 2),
@@ -357,6 +381,7 @@ class CloudSettings(QualitySettings):
             "reflected": False,
             "march_steps": 32,
             "march_block": (4, 4),
+            "light_local_footprint": 0.0,
             "weather_nimbostratus": False,
             "lightning_light": False,
             "light_refresh_growth": 2.0,
@@ -367,6 +392,7 @@ class CloudSettings(QualitySettings):
             "shell_octaves": (4, 4, 3, 3),
             "march_steps": 64,
             "march_block": (4, 4),
+            "light_local_footprint": 0.0,
             "weather_nimbostratus": False,
             "light_refresh_growth": 1.6,
             "genera": "convective",
@@ -374,6 +400,7 @@ class CloudSettings(QualitySettings):
         QualityLevel.ULTRA: {
             "shell_octaves": (4,),
             "march_steps": 128,
+            "light_local_steps": 2,
             "light_refresh_growth": 1.25,
             "genera": "all",
         },

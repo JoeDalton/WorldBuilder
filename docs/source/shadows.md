@@ -475,8 +475,9 @@ shadow maps' four levels, whose bands showed in towers.
   as the maps' did), plus its genus's `far_shadow` (`noise.GenusField`, row
   13's w) of the depth beyond the window: 0 for the convective clouds, 1 for
   the stratus, which takes the whole chord of the towers above it (what its
-  read of their maps gave before). Past a view footprint of `march.LIGHT_LOCAL_FOOTPRINT`
-  the volume alone. The window's far read is taken **straight above the
+  read of their maps gave before). Past a view footprint of
+  `CloudSettings.light_local_footprint` (0.6 at HIGH and ULTRA, 0 at LOW and
+  MID) the volume alone. The window's far read is taken **straight above the
   near read** (the near point's place in the chart, the window end's
   height), not where the sun ray reaches. On the ray, a texel or two aside,
   the two reads blended different texels, whose own sun rays had crossed the

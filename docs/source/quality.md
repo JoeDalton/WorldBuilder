@@ -190,6 +190,8 @@ and `octave_bands` how many bands before the deck's far field takes over.
 | `far_step_start` | Far step start | live | 0.1 to 1 | 1 | 1 | 1 | 1 |
 | `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Eighth (4 x 2) |
 | `march_scale` | Lighting | live | 0.25 to 2 x | 1 | 1 | 1.5 | 1.5 |
+| `light_local_footprint` | Near cloud shading reach | live | 0 to 1 | 0 | 0 | 0.6 | 0.6 |
+| `light_local_steps` | Near cloud shading steps | live | 1 to 2 | 1 | 1 | 1 | 2 |
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
 | `octave_bands` (advanced) | Detail distance | rebuild | 1 to 6 bands | 4 | 4 | 4 | 4 |
 | `reflected` | In reflections | live | on / off | off | on | on | on |

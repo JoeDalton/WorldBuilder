@@ -3590,6 +3590,40 @@ longer steps sampling their thin lit skin less often. The gate (under 2 %
 at every pose) fails at every value, so every preset keeps 1; the knob
 stays, live, to compare.
 
+## 53. The clouds' own shading through the middle range (#97, 2026-12-21)
+
+A lit sample's sun depth takes the sun march's two local steps through the
+field (its own cloud's shape toward the sun) before the light volume's
+reads, up to a view footprint (`CloudSettings.light_local_footprint`, was
+`march.LIGHT_LOCAL_FOOTPRINT` 0.04). Past it, the volume alone, whose texels
+(1-3 km at 30-200 km) are as wide as a cumulus: the clouds keep their
+outlines but every part of them takes the same light, flat (orange at the
+terminator). The presets now: none at LOW and MID (0), as far as the
+shapes go at HIGH and ULTRA (0.6; the far table's light alone takes over
+at half the shapes' fade, footprint ~0.375, §52).
+
+March ms (frame_profile, 2560 x 1440, two runs), 0.04 → the preset:
+
+| pose | LOW | MID | HIGH | ULTRA |
+|---|---|---|---|---|
+| graze20 | 0.59 → 0.60 | 1.07 → 1.07 | 2.33 → 2.85 (+22 %) | 3.26 → 3.68 (+13 %) |
+| graze30 | 0.60 → 0.63 | 1.04 → 1.04 | 2.05 → 2.52 (+23 %) | 3.01 → 3.61 (+20 %) |
+| limb | 0.30 → 0.30 | 0.42 → 0.42 | 0.90 → 0.90 | 1.43 → 1.42 |
+| ground | 0.38 → 0.38 | 0.65 → 0.61 | 1.67 → 1.66 | 3.07 → 3.09 |
+| in_clouds | 0.22 → 0.22 | 0.36 → 0.32 | 0.86 → 0.85 | 1.41 → 1.40 |
+
+- **HIGH's look**: the clouds 30-100+ km away regain their lit and shaded
+  faces (16.6 % of the pixels more than 4 levels off at graze20, 14.0 % at
+  graze30, 4.6 % at the ice body's terminator, under 0.3 % elsewhere).
+  Noise at the user's pose: still 0.399 → 0.388, flicker 0.362 → 0.362,
+  turning 1.018 → 1.035.
+- **LOW and MID** lose their local steps everywhere for little: at the 4 x
+  4 block footprint 0.04 was near the camera (0.04 ms at MID's ground and
+  in_clouds, nothing far). LOW's look under 0.04 % at every pose; noise
+  0.491 → 0.517, 0.566 → 0.566, 0.867 → 0.854.
+- **Then HIGH takes one local step, not two** (`light_local_steps`, ULTRA
+  keeps 2; not timed: the user's call). The table's HIGH column is two steps.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

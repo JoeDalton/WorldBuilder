@@ -1464,8 +1464,10 @@ bool cloudMapsTexelIn(int on, sampler2D nearMap, vec4 nearChart[4], sampler2D fa
 }
 
 // How many steps of the sun march a cloud keeps when it takes the clouds
-// beyond them from the shadow map (cloudMapSunDepth).
-const int MAP_LOCAL_STEPS = 2;
+// beyond them from the light volume or the shadow map (cloudLightSunDepth,
+// cloudMapSunDepth): 2, or the raymarch's CloudSettings.light_local_steps
+// (it sets this from uLightLocalSteps).
+int cloudLocalSteps = 2;
 
 // The depth accumulated up to a point of the baked chord (u, its fraction along
 // it, 0 to 1), from a map texel's levels (the total, then the depth at a
@@ -1811,7 +1813,7 @@ float cloudSunDepth(Field f, vec3 p, vec3 weather) {
     float depth = 0.0;
     float held = 0.0;
     if (f.sunSteps > 0 && (uCloudDebug & 64) == 0) {
-        int localSteps = min(f.sunSteps, MAP_LOCAL_STEPS);
+        int localSteps = min(f.sunSteps, cloudLocalSteps);
         if ((uCloudDebug & 2) != 0) {
             localSteps = 0;  // no local sun steps (their cost)
         }

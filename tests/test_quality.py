@@ -46,6 +46,8 @@ COST_FIELDS = {
     "clouds": [
         "march_scale",
         "reflected",
+        "light_local_footprint",
+        "light_local_steps",
         "lightning_light",
     ],
     "ocean": [

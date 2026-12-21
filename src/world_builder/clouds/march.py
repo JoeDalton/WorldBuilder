@@ -1415,13 +1415,6 @@ def stats_window(f: tuple[float, float]) -> dict[tuple[int, int], float]:
     return weights
 
 
-#: Past this view footprint (a pixel's share of the clouds' feature, as the
-#: march's shading measures it) a sample takes its sunlight from the light
-#: volume alone, without the sun march's two local steps (cloud_march.frag's
-#: uLightLocalFootprint).
-LIGHT_LOCAL_FOOTPRINT = 0.04
-
-
 def block_of(value: Any) -> tuple[int, int]:
     """:returns: the march's block (across, up) for ``CloudSettings.march_block``
     (a block) or "BXxBY" (the bench's command line)
@@ -1936,7 +1929,6 @@ class _MarchLayer:
             card.set_shader_inputs(
                 uBlock=block,
                 uViewSize=LVecBase2f(*view),
-                uLightLocalFootprint=LIGHT_LOCAL_FOOTPRINT,
             )
         size = self._resolve_size(view)
         for resolve in self.resolves:
@@ -2463,6 +2455,8 @@ class CloudMarch:
         self._split = filled(PTA_float, 1)
         self._far_gain = filled(PTA_float, 1)
         self._far_start = filled(PTA_float, 1)
+        self._light_local = filled(PTA_float, 1)
+        self._local_steps = filled(PTA_int, 1)
         self._frame = filled(PTA_int, 1)
         # Lightning's flashes (set_flashes): the flash pass's
         # (cloud_flash_pass.glsl: planet frame, as the march's camPos) and
@@ -2544,6 +2538,8 @@ class CloudMarch:
             "uMarchSteps": self._steps,
             "uFarStepGain": self._far_gain,
             "uFarStepStart": self._far_start,
+            "uLightLocalFootprint": self._light_local,
+            "uLightLocalSteps": self._local_steps,
             "uLightRefresh": self._light_refresh,
             "uSplit": self._split,
             "uMinStep": min(min_step(f.field) for f in self._genera),
@@ -2804,6 +2800,8 @@ class CloudMarch:
         self._steps[0] = int(settings.march_steps)
         self._far_gain[0] = float(settings.far_step_gain)
         self._far_start[0] = float(settings.far_step_start)
+        self._light_local[0] = float(settings.light_local_footprint)
+        self._local_steps[0] = int(settings.light_local_steps)
         self._light_refresh[0] = LVecBase2f(
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),
