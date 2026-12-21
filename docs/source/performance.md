@@ -3624,6 +3624,37 @@ March ms (frame_profile, 2560 x 1440, two runs), 0.04 → the preset:
 - **Then HIGH takes one local step, not two** (`light_local_steps`, ULTRA
   keeps 2; not timed: the user's call). The table's HIGH column is two steps.
 
+## 54. The clouds' light taken again across the terminator (#97, 2026-12-21)
+
+The march takes a ray's light (`cloudSunAndSky`: the sun's colour through
+the air, twilight, the sky, eclipses, the terrain's and the rings' shadows)
+at its first cloud sample and again once the ray is `light_refresh_growth`
+times farther (2× at LOW, 1.25× at ULTRA). At the terminator the light
+changes over kilometres, so a ray lit what it saw with the light of where it
+entered the clouds: arcs around the camera split the terminator (the user's
+ice body pose, `--at-body ice --at 2.09023 -93.24110 56937 -50.2 -26.9`,
+game time 6.1 min), worst at LOW. Not the light's height (near and far
+cumulus took it 14-16 km up), the light volume, the far table, the terrain
+maps or the air in front: taking the light at every sample removed them.
+Now, where the sun's cosine is within 0.3 of 0, the light is also taken
+again once it has moved 0.01 or the height 500 m (`lightStale`).
+
+Pixels more than 4 levels off against the light taken at every sample
+(1600 x 900):
+
+| pose | before | after |
+|---|---|---|
+| ice terminator, LOW | 41.2 % | 0.05 % |
+| ice terminator, HIGH | 14.9 % | 0.24 % |
+| dusk20 (graze20, the sun on the horizon ahead), HIGH | 4.45 % | 0.50 % |
+
+March ms (frame_profile, 2560 x 1440, the second of two runs), before →
+after: dusk20 LOW 0.60 → 0.68, MID 1.13 → 1.25, HIGH 2.91 → 3.15, ULTRA
+3.73 → 3.87; graze20, graze30, limb, ground and in_clouds (the sun at 35°,
+outside the band) within ±0.04 at every preset. Noise at the user's home
+pose unchanged (still 0.282 → 0.283, flicker 0.255 → 0.255, turning 0.755
+→ 0.769).
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

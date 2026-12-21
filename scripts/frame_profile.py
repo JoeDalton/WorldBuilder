@@ -118,6 +118,8 @@ SUNS = {
     "sunset": (270.0, 3.0),
     "clouds_noon": (210.0, 80.0),
     "clouds_low": (210.0, 20.0),
+    # On the horizon ahead (heading -120): the terminator across the view
+    "dusk20": (240.0, 0.0),
 }
 DEFAULT_SUN = (210.0, 35.0)
 #: Poses toward the star, that many of its radii from its centre
@@ -148,6 +150,9 @@ def _poses(demo: WorldDemo) -> dict:
         # clouds 100 km to a radius away across most of the view.
         "graze10": (lat, lon, 10000.0, -120.0, -5.0, 0),
         "graze20": (lat, lon, 20000.0, -120.0, -5.0, 0),
+        # graze20 at dusk: the sun on the horizon ahead, the terminator across
+        # the clouds (the light taken again along a ray, performance.md §54)
+        "dusk20": (lat, lon, 20000.0, -120.0, -5.0, 0),
         "graze30": (lat, lon, 30000.0, -120.0, -5.0, 0),
         # The limb from a radius up (the horizon 60 degrees down) and from 3
         # radii (75.5 degrees down).

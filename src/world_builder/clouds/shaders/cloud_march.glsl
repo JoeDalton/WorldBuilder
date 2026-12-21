@@ -920,11 +920,40 @@ float emptySkip(vec3 p, vec3 dir, int band) {
     return skip;
 }
 
-// Whether the light taken litAt metres along the ray is stale at t
-// (uLightRefresh): t past growth x litAt and past litAt + the least distance.
-bool lightStale(float t, float litAt) {
-    return uLightRefresh.y > 0.0
-        && t > max(uLightRefresh.y * litAt, litAt + uLightRefresh.x);
+// Where the light is taken, for lightStale: the sun's cosine there and its
+// radius.
+vec2 lightPlace(vec3 p) {
+    float r = length(p);
+    return vec2(dot(p / r, sunDir), r);
+}
+
+// Near the terminator (the sun's cosine within LIGHT_REFRESH_BAND of 0) the
+// light changes over kilometres: the planet's shadow, the reddening, the
+// twilight's orange to blue. There it is taken again once the sun's cosine
+// has moved LIGHT_REFRESH_COS since (15 km on the 1500 km ice body) or the
+// height LIGHT_REFRESH_HEIGHT: by distance alone a ray lit its cloud with
+// the light of where it entered it, up to twice as far back at LOW, and
+// arcs split the terminator where neighbouring rays took it again or not
+// (performance.md §54).
+const float LIGHT_REFRESH_BAND = 0.3;
+const float LIGHT_REFRESH_COS = 0.01;
+const float LIGHT_REFRESH_HEIGHT = 500.0;
+
+// Whether the light taken litAt metres along the ray, at litPlace
+// (lightPlace), is stale at t, at p (uLightRefresh): t past growth x litAt
+// and past litAt + the least distance, or, near the terminator, p moved
+// across the light's inputs. y 0: once a pixel.
+bool lightStale(float t, float litAt, vec3 p, vec2 litPlace) {
+    if (uLightRefresh.y <= 0.0) {
+        return false;
+    }
+    if (t > max(uLightRefresh.y * litAt, litAt + uLightRefresh.x)) {
+        return true;
+    }
+    vec2 here = lightPlace(p);
+    return min(abs(here.x), abs(litPlace.x)) < LIGHT_REFRESH_BAND
+        && (abs(here.x - litPlace.x) > LIGHT_REFRESH_COS
+            || abs(here.y - litPlace.y) > LIGHT_REFRESH_HEIGHT);
 }
 
 #ifndef CLOUD_FLASH_PASS  // cloud_flash_pass.glsl has a main of its own
@@ -1099,7 +1128,8 @@ void main() {
     vec3 skylight = vec3(0.0);
     vec3 twilight = vec3(0.0);
     bool lit = false;
-    float litAt = 0.0;  // where the light was last taken (uLightRefresh)
+    float litAt = 0.0;
+    vec2 litPlace = vec2(0.0);  // lightPlace where it was taken  // where the light was last taken (uLightRefresh)
     int current = -1;
     Field lf = getField(0);  // replaced at the first sample (current -1)
     // The phase: the view ray's and the field's alone, so taken where the
@@ -1173,12 +1203,13 @@ void main() {
                 continue;
             }
             float alpha = 1.0 - exp2(-lf.extinction * density * dt);
-            if (!lit || lightStale(t, litAt)) {
+            if (!lit || lightStale(t, litAt, p, litPlace)) {
                 // The light (the air's, eclipses, mountains, rings), at the
                 // first cloud and again as the ray goes on (lightStale).
                 cloudSunAndSky(uOwnAtmosphere, camPos, p, sunlight, skylight, twilight);
                 lit = true;
                 litAt = t;
+                litPlace = lightPlace(p);
             }
             vec3 radiance = (uCloudDebug & 256) != 0 ? vec3(0.8)  // no lighting (profiling)
                 : cloudRadianceAt(only, lf, p, density, phase, shading, farCoverage, sunlight,
@@ -1261,10 +1292,11 @@ void main() {
                 if (density <= 0.0) {
                     continue;
                 }
-                if (!lit || lightStale(t, litAt)) {
+                if (!lit || lightStale(t, litAt, p, litPlace)) {
                     cloudSunAndSky(uOwnAtmosphere, camPos, p, sunlight, skylight, twilight);
                     lit = true;
                     litAt = t;
+                    litPlace = lightPlace(p);
                 }
                 float own = lf.extinction * density;
                 sigma += own;

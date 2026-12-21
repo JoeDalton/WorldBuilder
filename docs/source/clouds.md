@@ -1269,7 +1269,17 @@ takes along a ray by the log of its far/near distance ratio (about 19 from
 2 to 300 km at 1.3×), however much cloud a grazing ray crosses: a fixed
 distance would have taken one every few kilometres of it. The quality
 presets go from 2× (low) through 1.6×, 1.4× (high) to 1.25× (ultra); 0 is
-once a pixel. The high layer's crossing takes
+once a pixel. **Near the terminator** (the sun's cosine within
+`LIGHT_REFRESH_BAND`, 0.3, of 0 at either point) the light changes over
+kilometres (the planet's shadow, the reddening, the twilight turning from
+orange to blue), so it is also taken again once the sun's cosine has moved
+`LIGHT_REFRESH_COS` (0.01: 15 km on the 1500 km ice body, 60 km on a
+6000 km planet) or the height `LIGHT_REFRESH_HEIGHT` (500 m) since. By
+distance alone a ray lit what it saw with the light of where it entered the
+clouds, up to twice as far back at LOW: arcs around the camera split the
+terminator, where neighbouring rays took it again before turning opaque or
+did not (the ice body's terminator, §54 of
+[performance.md](performance.md)). The high layer's crossing takes
 the light too. The world binds
 the inputs to every pass (`World`: `Shadows.bind` and `ShadowMap.bind`
 through `PlanetClouds.bind_maps`). Before, the march took none of them, since

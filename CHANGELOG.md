@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.
 
 ### Fixed
+- **The clouds' terminator split by arcs around the camera**, worst at LOW (the ice body at dusk): the march reused a ray's light from where it entered the clouds up to 2× farther, and the light changes over kilometres there. Near the terminator (the sun's cosine within 0.3 of 0) it is now taken again once the sun's cosine moves 0.01 or the height 500 m (`lightStale`): 41 % → 0.05 % of the pixels off the exact light at LOW, 14.9 % → 0.24 % at HIGH; +0.1-0.25 ms of the march at a dusk view, nothing elsewhere ([performance.md §54](docs/source/performance.md)). `frame_profile.py`'s `dusk20` pose times it.
 - `terrain_shots.py`: `--sun` and `--world-sun` together are refused (the world's sun silently won).
 - **The far step gain is 1 for an endless reach** (`farGain`: `t / reach - 1`, NaN before for an infinite `nearReach`); its docs say the steps reach any distance in no more samples, not that every ray takes fewer.
 - **The "orange-peel" mottle on cloud decks at rest**: the resolve's history is three times longer when the view is wholly still (`march.MIN_WEIGHT` 0.03 to 0.01; any motion keeps 0.03, `MOVING_MIN_WEIGHT`, and `MOVING_WEIGHTS`): the noise at the user's pose halves (still_noise 1.249 to 0.593, flicker 1.05 to 0.56) with no ghosting under the live clock ([performance.md §49](docs/source/performance.md)).
