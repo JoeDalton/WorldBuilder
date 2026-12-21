@@ -3639,6 +3639,31 @@ maps or the air in front: taking the light at every sample removed them.
 Now, where the sun's cosine is within 0.3 of 0, the light is also taken
 again once it has moved 0.01 or the height 500 m (`lightStale`).
 
+How it was found, to redo it on another artifact (`terrain_shots.py
+--at-body ice --at 2.09023 -93.24110 56937 -50.2 -26.9 --cloud-time 366
+--world-sun`, 1600 x 900, each suspect in a scratch copy of `src` run with
+`PYTHONPATH`, compared with `compare_shots.py`; `read_image` gives 0-1, so
+the levels are x 255):
+
+- **The reference**: a temporary debug bit that made `lightStale` true at
+  every sample. It removed the arcs; the light-refresh preset of a finer
+  growth (1.25, least 100 m) at LOW moved only 0.14 % of the pixels, so
+  "refresh more often by distance" is not enough: the light must follow the
+  sun's cosine. Keep this kind of reference for any lighting artifact: the
+  fix is measured against it (the table below).
+- **Ruled out**, each with the arc unchanged: the light's height (the
+  sample's height written to the colour: near and far cumulus 14-16 km);
+  eclipses (visibility 1); the local terrain shadow (1 everywhere); the
+  sun's depth, the shading weight and the volume's hold (constant across the
+  arc, written to the colour); the air in front (bit 256's flat radiance has
+  no arc); the sky column (changes the image, not the arc). Bit 1 (far table
+  for the sun's depth) is no test there: the near samples' `farCoverage` is 0.
+- The arcs are where a neighbouring ray turned opaque before or after taking
+  the light again; the inputs that change over kilometres there are the
+  planet's shadow, `cloudSunTint`, `cloudTwilight`, `cloudSkyFade` and
+  `globalTerrainShadow`.
+- Do not trust the demo's HUD sun elevation off the home planet (BACKLOG).
+
 Pixels more than 4 levels off against the light taken at every sample
 (1600 x 900):
 

@@ -442,6 +442,22 @@ then the default) is measured, not built. What is left:
   Start with the debug bits that take the lighting apart (`--cloud-debug`
   1024, 512, 16384; clouds.md's list) at that pose, then a crop across the
   band.
+  **Arcs fixed 2026-12-21** (performance.md §54): the user's second pose,
+  `--body ice --lat 2.09023 --lon -93.24110 --alt 56937 --heading -50.2
+  --pitch -26.9` (no `--start`), showed the terminator at a different place
+  near and far, worst at LOW, its circle wider at HIGH and ULTRA. The cause
+  was the march reusing a ray's light (`cloudSunAndSky`) from where it
+  entered the clouds up to `light_refresh_growth` times farther; it is now
+  taken again across the terminator (`lightStale`). What stays open in this
+  entry is the band where the cumulus shapes fade to their mean (point 2
+  above), a look call.
+- **The demo's HUD gives the sun's elevation over the home planet** wherever
+  the camera is (`demo_world.py`'s `_sun_frame`/`sun_azimuth_elevation`:
+  the tangent frame at the camera's latitude and longitude around the home
+  planet, the sun's direction at the home planet). Over another body (the
+  ice body) the numbers, and the I/U and J/L keys that turn the sun by them,
+  are not that body's. Found while checking the terminator arcs
+  (2026-12-21): read the light at a cloud sample instead.
 - **Shaped far tops** (the user's review of the far-clouds prompt,
   2026-12-20; not made: the user kept today's far look). Past a footprint of
   0.6 of a genus's feature (`genusDensity`'s `detail` 0, beyond about a

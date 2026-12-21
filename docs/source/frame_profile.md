@@ -287,3 +287,24 @@ The sun depth is most of the light (0.7 of 0.8 ms at HIGH's graze poses,
 steps only count near (ground, in_clouds: 0.07-0.13), as they stop at
 footprint 0.04. The shading's arithmetic (light less sun depth: phase,
 powder, far table, sky) is 0.1 ms.
+
+## The terminator in view: dusk20 (2026-12-21)
+
+`dusk20` is `graze20` (20 km up over the home point, heading −120°, pitch
+−5°) with the sun on the horizon ahead (`SUNS`: azimuth 240, elevation 0),
+so the terminator crosses the view: the one pose where the clouds' light is
+taken again by the sun's cosine (`lightStale`, performance.md §54). The
+other poses' sun (35°) is outside that band, so they do not time it.
+`frame_profile.py --offscreen --mid --pose graze20 graze30 limb ground
+in_clouds dusk20 --parts clouds --gpu-passes`, two runs, the second; ms of
+`cloud_march`, before → after the terminator refresh:
+
+| Preset | dusk20 | the five others |
+|---|---|---|
+| LOW | 0.60 → 0.68 | within ±0.04 |
+| MID | 1.13 → 1.25 | within ±0.04 |
+| HIGH | 2.91 → 3.15 | within ±0.04 |
+| ULTRA | 3.73 → 3.87 | within ±0.04 |
+
+The first run after the GLSL edit read up to 2.1 ms at LOW graze20: the
+driver's recompile, gone in the second.
