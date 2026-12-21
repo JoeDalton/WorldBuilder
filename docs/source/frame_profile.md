@@ -210,17 +210,15 @@ RTX 3070, 2560 x 1440, offscreen, HIGH; 8-bit levels over the cloud pixels
 | frozen (baseline) | 1.249 | 1.047 | 1.914 | 203.14 |
 | live, x1 (baseline) | 1.546 | 1.054 | 1.851 | 203.34 |
 
-The two runs agree within 0.02 frozen and 0.04 live. The plan's gates
-(docs/superpowers/plans/2026-12-20-cloud-light-noise.md) compare against
-these rows.
+The two runs agree within 0.02 frozen and 0.04 live. The light noise
+work's gates (performance.md §49) compared against these rows.
 
 ## The far march's parts (2026-12-21)
 
 What the march spends its time on at the mid-range poses, by switching parts
 off (`uCloudDebug`): **no light** (256: no lighting at all), **2 oct** (4: the
 field's two coarsest octaves only), **no skip** (32768: no empty-space
-skipping). The cheaper far-clouds plan
-(docs/superpowers/plans/2026-12-21-cloud-far-steps.md) argues from it.
+skipping). The cheaper far-clouds work (performance.md §50) argued from it.
 
     python scripts/frame_profile.py --offscreen --mid --parts clouds --gpu-passes \
         --cloud-debug 256 4 32768 --frames 60 --quality high [--uniform-coverage 0.9]

@@ -1094,13 +1094,13 @@ def steps_over(segment: ArrayLike, min_step: float, growth: float) -> float:
 def far_gain(t: float, reach: float, gain: float) -> float:
     """How much longer the march's step is *t* metres along the ray than
     the budget makes it (``farGain``): 1 to *reach*, *gain* past twice it,
-    linear between. The budget's stretch is counted without it, so a ray's
-    steps only lengthen: its near steps stay as they were, its far ones
-    (where the shapes have faded to their mean) take fewer samples.
+    linear between; 1 for an endless *reach*. The budget's stretch is
+    counted without it, so a ray's near steps stay as they were and its far
+    ones (where the shapes have faded to their mean) are longer: its steps
+    reach any distance in no more samples (a ray that missed a thin far
+    cloud it stopped on before can still go on further).
     """
-    if math.isinf(reach):
-        return 1.0
-    return 1.0 + (gain - 1.0) * min(max((t - reach) / reach, 0.0), 1.0)
+    return 1.0 + (gain - 1.0) * min(max(t / reach - 1.0, 0.0), 1.0)
 
 
 def step_scale(

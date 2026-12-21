@@ -878,12 +878,14 @@ float nearReach(int genera) {
 }
 
 // How much longer a step t metres along the ray is than the budget makes
-// it: 1 to reach (nearReach), uFarStepGain past twice it, linear between.
-// The budget's stretch is counted without it, so the near steps stay as
-// they were and the far ones, where the shapes have faded to their mean,
-// take fewer samples (march.far_gain).
+// it: 1 to reach (nearReach), uFarStepGain past twice it, linear between
+// (t / reach - 1: 1 for an endless reach, where (t - reach) / reach was
+// NaN). The budget's stretch is counted without it, so the near steps stay
+// as they were and the far ones, where the shapes have faded to their
+// mean, are longer: the steps reach any distance in no more samples
+// (march.far_gain).
 float farGain(float t, float reach) {
-    return 1.0 + (uFarStepGain - 1.0) * clamp((t - reach) / reach, 0.0, 1.0);
+    return 1.0 + (uFarStepGain - 1.0) * clamp(t / reach - 1.0, 0.0, 1.0);
 }
 
 // Clear air (empty-space skipping): a sample above its band's highest

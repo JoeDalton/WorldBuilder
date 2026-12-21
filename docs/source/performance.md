@@ -3329,8 +3329,7 @@ The user's view of a cloud deck from 6 km (start `--body planet --lat 20.91
 33.83702 6326 -97.3 -4.8`, 2560 x 1440, HIGH): a mottled "orange-peel"
 texture, worse in motion but visible at rest, and contour-like lines across
 the deck. The causes, measured variant by variant, and the literature are in
-`docs/literature/cloud-rendering-review.tex` §2; the plan is
-`docs/superpowers/plans/2026-12-20-cloud-light-noise.md`. Measured by
+`docs/literature/cloud-rendering-review.tex` §2. Measured by
 `scripts/cloud_noise.py` (frame_profile.md has its baseline: still_noise
 1.249, still_flicker 1.047, turn_noise 1.914, mean_lum 203.14 frozen).
 
@@ -3391,7 +3390,7 @@ the deck. The causes, measured variant by variant, and the literature are in
 
 ## 50. Cheaper far clouds without history (#97, 2026-12-21)
 
-The plan: docs/superpowers/plans/2026-12-21-cloud-far-steps.md. The method
+The method
 and tables: [frame_profile.md](frame_profile.md), "The far march's parts".
 
 **Where the far march's time goes** (HIGH, the world's weather):

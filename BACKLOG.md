@@ -508,8 +508,8 @@ then the default) is measured, not built. What is left:
     (the game's fade question, performance.md §49); light lagging a fast
     time-lapse; the bake's cost if the trial's density stays as costly
     (tracers plus three noise reads) when it moves into the game.
-  - **Not in the far-steps plan** (`docs/superpowers/plans/2026-12-21-cloud-far-steps.md`):
-    that plan is the game's march, which has the volume already. The trial
+  - **Not in the far-steps work** (performance.md §50):
+    that work is the game's march, which has the volume already. The trial
     is on branch 96-gas-giants. This needs its own design (chart, reach,
     continuous re-bake), and the same reach question arises when gas giants
     move into the game.
@@ -732,8 +732,7 @@ Billboards stay faster over a distant sky (genera `cb_far` 1.35 against
 The jitter that remains: slightly visible at LOW and MID (a quarter), the
 genera at LOW most (p99 6-8 levels still); the user judged it acceptable.
 
-**Far march without history (plan 2026-12-21-cloud-far-steps, performance.md
-§50): what is left.** The far step gain saved 5-14 % of the march at HIGH's
+**Far march without history (performance.md §50): what is left.** The far step gain saved 5-14 % of the march at HIGH's
 far poses; a clear-air skip past `nearReach` saved nothing. Both start at
 `nearReach` (157 km cumulus, 784 km stratus at HIGH), past the grazing
 views' rays. What remains, and why it was not in the plan:

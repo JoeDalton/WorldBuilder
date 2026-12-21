@@ -24,8 +24,8 @@ Saves a 320 x 110 crop (x2) at x=1100, y=760 of each in --out: ``still.ppm``
 where the shot with the clouds and the one without differ by more than 6
 levels.
 
-Made for the cloud light noise plan (docs/superpowers/plans/
-2026-12-20-cloud-light-noise.md); the reference pose is the user's, under
+Made for the cloud light noise work (performance.md §49); the reference
+pose is the user's, under
 the start ``--body planet --start-lat 20.91 --start-lon 30.4 --start-alt
 30000 --start-heading -120 --start-pitch -5``.
 """

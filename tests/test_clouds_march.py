@@ -32,6 +32,7 @@ from world_builder.clouds.march import (
     block_of,
     block_order,
     depth_weight,
+    far_gain,
     march_ray,
     march_steps,
     march_transmittance,
@@ -1185,4 +1186,22 @@ def test_the_shader_grows_the_far_steps():
     text = SHADER.read_text()
     assert "uniform float uFarStepGain;" in text
     assert "float farGain(float t, float reach)" in text
+    # one divide, no (t - reach) / reach: NaN for an infinite reach
+    assert "clamp(t / reach - 1.0, 0.0, 1.0)" in text
+    assert text.count("farGain(a, skipReach)") == 2  # both loops
     assert CloudSettings().far_step_gain == 3.0
+
+
+def test_far_gain_is_one_for_an_endless_reach():
+    assert far_gain(1e7, math.inf, 3.0) == 1.0
+    assert far_gain(3e4, 2e4, 3.0) == pytest.approx(2.0)
+    assert far_gain(5e4, 2e4, 3.0) == 3.0
+
+
+def test_a_ray_through_clear_air_takes_fewer_samples_with_the_far_gain():
+    """march_ray takes march_steps' grid: with nothing opaque on the way,
+    the far gain only removes samples."""
+    clear = lambda t: 0.0  # noqa: E731
+    _, before = march_ray([(500.0, 1.2e5)], 50.0, 0.01, 64, clear)
+    _, after = march_ray([(500.0, 1.2e5)], 50.0, 0.01, 64, clear, reach=2e4, gain=3.0)
+    assert after < before

@@ -1290,8 +1290,8 @@ cloud). Here each pixel steps along its own ray:
   band's `nearReach` (where its shapes fade to their mean) the steps grow
   longer still, `CloudSettings.far_step_gain` (3) times past twice it,
   ramped in between (`farGain`, `march.far_gain`); the budget's stretch is
-  counted without it, so the near steps stay as they were and a ray only
-  takes fewer samples (§50 of [performance.md](performance.md): 5-14 % of
+  counted without it, so the near steps stay as they were and the steps
+  reach any distance in no more samples (§50 of [performance.md](performance.md): 5-14 % of
   the march at HIGH's far poses, under 1 % of the pixels changed, on far
   towers' edges). A step's
   length is its distance's alone: it no longer lengthens as the ray loses

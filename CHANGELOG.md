@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- **Plan: cheaper cloud light, earlier far steps, the terminator's three lightings** ([docs/superpowers/plans/2026-12-21-cloud-light-and-terminator.md](docs/superpowers/plans/2026-12-21-cloud-light-and-terminator.md)).
 - **`scripts/frame_profile.py`**:
   - `--uniform-coverage C`: the home body's low and middle clouds at that coverage everywhere, with the terrain and sea still drawn (`tools.uniform_cover_world`, a temporary world file);
   - `--cloud-debug BITS ...`: each `uCloudDebug` value timed against none;
@@ -31,8 +32,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Measured: every cloud knob alone from HIGH** ([performance.md §51](docs/source/performance.md)): cost, look against a reference, and noise in motion, toward new presets.
 - **`--set SECTION.KNOB=VALUE`** in every script taking `--quality` (`demo_world`, `frame_profile`, `terrain_shots`, `cloud_noise`...): one knob over the preset, e.g. `--set clouds.march_steps=48`.
 - **Measured: where the far cloud march's time goes** ([performance.md §50](docs/source/performance.md), [frame_profile.md](docs/source/frame_profile.md)): the light 15-40 % of the march, the detail octaves 1-4 %, the rest stepping; half the far steps land in clear air.
-- **Plan for cheaper far clouds without history** ([docs/superpowers/plans/2026-12-21-cloud-far-steps.md](docs/superpowers/plans/2026-12-21-cloud-far-steps.md)): first a measurement of where the far march's time goes, then clear-air skipping past `nearReach` where the cloud-top map has no cloud, then longer far steps within the same step budget; each gated on cost, look and motion against the measured baseline. It also stops the gas giant trial's rays at 4 % transmittance and caps its steps at 0.7 optical depth (about 2 ms of 22.7 measured).
-- **Plan for the clouds' light noise and the gas giant's cost** ([docs/superpowers/plans/2026-12-20-cloud-light-noise.md](docs/superpowers/plans/2026-12-20-cloud-light-noise.md)).
 
 ### Changed
 - **Trials (`trials/demo_gas_giant.py`, on branch 96-gas-giants in the main checkout, not in this branch): the gas giant traces at half resolution by default** (`--scale 0.5`) with a static interleaved-gradient jitter (no history to average a moving one): 81 ms to 22.7 ms at 2560 x 1440.
@@ -42,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.
 
 ### Fixed
+- **The far step gain is 1 for an endless reach** (`farGain`: `t / reach - 1`, NaN before for an infinite `nearReach`); its docs say the steps reach any distance in no more samples, not that every ray takes fewer.
 - **The "orange-peel" mottle on cloud decks at rest**: the resolve's history is three times longer when the view is wholly still (`march.MIN_WEIGHT` 0.03 to 0.01; any motion keeps 0.03, `MOVING_MIN_WEIGHT`, and `MOVING_WEIGHTS`): the noise at the user's pose halves (still_noise 1.249 to 0.593, flicker 1.05 to 0.56) with no ghosting under the live clock ([performance.md §49](docs/source/performance.md)).
 - **Cloud decks 2 levels too dark**: the resolve's history is kept in full float (RGBA32F): in half float this frame's small share of a change was rounded away, biased dark (+0.01 ms, +59 MB at 1440p per planet with marched clouds).
 - **Contour-like lines on an opaque cloud deck** (the outline of the hidden terrain behind it): the march records where each ray turns opaque (the distance target's third channel) and the resolve's depth weights ignore the scene behind that point; a tree or ridge in front of a cloud keeps its edge ([performance.md §49](docs/source/performance.md), `march.depth_weight`).
