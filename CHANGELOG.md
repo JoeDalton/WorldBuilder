@@ -46,6 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.
 
 ### Fixed
+- `terrain_shots.py`: `--sun` and `--world-sun` together are refused (the world's sun silently won).
 - **The far step gain is 1 for an endless reach** (`farGain`: `t / reach - 1`, NaN before for an infinite `nearReach`); its docs say the steps reach any distance in no more samples, not that every ray takes fewer.
 - **The "orange-peel" mottle on cloud decks at rest**: the resolve's history is three times longer when the view is wholly still (`march.MIN_WEIGHT` 0.03 to 0.01; any motion keeps 0.03, `MOVING_MIN_WEIGHT`, and `MOVING_WEIGHTS`): the noise at the user's pose halves (still_noise 1.249 to 0.593, flicker 1.05 to 0.56) with no ghosting under the live clock ([performance.md §49](docs/source/performance.md)).
 - **Cloud decks 2 levels too dark**: the resolve's history is kept in full float (RGBA32F): in half float this frame's small share of a change was rounded away, biased dark (+0.01 ms, +59 MB at 1440p per planet with marched clouds).

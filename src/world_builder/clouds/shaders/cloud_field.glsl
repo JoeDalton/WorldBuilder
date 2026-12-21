@@ -1667,7 +1667,8 @@ void lightChartCoords(vec4 chart[4], vec3 p, out vec2 t, out float s) {
 // The clouds' optical depth straight up from the sample being lit, from a
 // light volume (its g), and how much the volume holds the sample (0: none,
 // the sky's light by the height ramp, cloud_shading.glsl's skyReach): set by
-// cloudSunDepth (or cloudLightSunDepth's near read) with the sun's depth, read and cleared by cloudRadianceFrom.
+// cloudSunDepth (or cloudLightSunDepth's near read) with the sun's depth,
+// read and cleared by cloudRadianceFrom.
 float cloudSkyDepth = 0.0;
 float cloudSkyHeld = 0.0;
 
@@ -1728,7 +1729,6 @@ vec2 cloudLightAt(sampler2D atlas, vec4 chart[4], vec3 p, out float keep) {
     }
     return depths * (s > slices - 1.0 ? top : 1.0);
 }
-
 
 // The optical depth toward the sun (unit dir) from a point p of the slab, by
 // the light volume: the sun march's first localSteps steps through the field

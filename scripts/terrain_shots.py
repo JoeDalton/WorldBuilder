@@ -425,7 +425,8 @@ def main() -> None:
         help="the ground pose over this place of the first body, degrees",
     )
     parser.add_argument("--pose", nargs="*", default=None, help="default: all")
-    parser.add_argument(
+    suns = parser.add_mutually_exclusive_group()
+    suns.add_argument(
         "--sun",
         nargs=2,
         type=float,
@@ -441,7 +442,7 @@ def main() -> None:
         default=None,
         help='one more pose, "at", from the demo\'s printed camera line',
     )
-    parser.add_argument(
+    suns.add_argument(
         "--world-sun",
         action="store_true",
         help='the "at" pose keeps the world\'s own sun (its star at the game time)',

@@ -1098,7 +1098,8 @@ def far_gain(t: float, reach: float, gain: float) -> float:
     counted without it, so a ray's near steps stay as they were and its far
     ones (where the shapes have faded to their mean) are longer: its steps
     reach any distance in no more samples (a ray that missed a thin far
-    cloud it stopped on before can still go on further).
+    cloud it stopped on before can still go on further). The shader's
+    *reach* is ``nearReach * uFarStepStart`` (``CloudSettings.far_step_start``).
     """
     return 1.0 + (gain - 1.0) * min(max(t / reach - 1.0, 0.0), 1.0)
 
@@ -1153,7 +1154,8 @@ def march_steps(
     :param split: where the near range ends, metres: each range has the
         budget (:func:`step_scales`)
     :param reach: where the steps start growing *gain* times longer
-        (:func:`far_gain`; the shader's ``nearReach``), metres
+        (:func:`far_gain`; the shader's ``nearReach`` times
+        ``CloudSettings.far_step_start``), metres
     :returns: (t, dt): each sample's distance and the length it stands for
     """
     scales = step_scales(segments, min_step, growth, budget, split)

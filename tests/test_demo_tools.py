@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -168,3 +169,16 @@ def test_the_presets_are_the_sweeps():
         "high": ((4, 2), 96, 1.5),
         "ultra": ((4, 2), 128, 1.5),
     }
+
+
+def test_terrain_shots_refuses_both_suns():
+    """--sun and --world-sun both set the "at" pose's sun: one or the other."""
+    script = Path(__file__).parent.parent / "scripts" / "terrain_shots.py"
+    run = subprocess.run(
+        [sys.executable, str(script), "--sun", "10", "20", "--world-sun"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode == 2
+    assert "not allowed with argument" in run.stderr
