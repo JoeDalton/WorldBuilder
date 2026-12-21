@@ -1152,3 +1152,36 @@ def test_the_resolve_keeps_its_history_in_full_float():
 
     assert "colour_bits=32" in inspect.getsource(march._Resolve.__init__)
     assert "colour_bits: int = 16" in inspect.getsource(march._buffer)
+
+
+def test_far_gain_leaves_the_near_range():
+    t0, dt0 = march_steps([(500.0, 1.5e4)], 50.0, 0.01, 64)
+    t1, dt1 = march_steps([(500.0, 1.5e4)], 50.0, 0.01, 64, reach=2e4, gain=3.0)
+    assert np.array_equal(t0, t1) and np.array_equal(dt0, dt1)
+
+
+def test_the_far_gain_never_adds_samples():
+    for segments in ([(500.0, 1.2e5)], [(1e5, 4e5)], [(2e3, 8e3), (3e4, 9e4)]):
+        t0, _ = march_steps(segments, 50.0, 0.01, 64)
+        t1, _ = march_steps(segments, 50.0, 0.01, 64, reach=2e4, gain=3.0)
+        assert len(t1) <= len(t0)
+
+
+def test_a_grazing_ray_takes_fewer_samples():
+    t0, _ = march_steps([(1e5, 4e5)], 50.0, 0.01, 64)
+    t1, _ = march_steps([(1e5, 4e5)], 50.0, 0.01, 64, reach=2e4, gain=3.0)
+    # 65 samples today (the budget, stretched); the far steps 3 times longer
+    assert len(t1) <= 0.75 * len(t0)
+
+
+def test_far_steps_are_continuous_at_the_reach():
+    _, dt = march_steps([(1.5e4, 2.5e4)], 50.0, 0.01, 4096, reach=2e4, gain=3.0)
+    ratios = dt[1:-1] / dt[:-2]
+    assert ratios.max() < 1.05
+
+
+def test_the_shader_grows_the_far_steps():
+    text = SHADER.read_text()
+    assert "uniform float uFarStepGain;" in text
+    assert "float farGain(float t, float reach)" in text
+    assert CloudSettings().far_step_gain == 3.0

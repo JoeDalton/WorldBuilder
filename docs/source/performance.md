@@ -3389,6 +3389,141 @@ the deck. The causes, measured variant by variant, and the literature are in
   Dawn's): 22.6 ms, and 23.1 ms with the same dynamic loop never cheap. Most
   of the light's 11 ms is spent before the ray is 70 % opaque.
 
+## 50. Cheaper far clouds without history (#97, 2026-12-21)
+
+The plan: docs/superpowers/plans/2026-12-21-cloud-far-steps.md. The method
+and tables: [frame_profile.md](frame_profile.md), "The far march's parts".
+
+**Where the far march's time goes** (HIGH, the world's weather):
+- **the light** is 15-40 % of the march: 0.7-0.8 ms of 2.1 at graze20 and
+  graze30, 0.2 ms at the ground pose (ULTRA: 1.0-1.4 ms of 4-5). Past a
+  footprint of 0.04 it is one light-volume read plus the sun and sky terms
+  (`cloudSunAndSky`) and the phase, still paid at every lit sample;
+- **the detail octaves** are 1-4 % (two octaves only: 0.03-0.05 ms less): the
+  exact early-outs already skip them where the coarse shape is empty;
+- **the stepping** is the rest, and **the empty-space skip already pays**:
+  without it graze10 takes 3.04 ms instead of 1.22 (ULTRA 11.7 against 4.1);
+- **half the steps land in clear air** at the far poses (graze20 57 %,
+  graze30 50 %, limb 46 %), and a ray takes 0.18-0.41 of its budget on
+  average: most far rays are not held by the budget, so longer far steps
+  shorten them directly.
+
+**Where the far march starts.** Both of the plan's step changes act past a
+band's `nearReach`, `0.15 · feature / uPixelAngle`: 157 km for the
+convective band and 784 km for the stratus band at HIGH (2560 x 1440,
+4 x 2 block, `uPixelAngle` 1.9 mrad), twice that at ULTRA (2 x 2). Skipping
+every sample past it changes 0.9 % of graze20's pixels by more than 4
+levels, but 20 % of limb's and 7 % of radii3's: the grazing poses' rays end
+before it, or hold their clouds in front of it.
+
+**Clear-air skip past the reach (Task 2): no gain, reverted.** Where the
+cloud-top map is 0 (no coverage over the texel and its neighbours: 40-60 %
+of the convective band's map, 1 % of the stratus band's), a far sample
+skipped the ground's reach. The shots changed by run-to-run noise
+(0.005-0.13 % of the pixels more than 4 levels off), the march within ±4 %
+(noise) at HIGH and ULTRA, so the code went. The clear air the
+step view counts at the far poses lies within the near reach, between
+clouds over covered ground, where the existing skip (above the local top)
+already runs.
+
+**Far step gain (Task 3): kept, under its 20 % goal.** Steps
+`far_step_gain` (3) times longer past twice the reach, the budget's
+stretch counted without it (the near steps unchanged). `cloud_march` GPU
+ms, the second of two runs:
+
+| Pose | HIGH | gain 3 | ULTRA | gain 3 |
+|---|---|---|---|---|
+| graze20 | 2.08 | 1.97 (-5 %) | 5.12 | 5.00 (-2 %) |
+| graze30 | 2.13 | 1.84 (-14 %) | 4.39 | 4.26 (-3 %) |
+| limb | 1.01 | 0.95 (-6 %) | 3.86 | 3.60 (-7 %) |
+| ground | 1.38 | 1.36 | 4.97 | 4.94 |
+| in_clouds | 0.86 | 0.85 | 2.63 | 2.58 |
+
+With `--uniform-coverage 0.9`: graze30 -8 % at HIGH, the rest within ±2 %.
+The shots: 0.75 % of graze30's pixels more than 4 levels off, 0.25 %
+graze20's, 0.14 % limb's, 0.02 % radii3's (0.03 % run to run), all on the
+far towers' edges by the horizon, no ring; `cloud_noise` unchanged (graze30
+still_flicker 0.276 against 0.265, turn_noise 2.490 against 2.499; the
+user's pose 0.560 and 1.553 against 0.560 and 1.575).
+
+**The gas giant trial (Task 4).** At its start pose, 2560 x 1440, `--scale
+0.5`, the GPU median of 140 frames, two runs each: stopping a ray at 4 %
+transmittance (`T_EXIT`, the game's `OPAQUE`) and capping a step at 0.7
+optical depth (`OD_CAP`) take it from 22.68 ms to 21.39 ms (-1.3 ms,
+-6 %), 0.46 % of the pixels more than 4 levels off. Each alone saved about
+1 ms; together they overlap (the steps the cap lengthens are the deck's
+last ones, where the exit now stops), hence not the 21.0 ms the plan
+expected.
+
+## 51. The cloud knobs one at a time, toward new presets (2026-12-21)
+
+Each knob changed alone from HIGH (`--set clouds.KNOB=VALUE`), RTX 3070,
+2560 x 1440, the home planet's weather, sun 210/35:
+- **cost**: the cloud passes' GPU ms (march + resolve + ground), one run of
+  60 frames (`frame_profile.py --mid --gpu-passes`); the light volume's
+  bake is not in it (its column read 0);
+- **look**: shots (`terrain_shots.py`) against a reference (HIGH with 192
+  steps, a 2 x 2 block, lighting 2, refresh 1.25, octaves 4, far gain 1):
+  the share of pixels more than 4 levels off, and the mean difference in
+  levels after an 8 x 8 blur (shape and shading, not grain). The user's
+  pose is 18.76235 33.83702 6326 m, heading -97.3, pitch -4.8, from the
+  start 20.91 30.4;
+- **motion**: `cloud_noise.py` at the user's pose (still noise, still
+  flicker, turn noise; 8-bit levels).
+
+LOW and MID draw the convective genera only and ULTRA all of them: their
+look columns count the clouds they lack, not their quality.
+
+| Config | graze20 | graze30 | limb | ground | in_clouds | mean | graze30 >4 / blur | ground >4 / blur | user >4 / blur | still | flicker | turn |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| ref | nan | nan | nan | nan | nan | nan | 0.00 % / 0.00 | 0.00 % / 0.00 | 0.00 % / 0.00 | 0.305 | 0.199 | 0.748 |
+| p_low | 0.75 | 0.70 | 0.53 | 0.56 | 0.52 | 0.61 | 24.56 % / 3.89 | 98.83 % / 41.41 | 57.13 % / 14.02 | 0.546 | 0.619 | 1.000 |
+| p_mid | 1.36 | 1.35 | 0.87 | 1.00 | 0.94 | 1.10 | 18.00 % / 1.98 | 78.08 % / 18.80 | 54.53 % / 14.84 | 0.667 | 0.687 | 1.287 |
+| p_high | 2.57 | 2.42 | 1.57 | 1.96 | 1.63 | 2.03 | 3.17 % / 0.35 | 12.97 % / 1.56 | 44.47 % / 7.61 | 0.580 | 0.560 | 1.583 |
+| p_ultra | 5.86 | 5.08 | 4.56 | 5.91 | 3.80 | 5.04 | 7.05 % / 0.85 | 15.85 % / 1.44 | 30.73 % / 3.21 | 0.422 | 0.324 | 0.919 |
+| steps32 | 2.07 | 1.98 | 1.56 | 1.68 | 1.63 | 1.78 | 15.72 % / 1.55 | 17.33 % / 2.03 | 58.24 % / 17.34 | 0.765 | 0.757 | 2.122 |
+| steps48 | 2.29 | 2.19 | 1.58 | 1.81 | 1.64 | 1.90 | 4.08 % / 0.53 | 14.72 % / 1.73 | 52.47 % / 11.33 | 0.643 | 0.649 | 1.780 |
+| steps96 | 3.02 | 2.68 | 1.54 | 2.22 | 1.61 | 2.21 | 2.18 % / 0.24 | 11.80 % / 1.44 | 28.17 % / 3.42 | 0.458 | 0.417 | 1.198 |
+| steps128 | 3.38 | 2.83 | 1.57 | 2.51 | 1.62 | 2.38 | 1.92 % / 0.22 | 10.84 % / 1.35 | 12.78 % / 1.52 | 0.388 | 0.315 | 0.951 |
+| block44 | 2.02 | 2.07 | 1.20 | 1.55 | 1.23 | 1.61 | 8.20 % / 0.80 | 13.39 % / 1.60 | 44.82 % / 7.61 | 0.558 | 0.533 | 1.085 |
+| block33 | 2.56 | 2.49 | 1.50 | 1.89 | 1.53 | 1.99 | 4.43 % / 0.41 | 13.01 % / 1.56 | 44.59 % / 7.61 | 0.684 | 0.556 | 1.389 |
+| block22 | 3.71 | 3.70 | 2.81 | 3.11 | 2.37 | 3.14 | 1.57 % / 0.19 | 13.20 % / 1.58 | 44.40 % / 7.63 | 0.734 | 0.592 | 1.418 |
+| scale044 | 2.52 | 2.34 | 1.55 | 1.97 | 1.66 | 2.01 | 3.17 % / 0.36 | 36.42 % / 6.33 | 39.99 % / 7.50 | 0.715 | 0.636 | 1.903 |
+| scale067 | 2.55 | 2.36 | 1.57 | 1.97 | 1.63 | 2.02 | 3.16 % / 0.35 | 21.72 % / 2.51 | 42.04 % / 7.82 | 0.665 | 0.607 | 1.734 |
+| scale15 | 2.58 | 2.42 | 1.58 | 1.95 | 1.62 | 2.03 | 3.16 % / 0.34 | 3.43 % / 0.85 | 47.40 % / 6.90 | 0.467 | 0.464 | 1.208 |
+| oct4332 | 2.54 | 2.38 | 1.55 | 1.96 | 1.61 | 2.01 | 4.64 % / 0.48 | 14.94 % / 1.78 | 45.24 % / 7.78 | 0.567 | 0.559 | 1.533 |
+| oct4433 | 2.55 | 2.38 | 1.57 | 1.96 | 1.62 | 2.02 | 3.17 % / 0.35 | 13.25 % / 1.57 | 44.50 % / 7.62 | 0.592 | 0.560 | 1.521 |
+| oct4 | 2.56 | 2.42 | 1.56 | 1.97 | 1.63 | 2.03 | 3.07 % / 0.33 | 12.99 % / 1.50 | 43.83 % / 7.48 | 0.588 | 0.558 | 1.565 |
+| refresh0 | 2.52 | 2.34 | 1.57 | 1.95 | 1.62 | 2.00 | 3.18 % / 0.35 | 13.19 % / 1.58 | 44.50 % / 7.62 | 0.593 | 0.560 | 1.525 |
+| refresh2 | 2.53 | 2.38 | 1.55 | 1.95 | 1.59 | 2.00 | 3.18 % / 0.35 | 13.30 % / 1.58 | 44.48 % / 7.61 | 0.590 | 0.561 | 1.565 |
+| refresh16 | 2.54 | 2.38 | 1.57 | 1.96 | 1.63 | 2.02 | 3.17 % / 0.35 | 13.14 % / 1.57 | 44.47 % / 7.61 | 0.593 | 0.560 | 1.525 |
+| refresh125 | 2.59 | 2.44 | 1.58 | 1.98 | 1.64 | 2.05 | 3.17 % / 0.35 | 13.36 % / 1.59 | 44.52 % / 7.63 | 0.594 | 0.560 | 1.485 |
+| gain1 | 2.64 | 2.66 | 1.61 | 1.96 | 1.63 | 2.10 | 2.75 % / 0.29 | 13.02 % / 1.56 | 44.46 % / 7.60 | 0.590 | 0.560 | 1.571 |
+| gain6 | 2.48 | 2.26 | 1.57 | 1.97 | 1.64 | 1.98 | 3.44 % / 0.40 | 13.26 % / 1.58 | 44.47 % / 7.60 | 0.591 | 0.560 | 1.521 |
+| genera_conv | 2.32 | 2.14 | 1.35 | 1.57 | 1.50 | 1.78 | 3.19 % / 0.40 | 10.36 % / 1.47 | 39.09 % / 6.49 | 0.567 | 0.520 | 1.457 |
+| genera_all | 2.51 | 2.37 | 1.56 | 1.95 | 1.57 | 1.99 | 3.16 % / 0.35 | 13.15 % / 1.57 | 44.48 % / 7.61 | 0.592 | 0.560 | 1.480 |
+| nimbo_off | 2.52 | 2.39 | 1.57 | 1.96 | 1.62 | 2.01 | 3.17 % / 0.35 | 13.30 % / 1.58 | 44.51 % / 7.63 | 0.596 | 0.560 | 1.534 |
+| refl_off | 2.56 | 2.43 | 1.59 | 1.96 | 1.60 | 2.03 | 3.16 % / 0.35 | 13.20 % / 1.60 | 44.55 % / 7.62 | 0.581 | 0.560 | 1.574 |
+
+- **Steps are the grain's lever**: 64 to 96 costs 0.18 ms (mean) and takes
+  the user's pose from 7.6 to 3.4 levels (blurred) and its turn noise from
+  1.58 to 1.20; 128 costs 0.35 ms for 1.5 levels and 0.95. HIGH with 128
+  steps (2.38 ms) looks closer to the reference at that pose than ULTRA
+  (5.04 ms: 3.2 levels, turn noise 0.92).
+- **The block is the cost's lever**: 4 x 4 saves 0.42 ms and its turn noise
+  is lower (1.09); 2 x 2 costs 1.1 ms more for little at rest (graze30 0.35
+  to 0.19 levels) and more still noise.
+- **Lighting (`march_scale`)** costs nothing in these passes and is the
+  ground pose's look: 0.44 (LOW) 6.3 levels, 0.67 (MID) 2.5, 1.5 0.85; its
+  cost is in the light volume's bake, not measured here.
+- **No effect at these poses**: `light_refresh_growth` (every value within
+  0.05 ms and 0.02 level), `shell_octaves` but 4-3-3-2 (a little detail
+  lost), `weather_nimbostratus`, `reflected`, `genera` "all" against
+  "stratiform" (this world has no other genus). Far gain 6 saves 0.05 ms
+  more than 3, gain 1 costs 0.07 ms more.
+- Not measured: knobs together (each is alone here), other poses for the
+  noise, the light volume's bake.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

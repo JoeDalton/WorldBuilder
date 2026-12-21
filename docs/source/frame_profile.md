@@ -213,3 +213,49 @@ RTX 3070, 2560 x 1440, offscreen, HIGH; 8-bit levels over the cloud pixels
 The two runs agree within 0.02 frozen and 0.04 live. The plan's gates
 (docs/superpowers/plans/2026-12-20-cloud-light-noise.md) compare against
 these rows.
+
+## The far march's parts (2026-12-21)
+
+What the march spends its time on at the mid-range poses, by switching parts
+off (`uCloudDebug`): **no light** (256: no lighting at all), **2 oct** (4: the
+field's two coarsest octaves only), **no skip** (32768: no empty-space
+skipping). The cheaper far-clouds plan
+(docs/superpowers/plans/2026-12-21-cloud-far-steps.md) argues from it.
+
+    python scripts/frame_profile.py --offscreen --mid --parts clouds --gpu-passes \
+        --cloud-debug 256 4 32768 --frames 60 --quality high [--uniform-coverage 0.9]
+
+RTX 3070, 2560 x 1440, offscreen; the `cloud_march` pass's GPU time, ms, the
+second of two runs (they agree within 0.05 ms).
+
+| Pose | HIGH | no light | 2 oct | no skip | ULTRA | no light | 2 oct | no skip |
+|---|---|---|---|---|---|---|---|---|
+| graze10 | 1.22 | 0.97 | 1.19 | 3.04 | 4.11 | 3.12 | 3.95 | 11.71 |
+| graze20 | 2.08 | 1.41 | 2.03 | 2.45 | 5.12 | 3.97 | 4.94 | 7.09 |
+| graze30 | 2.13 | 1.31 | 2.10 | 2.64 | 4.39 | 3.22 | 4.28 | 5.55 |
+| limb | 1.01 | 0.88 | 1.00 | 1.04 | 3.86 | 2.42 | 3.81 | 3.94 |
+| radii3 | 0.68 | 0.61 | 0.68 | 0.68 | 1.49 | 1.34 | 1.48 | 1.48 |
+| ground | 1.38 | 1.17 | 1.36 | 1.39 | 4.97 | 4.24 | 4.83 | 5.02 |
+| in_clouds | 0.86 | 0.63 | 0.84 | 0.85 | 2.63 | 1.91 | 2.60 | 2.58 |
+
+With `--uniform-coverage 0.9`:
+
+| Pose | HIGH | no light | 2 oct | no skip | ULTRA | no light | 2 oct | no skip |
+|---|---|---|---|---|---|---|---|---|
+| graze10 | 1.13 | 0.90 | 1.11 | 2.06 | 3.62 | 2.99 | 3.54 | 7.78 |
+| graze20 | 1.58 | 1.30 | 1.55 | 1.69 | 4.54 | 3.89 | 4.40 | 5.17 |
+| graze30 | 1.60 | 1.09 | 1.57 | 1.70 | 3.26 | 2.85 | 3.19 | 3.58 |
+| limb | 0.63 | 0.52 | 0.62 | 0.63 | 2.52 | 1.55 | 2.48 | 2.52 |
+| radii3 | 0.46 | 0.41 | 0.47 | 0.46 | 0.98 | 0.89 | 0.99 | 0.98 |
+| ground | 1.10 | 0.70 | 1.06 | 1.08 | 3.57 | 2.18 | 3.38 | 3.47 |
+| in_clouds | 1.01 | 0.66 | 0.97 | 0.99 | 3.19 | 2.02 | 3.05 | 3.11 |
+
+The steps (`terrain_shots.py --cloud-debug 128`, HIGH, the world's weather,
+sun 210/35): the share of a pixel's steps in clear air, averaged over the
+pixels the march runs for, and the steps against the budget.
+
+| Pose | clear-air share | steps / budget |
+|---|---|---|
+| graze20 | 57 % | 0.41 |
+| graze30 | 50 % | 0.34 |
+| limb | 46 % | 0.18 |

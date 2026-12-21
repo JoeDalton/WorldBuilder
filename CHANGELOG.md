@@ -25,10 +25,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - the mottling is the noise of each sample's sunlight from the sun march's local steps, averaged over too few samples (about 4 at rest at 4×2, 1 in motion);
     - the contour-like lines are the resolve's depth weights reacting to the terrain hidden behind an opaque deck;
   - it breaks down the gas giant trial's 81 ms: light march 41 ms, detail octaves 22 ms, air 1 ms; a half-resolution trace costs 22 ms.
+- **Far cloud steps grow longer** (`CloudSettings.far_step_gain`, 3): past twice a band's near reach the raymarch's steps are 3 times longer, the budget's stretch unchanged, so near steps stay as they were; 5-14 % of the march at HIGH's far poses, under 1 % of the pixels changed (far towers' edges) ([performance.md §50](docs/source/performance.md)). A clear-air skip past the near reach was tried and dropped: no gain.
+- **`demo_world.py`: B cycles the clouds** through LOW, MID, HIGH, ULTRA as today, then the sweep's proposed LOW*, MID*, HIGH*, ULTRA* (`CLOUD_CANDIDATES`), named on the HUD, to compare them live.
+- **Measured: every cloud knob alone from HIGH** ([performance.md §51](docs/source/performance.md)): cost, look against a reference, and noise in motion, toward new presets.
+- **`--set SECTION.KNOB=VALUE`** in every script taking `--quality` (`demo_world`, `frame_profile`, `terrain_shots`, `cloud_noise`...): one knob over the preset, e.g. `--set clouds.march_steps=48`.
+- **Measured: where the far cloud march's time goes** ([performance.md §50](docs/source/performance.md), [frame_profile.md](docs/source/frame_profile.md)): the light 15-40 % of the march, the detail octaves 1-4 %, the rest stepping; half the far steps land in clear air.
+- **Plan for cheaper far clouds without history** ([docs/superpowers/plans/2026-12-21-cloud-far-steps.md](docs/superpowers/plans/2026-12-21-cloud-far-steps.md)): first a measurement of where the far march's time goes, then clear-air skipping past `nearReach` where the cloud-top map has no cloud, then longer far steps within the same step budget; each gated on cost, look and motion against the measured baseline. It also stops the gas giant trial's rays at 4 % transmittance and caps its steps at 0.7 optical depth (about 2 ms of 22.7 measured).
 - **Plan for the clouds' light noise and the gas giant's cost** ([docs/superpowers/plans/2026-12-20-cloud-light-noise.md](docs/superpowers/plans/2026-12-20-cloud-light-noise.md)).
 
 ### Changed
 - **Trials (`trials/demo_gas_giant.py`, on branch 96-gas-giants in the main checkout, not in this branch): the gas giant traces at half resolution by default** (`--scale 0.5`) with a static interleaved-gradient jitter (no history to average a moving one): 81 ms to 22.7 ms at 2560 x 1440.
+- **Trials (`trials/demo_gas_giant.py`, the same main checkout): a ray stops at 4 % transmittance (`T_EXIT`, was 1 %) and a step holds at most 0.7 optical depth (`OD_CAP`, was 0.35)**: 22.7 ms to 21.4 ms at 2560 x 1440, 0.46 % of the pixels more than 4 levels off.
 
 ### Removed
 - The last mention of the `jupiter_rocky` preset, in the cloud motion design. The preset itself is gone.

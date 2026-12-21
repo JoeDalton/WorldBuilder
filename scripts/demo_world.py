@@ -42,6 +42,8 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     R / END    back to the start
     F1 - F5, F7, F8   cycle terrain, atmosphere, sky, clouds, ocean, shadows,
                models quality;  F6 all
+    B          cycle the clouds: LOW, MID, HIGH, ULTRA as today, then the
+               sweep's proposals LOW*, MID*, HIGH*, ULTRA* (performance.md §51)
     F9         cycle the render scale: native, FSR 1's modes (0.77 to 0.5),
                ultra performance (0.33)
     F10        FSR 1 on / off (else bilinear)
@@ -149,6 +151,36 @@ QUALITY_KEYS = (
     ("f8", "models"),
 )
 QUALITY_ALL_KEY = "f6"
+#: B cycles the clouds through these: today's presets, then the ones
+#: proposed by the knob sweep (performance.md §51), "*" (name, the preset
+#: they start from, the knobs changed). The rest of the settings stay.
+CLOUD_CANDIDATES_KEY = "b"
+CLOUD_CANDIDATES = (
+    ("low", "low", {}),
+    ("mid", "mid", {}),
+    ("high", "high", {}),
+    ("ultra", "ultra", {}),
+    ("low*", "low", {"march_block": (4, 4), "march_steps": 32, "march_scale": 1.0}),
+    ("mid*", "mid", {"march_block": (4, 4), "march_steps": 64, "march_scale": 1.0}),
+    ("high*", "high", {"march_block": (4, 2), "march_steps": 96, "march_scale": 1.5}),
+    (
+        "ultra*",
+        "ultra",
+        {"march_block": (4, 2), "march_steps": 128, "march_scale": 1.5},
+    ),
+)
+
+
+def cloud_candidate(settings: WorldSettings, index: int) -> WorldSettings:
+    """:returns: *settings* with the clouds of :data:`CLOUD_CANDIDATES`'
+    *index*-th (its preset, then its knobs)"""
+    _, level, knobs = CLOUD_CANDIDATES[index]
+    settings = settings.with_section_level("clouds", level)
+    for name, value in knobs.items():
+        settings = settings.with_value("clouds", name, value)
+    return settings
+
+
 #: F9 cycles these render scales: native, FSR 1's modes, ultra performance.
 RENDER_SCALES = tuple(SCALE_PRESETS.values())
 #: F11 cycles these.
@@ -523,7 +555,7 @@ class WorldDemo(ShowBase):
 
     def _update_hud(self) -> None:
         quality = "   ".join(
-            f"{SECTIONS[name].LABEL.lower()} {_level_name(self.settings, name)}"
+            f"{SECTIONS[name].LABEL.lower()} {self._quality_name(name)}"
             for _, name in QUALITY_KEYS
         )
         depth = self.world.depth
@@ -641,6 +673,7 @@ class WorldDemo(ShowBase):
             ("f", self._print_pose, []),
             ("escape", self._quit, []),
             (QUALITY_ALL_KEY, self._cycle_all_quality, []),
+            (CLOUD_CANDIDATES_KEY, self._cycle_cloud_candidate, []),
         ]
         presses += [(k, self._cycle_quality, [n]) for k, n in QUALITY_KEYS]
         presses += [
@@ -730,6 +763,23 @@ class WorldDemo(ShowBase):
         level = _next_level(self.settings.section_level(section))
         self._set_settings(self.settings.with_section_level(section, level))
         print(f"{SECTIONS[section].LABEL} quality: {level.value}")
+
+    def _quality_name(self, section: str) -> str:
+        """A part's preset, or the B key's candidate while the clouds are it."""
+        index = getattr(self, "_cloud_candidate", None)
+        if section == "clouds" and index is not None:
+            if cloud_candidate(self.settings, index).clouds == self.settings.clouds:
+                return CLOUD_CANDIDATES[index][0]
+        return _level_name(self.settings, section)
+
+    def _cycle_cloud_candidate(self) -> None:
+        """The clouds to the next of :data:`CLOUD_CANDIDATES`."""
+        index = (getattr(self, "_cloud_candidate", -1) + 1) % len(CLOUD_CANDIDATES)
+        self._cloud_candidate = index
+        self._set_settings(cloud_candidate(self.settings, index))
+        name, _, knobs = CLOUD_CANDIDATES[index]
+        changed = " ".join(f"{k}={v}" for k, v in knobs.items())
+        print(f"clouds: {name} {changed}".rstrip())
 
     def _cycle_all_quality(self) -> None:
         level = _next_level(self.settings.level)

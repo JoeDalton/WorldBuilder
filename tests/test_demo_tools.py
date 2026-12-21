@@ -69,3 +69,85 @@ def test_the_window_asks_for_clip_control_but_on_macos(
     monkeypatch.setattr(tools.sys, "platform", platform)
     tools.window_config("t", "64 64", True, vsync=False)
     assert ("gl-depth-zero-to-one #t" in loaded[0]) is clip_control
+
+
+def test_set_overrides_one_knob_over_the_preset():
+    import argparse
+
+    import tools
+
+    parser = argparse.ArgumentParser()
+    tools.add_quality_arguments(parser)
+    args = parser.parse_args(
+        [
+            "--quality",
+            "ultra",
+            "--set",
+            "clouds.far_step_gain=2",
+            "--set",
+            "clouds.march_block=(4, 4)",
+        ]
+    )
+    settings = tools.settings_from_args(args)
+    assert settings.clouds.far_step_gain == 2.0
+    assert settings.clouds.march_block == (4, 4)
+    assert settings.clouds.march_steps == 96  # the preset's, untouched
+
+
+def test_set_refuses_an_unknown_knob():
+    import argparse
+
+    import tools
+
+    parser = argparse.ArgumentParser()
+    tools.add_quality_arguments(parser)
+    args = parser.parse_args(["--set", "clouds.no_such_knob=1"])
+    with pytest.raises(SystemExit):
+        tools.settings_from_args(args)
+
+
+@pytest.mark.parametrize(
+    "item",
+    ["clouds.with_value=3", "clouds.march_steps=abc", "clouds.genera=nowhere"],
+)
+def test_set_refuses_what_it_would_not_apply(item):
+    """A typo must not measure the preset as if it were the change."""
+    import argparse
+
+    import tools
+
+    parser = argparse.ArgumentParser()
+    tools.add_quality_arguments(parser)
+    args = parser.parse_args(["--set", item])
+    with pytest.raises(SystemExit):
+        tools.settings_from_args(args)
+
+
+def test_set_takes_a_choice_label():
+    import argparse
+
+    import tools
+
+    parser = argparse.ArgumentParser()
+    tools.add_quality_arguments(parser)
+    args = parser.parse_args(["--set", "clouds.march_block=Half"])
+    assert tools.settings_from_args(args).clouds.march_block == (2, 2)
+
+
+def test_b_cycles_the_clouds_through_todays_and_the_proposed_presets():
+    import demo_world
+    from world_builder.settings import WorldSettings
+
+    names = [name for name, _, _ in demo_world.CLOUD_CANDIDATES]
+    assert names == ["low", "mid", "high", "ultra", "low*", "mid*", "high*", "ultra*"]
+    base = WorldSettings.preset("high")
+    today = demo_world.cloud_candidate(base, names.index("ultra"))
+    assert today.clouds == WorldSettings.preset("ultra").clouds
+    proposed = demo_world.cloud_candidate(base, names.index("ultra*")).clouds
+    assert (proposed.march_block, proposed.march_steps, proposed.march_scale) == (
+        (4, 2),
+        128,
+        1.5,
+    )
+    assert proposed.genera == WorldSettings.preset("ultra").clouds.genera
+    assert demo_world.cloud_candidate(base, 0).terrain == base.terrain

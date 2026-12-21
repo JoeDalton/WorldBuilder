@@ -50,6 +50,7 @@ uniform float uPixelAngle;
 // a thin veil nearby coloured every cloud behind it. y 0: once a pixel.
 uniform vec2 uLightRefresh;       // radians per pixel of the march (a block's area's side)
 uniform int   uMarchSteps;       // the step budget per pixel
+uniform float uFarStepGain;      // farGain's, past twice nearReach
 uniform float uMinStep;          // metres: the shortest step, near the camera
 uniform float uStepGrowth;       // a step's length per metre of distance, farther
 // Layer i (its octaves) is sampled up to uLayerFar[i] metres from the camera;
@@ -876,6 +877,15 @@ float nearReach(int genera) {
     return reach;
 }
 
+// How much longer a step t metres along the ray is than the budget makes
+// it: 1 to reach (nearReach), uFarStepGain past twice it, linear between.
+// The budget's stretch is counted without it, so the near steps stay as
+// they were and the far ones, where the shapes have faded to their mean,
+// take fewer samples (march.far_gain).
+float farGain(float t, float reach) {
+    return 1.0 + (uFarStepGain - 1.0) * clamp((t - reach) / reach, 0.0, 1.0);
+}
+
 // Clear air (empty-space skipping): a sample above its band's highest
 // cloud top there (uCloudTops) has no cloud, and neither has the sky within
 // uCloudTopSkip of it along the ground and above that top. Returns how far
@@ -1118,7 +1128,7 @@ void main() {
         }
         while (alone && a < seg.y && steps < 2 * uMarchSteps + 8 && transmittance > OPAQUE) {
             float k = a < uSplit ? stretch.x : stretch.y;
-            float dt = min(min(k * max(dtMin, a * growth), least), seg.y - a);
+            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach)), least), seg.y - a);
             if (first) {
                 dt *= boundary;
                 first = false;
@@ -1184,7 +1194,7 @@ void main() {
         }
         while (!alone && a < seg.y && steps < 2 * uMarchSteps + 8 && transmittance > OPAQUE) {
             float k = a < uSplit ? stretch.x : stretch.y;
-            float dt = min(min(k * max(dtMin, a * growth), least), seg.y - a);
+            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach)), least), seg.y - a);
             if (first) {
                 dt *= boundary;
                 first = false;

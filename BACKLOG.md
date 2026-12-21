@@ -409,6 +409,26 @@ then the default) is measured, not built. What is left:
 
 ### Look
 
+- **The deck's lighting does not match across the mid range near the
+  terminator** (the user's screenshot, 2026-12-20, 1600 x 900, HIGH, game
+  time 3.7 min at x1). Launched with `demo_world.py --body planet --lat 20.91
+  --lon 30.4 --alt 30000 --heading -120 --pitch -5`, then flown to the ice
+  body: `--body ice --lat 2.24106 --lon -91.57041 --alt 12036 --heading
+  -106.2 --pitch -7.4` (the start fixes the towers: reproduce with both, a
+  `WorldDemo(start=...)` over the planet then `place_camera` over the ice;
+  `cloud_noise.py`'s one `--body` cannot start and look over two bodies).
+  The near deck is grey with
+  orange-pink tops, the band beyond it up to the horizon a flat, saturated,
+  brighter orange, and the horizon itself pale pink: three lightings of one
+  deck. Not investigated. Suspects, in the order to check: the march's hand
+  over to the far tables (`detail` and `shading` fading over footprints
+  0.15-0.6, the far averages by the sun's cosine, `deckLightCosMin`) against
+  the near clouds' light volume, which disagree most where the sun's cosine
+  changes fast across the view (the terminator); the local sun steps' hard
+  switch at footprint 0.04 (`LIGHT_LOCAL_FOOTPRINT`); the twilight term.
+  Start with the debug bits that take the lighting apart (`--cloud-debug`
+  1024, 512, 16384; clouds.md's list) at that pose, then a crop across the
+  band.
 - **Shaped far tops** (the user's review of the far-clouds prompt,
   2026-12-20; not made: the user kept today's far look). Past a footprint of
   0.6 of a genus's feature (`genusDensity`'s `detail` 0, beyond about a
@@ -452,6 +472,67 @@ then the default) is measured, not built. What is left:
   stepping through the deck, not the light, so a gas giant needs fewer
   samples out there: the far-tops surface the trial had, or a coarser
   march.
+
+- **A baked light volume for the gas giant** (proposed 2026-12-21; the next
+  lever after the trial's half-resolution trace, performance.md §49). At half
+  resolution the trial takes 22.7 ms, 11.7 of them its light march: each lit
+  sample takes 5 taps toward the sun (0.9 to 14 km long, doubling: ~28 km of
+  sun ray), each a full `cloud()`-like read. The game does not pay this: its
+  `light_volume.py` bakes, for every voxel of the sky bands around the
+  camera, the optical depth toward the sun (a warped chart, 256 x 256 texels
+  a tile, 32 slices, 64 bake steps a voxel), a few slices a frame and only
+  again when the sun turns, the camera moves 3 % of the reach or the clouds
+  change; a march sample then takes its sun depth from one read, plus two
+  short local steps near the camera. Nubis³ reports the same trade (voxel
+  lighting, 10 to 2.2 ms with its distance field).
+  - **For the trial**: keep the first two taps (~2.7 km: the local shading
+    and the shadows of the 12 km octave) and read the rest of the sun ray
+    from a volume. Its coarse texels far away fit, as those taps already read
+    a coarser detail (`fp + ls`). Expected: about 60 % of the light, 5-8 ms of
+    22.7; the ceiling is 11.7 (no light at all: 11.0 ms).
+  - **Why it should pay**: a full bake is 256² x 32 voxels x 64 steps, ~134 M
+    density reads, spread over ~30 frames (~4.5 M a frame), against ~0.9 M
+    pixels x their lit samples x 5 taps for the taps today (tens of millions
+    a frame).
+  - **What is different from the game**:
+    - **the reach**: the game's is 40-200 km (`REACH_MIN`/`REACH_MAX`), but
+      at the start pose the deck lies 400 km off and the horizon 2 770 km.
+      The chart must reach the horizon; with its radial warp a texel at
+      400 km is ~16 km across;
+    - **the clouds flow**: the trial's deck moves with time (`FLOW_T`), so
+      the volume must be re-baked continuously, a slice batch a frame, and is
+      always a few frames stale. That is stale light, not a stale image: no
+      ghosting in motion (Red Dead Redemption 2 re-bakes its light volume
+      with no temporal blending, review §5).
+  - **Risks**: light seams where the local taps hand over to the volume
+    (the game's fade question, performance.md §49); light lagging a fast
+    time-lapse; the bake's cost if the trial's density stays as costly
+    (tracers plus three noise reads) when it moves into the game.
+  - **Not in the far-steps plan** (`docs/superpowers/plans/2026-12-21-cloud-far-steps.md`):
+    that plan is the game's march, which has the volume already. The trial
+    is on branch 96-gas-giants. This needs its own design (chart, reach,
+    continuous re-bake), and the same reach question arises when gas giants
+    move into the game.
+
+- **The gas giant's two flow layers double its noise reads** (measured
+  2026-12-21, the trial's start pose, `--scale 0.5`, 2560 x 1440). The noise
+  is advected by the wind as a flow map: two layers half a cycle apart
+  (`FLOW_T`), each displaced by the wind, crossfaded by a triangle weight to
+  hide each layer's reset. Every view sample reads each octave twice. With
+  one layer the frame is 19.5 ms against 22.7 (3.2 ms). The wind and tracer
+  lookups themselves are cheap (re-read every half texel: -0.6 ms) and the
+  palette costs nothing. Options:
+  - **read the second layer only while its weight matters** (above ~0.1):
+    the image unchanged within that threshold, ~0.6 ms on average (one layer
+    is near-alone ~20 % of the cycle);
+  - **no reset at all**: advect the noise by the zonal wind alone, an exact
+    rotation about the pole by each latitude's angular speed, with one
+    layer. Jets shear it without bound, though: streaks after a long
+    time-lapse, so a reset (or a slow re-seed) is still needed somewhere,
+    and the vortices' own motion is lost from the noise (the tracers keep
+    it). A look decision;
+  - **a single layer for the finest octave only** (12 km), which the eye
+    reads as texture, not motion: part of the 3.2 ms, its flow less smooth.
 
 - **Far cloud detail against shimmer** (the shapes lost in Phase 4.1 are back,
   partly): `STEP_FADE` (features finer than a share of the step fade to their
@@ -650,6 +731,28 @@ Billboards stay faster over a distant sky (genera `cb_far` 1.35 against
 
 The jitter that remains: slightly visible at LOW and MID (a quarter), the
 genera at LOW most (p99 6-8 levels still); the user judged it acceptable.
+
+**Far march without history (plan 2026-12-21-cloud-far-steps, performance.md
+§50): what is left.** The far step gain saved 5-14 % of the march at HIGH's
+far poses; a clear-air skip past `nearReach` saved nothing. Both start at
+`nearReach` (157 km cumulus, 784 km stratus at HIGH), past the grazing
+views' rays. What remains, and why it was not in the plan:
+- **The light, 15-40 % of the march** (one light-volume read, the sun and
+  sky terms, the phase at every lit sample): the largest part left. A
+  cheaper far light (the light once a few samples, past the 0.04 footprint)
+  needs its own look measurement.
+- **Far steps from an earlier distance** (the gain from the 0.04 footprint,
+  ~0.27 of `nearReach`, instead of `nearReach`): more saving, but the near
+  shapes' sampling changes; a look call.
+- **Lower trace resolution, or a longer block in motion**: both lean on
+  history or blur (the review, §5-6).
+- **A far-cloud panorama impostor** (Harris): history at a coarse scale, a
+  seam risk.
+- **Air from tables**: the game's air already is; the gas giant's per-step
+  air is 1 ms of 81.
+- **The gas giant trial's larger levers**: its baked light volume and its
+  two flow layers (entries above).
+- **Static far jitter** (Nubis³): a steadiness change, not a cost change.
 
 ### The frame at 1440p (performance.md §32-35, 2026-11-09)
 

@@ -1285,7 +1285,14 @@ cloud). Here each pixel steps along its own ray:
   alike when a ray needs more than `CloudSettings.march_steps`, and at
   least `SEGMENT_SAMPLES` (8) a stretch of the slab: a far ray crossing it
   steeply in a few steps longer than its clouds' edges are thick hits or
-  misses thin cloud by chance (the sparkle seen from 20 km up). A step's
+  misses thin cloud by chance (the sparkle seen from 20 km up). Past a
+  band's `nearReach` (where its shapes fade to their mean) the steps grow
+  longer still, `CloudSettings.far_step_gain` (3) times past twice it,
+  ramped in between (`farGain`, `march.far_gain`); the budget's stretch is
+  counted without it, so the near steps stay as they were and a ray only
+  takes fewer samples (§50 of [performance.md](performance.md): 5-14 % of
+  the march at HIGH's far poses, under 1 % of the pixels changed, on far
+  towers' edges). A step's
   length is its distance's alone: it no longer lengthens as the ray loses
   its light in a cloud. That made the steps' grid depend on what the samples
   found, and the visits' jitter no longer averaged out the contours where

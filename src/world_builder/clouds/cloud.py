@@ -180,6 +180,9 @@ class CloudSettings(QualitySettings):
 
     :ivar march_steps: most steps of the raymarch per pixel (it stops
         sooner once the cloud is opaque). Live
+    :ivar far_step_gain: how much longer the raymarch's steps grow where
+        the clouds' shapes have faded to their mean (past twice the march's
+        ``nearReach``, ramped in from it). Live
     :ivar march_block: the view's pixels per raymarched pixel, (across,
         up): the march traces one pixel of each block a frame, in turn
         (``march.block_order``). Live
@@ -221,6 +224,14 @@ class CloudSettings(QualitySettings):
         range=(8, 256),
         help="Most samples per pixel of the raymarch: its smoothness along "
         "the view (raymarch only).",
+    )
+    far_step_gain: float = knob(
+        3.0,
+        "Far step gain",
+        range=(1.0, 6.0),
+        help="How much longer the raymarch's steps grow where the clouds' "
+        "shapes fade to their mean (past nearReach): fewer far samples, the "
+        "same budget.",
     )
     march_block: tuple[int, int] = knob(
         (4, 2),

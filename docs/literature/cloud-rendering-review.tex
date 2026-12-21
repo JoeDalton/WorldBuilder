@@ -246,6 +246,27 @@ a frozen clock; noise in 8-bit levels over the cloud pixels.
   0.1\,ms and was reverted: most of the light's cost comes before that point.
 \end{itemize}
 
+\subsection{Applied (2)}\label{sec:applied2}
+
+The second plan (\texttt{docs/superpowers/plans/2026-12-21-cloud-far-steps.md}), on
+2026-12-21, sought the far march's cost without history. Measured by
+\texttt{scripts/frame\_profile.py} on the march pass's GPU time, 2560$\times$1440, at poses
+10--30\,km up looking along the ground and at the limb.
+\begin{itemize}
+\item \textbf{Where the time goes.} The light is 15--40\,\% of the march, the detail octaves
+  1--4\,\%, the rest is stepping; half the far steps land in clear air.
+\item \textbf{The far region starts late.} The genera's shapes fade to their mean past
+  \texttt{nearReach}, $0.15$ of a feature per march pixel: 157\,km for cumulus and 784\,km for
+  stratus at HIGH. The grazing views' rays mostly end before it.
+\item \textbf{A clear-air skip past it saved nothing} and was reverted: the clear air the
+  step view counts lies between clouds within the near reach, where the existing skip runs.
+\item \textbf{Far steps three times longer} past twice the reach, the budget's stretch
+  counted without them so the near steps are unchanged: 5--14\,\% of the march at HIGH's far
+  poses, 2--7\,\% at ULTRA, under 1\,\% of the pixels changed, on far towers' edges.
+\item \textbf{Gas giant trial.} Stopping a ray at 4\,\% transmittance and capping a step at
+  0.7 optical depth: 22.7 to 21.4\,ms, 0.46\,\% of the pixels changed.
+\end{itemize}
+
 %====================================================================
 \section{Placing the steps}\label{sec:steps}
 
@@ -581,8 +602,8 @@ Technique & Source & History? & In motion \\
 Light samples at a coarser detail (cone/LOD) & \cite{schneider2015,schneider2017} & no & holds; \S\ref{sec:measure} \\
 Depth weights that ignore what is behind an opaque cloud & \cite{bauer2019}, \S\ref{sec:measure} & no & holds \\
 RCAS weaker, or its denoise path & \cite{amdfsr1} & no & 1-px noise only \\
-Distance-bound empty-space skipping & \cite{schneider2017,schneider2023} & no & holds \\
-$\sqrt{t}$ step growth, analytic integral & \cite{schneider2023,hillaire2016} & no & holds; far banding risk \\
+Distance-bound empty-space skipping & \cite{schneider2017,schneider2023} & no & holds; far clear-air skip tried, no gain (\S\ref{sec:applied2}) \\
+$\sqrt{t}$ step growth, analytic integral & \cite{schneider2023,hillaire2016} & no & holds; applied as a far step gain (\S\ref{sec:applied2}) \\
 Static jitter beyond a distance & \cite{schneider2023} & no & less flicker; fixed pattern \\
 Cheaper light once opaque & \cite{schneider2015} & no & holds \\
 Air from tables & \cite{hillaire2020} & no & holds; 1\,ms of the gas giant's 81 \\

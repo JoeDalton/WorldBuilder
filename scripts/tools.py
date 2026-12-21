@@ -7,6 +7,8 @@ camera maths. Nothing here draws a world: that is
 from __future__ import annotations
 
 import argparse
+import ast
+import dataclasses
 import math
 import sys
 import time
@@ -159,6 +161,14 @@ def add_quality_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--msaa", type=int, default=None, choices=(0, 2, 4, 8, 16), help="samples"
     )
+    parser.add_argument(
+        "--set",
+        action="append",
+        default=[],
+        metavar="SECTION.KNOB=VALUE",
+        help="one knob over the presets, e.g. clouds.march_steps=48 or "
+        "clouds.march_block=(2,2) (a Python literal); repeatable",
+    )
     parser.add_argument("--fxaa", action="store_true", help="FXAA over the view")
     parser.add_argument(
         "--fsr", action="store_true", help="upscale with FSR 1 (else bilinear)"
@@ -195,7 +205,38 @@ def settings_from_args(args: argparse.Namespace) -> WorldSettings:
     for name, value in render.items():
         if value is not None:
             settings = settings.with_value("render", name, value)
+    for item in getattr(args, "set", None) or []:
+        settings = _set_knob(settings, item)
     return settings
+
+
+def _set_knob(settings: WorldSettings, item: str) -> WorldSettings:
+    """:returns: *settings* with ``--set``'s ``SECTION.KNOB=VALUE`` applied
+    (VALUE a Python literal, a choice's label, else the text). Exits on an
+    unknown knob or a value the settings would not take (a typo must not
+    measure the preset as if it were the change); a number out of the
+    knob's range is clamped, with a warning."""
+    key, sep, text = item.partition("=")
+    section, dot, name = key.partition(".")
+    current = getattr(settings, section, None) if section in SECTIONS else None
+    fields = {f.name: f for f in dataclasses.fields(current)} if current else {}
+    if not (sep and dot) or name not in fields:
+        sys.exit(f"--set {item!r}: not a SECTION.KNOB=VALUE of the settings")
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        value = text
+    knob = fields[name].metadata.get("knob")
+    choices = getattr(knob, "choices", None) or {}
+    wanted = choices.get(value, value) if isinstance(value, str) else value
+    changed = settings.with_value(section, name, value)
+    got = getattr(getattr(changed, section), name)
+    if got != wanted:
+        numeric = isinstance(wanted, (int, float)) and not isinstance(wanted, bool)
+        if not (numeric and getattr(knob, "range", None)):
+            sys.exit(f"--set {item!r}: the settings would keep {got!r}")
+        print(f"--set {item!r}: clamped to {got!r}", file=sys.stderr)
+    return changed
 
 
 def quat_from_axes(x, y, z) -> LQuaternionf:

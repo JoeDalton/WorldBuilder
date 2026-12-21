@@ -1091,6 +1091,18 @@ def steps_over(segment: ArrayLike, min_step: float, growth: float) -> float:
     return n
 
 
+def far_gain(t: float, reach: float, gain: float) -> float:
+    """How much longer the march's step is *t* metres along the ray than
+    the budget makes it (``farGain``): 1 to *reach*, *gain* past twice it,
+    linear between. The budget's stretch is counted without it, so a ray's
+    steps only lengthen: its near steps stay as they were, its far ones
+    (where the shapes have faded to their mean) take fewer samples.
+    """
+    if math.isinf(reach):
+        return 1.0
+    return 1.0 + (gain - 1.0) * min(max((t - reach) / reach, 0.0), 1.0)
+
+
 def step_scale(
     segments: ArrayLike, min_step: float, growth: float, budget: int
 ) -> float:
@@ -1130,6 +1142,8 @@ def march_steps(
     budget: int,
     jitter: float = 0.5,
     split: float = math.inf,
+    reach: float = math.inf,
+    gain: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
     """The samples the march takes along a ray, as the shader takes them
     (before it stops at an opaque cloud).
@@ -1138,6 +1152,8 @@ def march_steps(
     :param jitter: where in its step each sample lies, [0, 1)
     :param split: where the near range ends, metres: each range has the
         budget (:func:`step_scales`)
+    :param reach: where the steps start growing *gain* times longer
+        (:func:`far_gain`; the shader's ``nearReach``), metres
     :returns: (t, dt): each sample's distance and the length it stands for
     """
     scales = step_scales(segments, min_step, growth, budget, split)
@@ -1150,7 +1166,11 @@ def march_steps(
         a = t0
         while a < t1 and len(ts) < cap:
             k = scales[0] if a < split else scales[1]
-            dt = min(k * max(min_step, a * growth), least, t1 - a)
+            dt = min(
+                k * max(min_step, a * growth * far_gain(a, reach, gain)),
+                least,
+                t1 - a,
+            )
             ts.append(a + dt * jitter)
             dts.append(dt)
             a += dt
@@ -1181,6 +1201,8 @@ def march_ray(
     extinction_at: Callable[[float], float],
     jitter: float = 0.5,
     split: float = math.inf,
+    reach: float = math.inf,
+    gain: float = 1.0,
 ) -> tuple[float, int]:
     """One ray's march as the shader runs it: the steps of :func:`march_steps`,
     whatever the light already spent (a step lengthened by it made the steps'
@@ -1201,7 +1223,11 @@ def march_ray(
         a = t0
         while a < t1 and samples < cap and transmittance > OPAQUE:
             k = scales[0] if a < split else scales[1]
-            dt = min(k * max(min_step, a * growth), least, t1 - a)
+            dt = min(
+                k * max(min_step, a * growth * far_gain(a, reach, gain)),
+                least,
+                t1 - a,
+            )
             samples += 1
             alpha = 1.0 - 2.0 ** (-extinction_at(a + dt * jitter) * dt)
             transmittance *= 1.0 - alpha
@@ -2433,6 +2459,7 @@ class CloudMarch:
         # uSplit: where the march's near step budget ends (cloud_march.glsl's
         # two budgets, kept from the split cameras' two ranges): 0, one range.
         self._split = filled(PTA_float, 1)
+        self._far_gain = filled(PTA_float, 1)
         self._frame = filled(PTA_int, 1)
         # Lightning's flashes (set_flashes): the flash pass's
         # (cloud_flash_pass.glsl: planet frame, as the march's camPos) and
@@ -2512,6 +2539,7 @@ class CloudMarch:
             "uPixelAngle": 0.001,
             "uCloudDebug": 0,
             "uMarchSteps": self._steps,
+            "uFarStepGain": self._far_gain,
             "uLightRefresh": self._light_refresh,
             "uSplit": self._split,
             "uMinStep": min(min_step(f.field) for f in self._genera),
@@ -2770,6 +2798,7 @@ class CloudMarch:
 
     def _apply_live(self, settings: CloudSettings) -> None:
         self._steps[0] = int(settings.march_steps)
+        self._far_gain[0] = float(settings.far_step_gain)
         self._light_refresh[0] = LVecBase2f(
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),
