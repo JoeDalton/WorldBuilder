@@ -151,9 +151,13 @@ def test_presets_order_their_cost(section):
         assert values == sorted(values), (name, values)
 
 
-def test_high_clouds_are_the_authored_types():
+def test_high_clouds_at_lighting_1_are_the_authored_types():
+    """HIGH's lighting is 1.5 (performance.md §51): the authored types' sun
+    march is HIGH's at 1."""
     spec = PRESETS[CloudType.CONVECTIVE]
-    assert with_settings(spec, CloudSettings.preset(QualityLevel.HIGH)) is spec
+    high = CloudSettings.preset(QualityLevel.HIGH)
+    assert with_settings(spec, replace(high, march_scale=1.0)) is spec
+    assert with_settings(spec, high) is not spec
 
 
 def test_lower_presets_drop_terrain_detail():

@@ -218,7 +218,7 @@ class CloudSettings(QualitySettings):
     """
 
     march_steps: int = knob(
-        64,
+        96,
         "Raymarch steps",
         unit="steps",
         range=(8, 256),
@@ -249,7 +249,7 @@ class CloudSettings(QualitySettings):
         "in 4 (raymarch only).",
     )
     march_scale: float = knob(
-        1.0,
+        1.5,
         "Lighting",
         unit="x",
         range=(0.25, 2.0),
@@ -342,10 +342,10 @@ class CloudSettings(QualitySettings):
     # The sun march carries the clouds' form, so it is stepped gently.
     PRESETS: ClassVar = {
         QualityLevel.LOW: {
-            "march_scale": 4.0 / 9.0,
+            "march_scale": 1.0,
             "shell_octaves": (4, 3, 3, 2),
             "reflected": False,
-            "march_steps": 24,
+            "march_steps": 32,
             "march_block": (4, 4),
             "weather_nimbostratus": False,
             "lightning_light": False,
@@ -353,19 +353,17 @@ class CloudSettings(QualitySettings):
             "genera": "convective",
         },
         QualityLevel.MID: {
-            "march_scale": 2.0 / 3.0,
+            "march_scale": 1.0,
             "shell_octaves": (4, 4, 3, 3),
-            "march_steps": 40,
+            "march_steps": 64,
             "march_block": (4, 4),
             "weather_nimbostratus": False,
             "light_refresh_growth": 1.6,
             "genera": "convective",
         },
         QualityLevel.ULTRA: {
-            "march_scale": 1.5,
             "shell_octaves": (4,),
-            "march_steps": 96,
-            "march_block": (2, 2),
+            "march_steps": 128,
             "light_refresh_growth": 1.25,
             "genera": "all",
         },

@@ -42,8 +42,8 @@ Controls (AZERTY; the keys are where they are for the left hand)::
     R / END    back to the start
     F1 - F5, F7, F8   cycle terrain, atmosphere, sky, clouds, ocean, shadows,
                models quality;  F6 all
-    B          cycle the clouds: LOW, MID, HIGH, ULTRA as today, then the
-               sweep's proposals LOW*, MID*, HIGH*, ULTRA* (performance.md §51)
+    B          cycle the clouds: LOW, MID, HIGH, ULTRA, then the presets
+               before the knob sweep LOW-, MID-, HIGH-, ULTRA- (performance.md §51)
     F9         cycle the render scale: native, FSR 1's modes (0.77 to 0.5),
                ultra performance (0.33)
     F10        FSR 1 on / off (else bilinear)
@@ -151,23 +151,19 @@ QUALITY_KEYS = (
     ("f8", "models"),
 )
 QUALITY_ALL_KEY = "f6"
-#: B cycles the clouds through these: today's presets, then the ones
-#: proposed by the knob sweep (performance.md §51), "*" (name, the preset
-#: they start from, the knobs changed). The rest of the settings stay.
+#: B cycles the clouds through these: the presets, then the ones before the
+#: knob sweep (performance.md §51), "-" (name, the preset they start from,
+#: the knobs changed). The rest of the settings stay.
 CLOUD_CANDIDATES_KEY = "b"
 CLOUD_CANDIDATES = (
     ("low", "low", {}),
     ("mid", "mid", {}),
     ("high", "high", {}),
     ("ultra", "ultra", {}),
-    ("low*", "low", {"march_block": (4, 4), "march_steps": 32, "march_scale": 1.0}),
-    ("mid*", "mid", {"march_block": (4, 4), "march_steps": 64, "march_scale": 1.0}),
-    ("high*", "high", {"march_block": (4, 2), "march_steps": 96, "march_scale": 1.5}),
-    (
-        "ultra*",
-        "ultra",
-        {"march_block": (4, 2), "march_steps": 128, "march_scale": 1.5},
-    ),
+    ("low-", "low", {"march_steps": 24, "march_scale": 4.0 / 9.0}),
+    ("mid-", "mid", {"march_steps": 40, "march_scale": 2.0 / 3.0}),
+    ("high-", "high", {"march_steps": 64, "march_scale": 1.0}),
+    ("ultra-", "ultra", {"march_block": (2, 2), "march_steps": 96}),
 )
 
 
@@ -778,7 +774,10 @@ class WorldDemo(ShowBase):
         self._cloud_candidate = index
         self._set_settings(cloud_candidate(self.settings, index))
         name, _, knobs = CLOUD_CANDIDATES[index]
-        changed = " ".join(f"{k}={v}" for k, v in knobs.items())
+        changed = " ".join(
+            f"{k}={v:.3g}" if isinstance(v, float) else f"{k}={v}"
+            for k, v in knobs.items()
+        )
         print(f"clouds: {name} {changed}".rstrip())
 
     def _cycle_all_quality(self) -> None:

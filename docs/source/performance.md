@@ -3524,6 +3524,13 @@ look columns count the clouds they lack, not their quality.
 - Not measured: knobs together (each is alone here), other poses for the
   noise, the light volume's bake.
 
+**Applied as the presets** (2026-12-21): LOW 4 x 4, 32 steps, lighting 1;
+MID 4 x 4, 64, 1; HIGH 4 x 2, 96, 1.5; ULTRA 4 x 2, 128, 1.5 (the other
+knobs as they were). Expected from the table, each knob's change added:
+LOW about 0.7 ms, MID 1.6, HIGH 2.2, ULTRA 2.4 (5.0 before); not yet
+measured together. `demo_world.py`'s B key cycles them and the presets
+before ("-").
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

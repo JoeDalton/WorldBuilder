@@ -178,16 +178,17 @@ prominences' march on its own pixels near the sun.
 
 The low clouds are raymarched at every preset: `march_steps` is its most
 steps a ray, `march_block` the share of the view's pixels it traces a frame
-(one in 16, 4 × 4, at LOW and MID; one in 8, 4 × 2, at HIGH; one in 4, 2 × 2,
-at ULTRA), `shell_octaves` the noise octaves per distance band of the march
+(one in 16, 4 × 4, at LOW and MID; one in 8, 4 × 2, at HIGH and ULTRA: steps
+buy more look a millisecond than a finer block, performance.md §51),
+`shell_octaves` the noise octaves per distance band of the march
 and `octave_bands` how many bands before the deck's far field takes over.
 
 | Id | Label | Applies | Range or choices | LOW | MID | HIGH | ULTRA |
 |---|---|---|---|---|---|---|---|
-| `march_steps` | Raymarch steps | live | 8 to 256 steps | 24 | 40 | 64 | 96 |
+| `march_steps` | Raymarch steps | live | 8 to 256 steps | 32 | 64 | 96 | 128 |
 | `far_step_gain` | Far step gain | live | 1 to 6 | 3 | 3 | 3 | 3 |
-| `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Half |
-| `march_scale` | Lighting | live | 0.25 to 2 x | 0.44 | 0.67 | 1 | 1.5 |
+| `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Eighth (4 x 2) |
+| `march_scale` | Lighting | live | 0.25 to 2 x | 1 | 1 | 1.5 | 1.5 |
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
 | `octave_bands` (advanced) | Detail distance | rebuild | 1 to 6 bands | 4 | 4 | 4 | 4 |
 | `reflected` | In reflections | live | on / off | off | on | on | on |

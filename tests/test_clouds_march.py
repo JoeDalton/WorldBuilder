@@ -711,9 +711,10 @@ def test_the_settings_name_a_block():
 
 def test_the_presets_blocks():
     assert CloudSettings.preset(QualityLevel.LOW).march_block == (4, 4)
-    # HIGH traces an eighth (4 x 2), ULTRA a quarter (2 x 2), MID a sixteenth
+    # HIGH and ULTRA trace an eighth (4 x 2: a quarter cost 1.1 ms more for
+    # little, performance.md §51), MID a sixteenth
     assert CloudSettings().march_block == (4, 2)
-    assert CloudSettings.preset(QualityLevel.ULTRA).march_block == (2, 2)
+    assert CloudSettings.preset(QualityLevel.ULTRA).march_block == (4, 2)
     assert CloudSettings.preset(QualityLevel.MID).march_block == (4, 4)
 
 

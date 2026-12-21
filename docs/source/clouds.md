@@ -1213,7 +1213,8 @@ that drifted by 1 ms; the crossings sorted among the segments cost
 
 The raymarch draws the low clouds at every quality preset; the presets set
 its resolution and steps (`march_block`: one pixel in 16 traced a frame at LOW
-and MID, one in 8 at HIGH, one in 4 at ULTRA; `march_steps` 24, 40, 64, 96).
+and MID, one in 8 at HIGH and ULTRA; `march_steps` 32, 64, 96, 128; chosen
+from the knob sweep, performance.md §51).
 
 **The sea's reflection** sees the decks (`deck.deck_nodes`): one sphere a
 genus at its slab's middle, shaded by `cloud.frag` as that genus

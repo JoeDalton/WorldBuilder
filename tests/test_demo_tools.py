@@ -91,7 +91,7 @@ def test_set_overrides_one_knob_over_the_preset():
     settings = tools.settings_from_args(args)
     assert settings.clouds.far_step_gain == 2.0
     assert settings.clouds.march_block == (4, 4)
-    assert settings.clouds.march_steps == 96  # the preset's, untouched
+    assert settings.clouds.march_steps == 128  # the preset's, untouched
 
 
 def test_set_refuses_an_unknown_knob():
@@ -134,20 +134,37 @@ def test_set_takes_a_choice_label():
     assert tools.settings_from_args(args).clouds.march_block == (2, 2)
 
 
-def test_b_cycles_the_clouds_through_todays_and_the_proposed_presets():
+def test_b_cycles_the_clouds_through_the_presets_and_those_before():
     import demo_world
     from world_builder.settings import WorldSettings
 
     names = [name for name, _, _ in demo_world.CLOUD_CANDIDATES]
-    assert names == ["low", "mid", "high", "ultra", "low*", "mid*", "high*", "ultra*"]
+    assert names == ["low", "mid", "high", "ultra", "low-", "mid-", "high-", "ultra-"]
     base = WorldSettings.preset("high")
     today = demo_world.cloud_candidate(base, names.index("ultra"))
     assert today.clouds == WorldSettings.preset("ultra").clouds
-    proposed = demo_world.cloud_candidate(base, names.index("ultra*")).clouds
-    assert (proposed.march_block, proposed.march_steps, proposed.march_scale) == (
-        (4, 2),
-        128,
+    before = demo_world.cloud_candidate(base, names.index("ultra-")).clouds
+    assert (before.march_block, before.march_steps, before.march_scale) == (
+        (2, 2),
+        96,
         1.5,
     )
-    assert proposed.genera == WorldSettings.preset("ultra").clouds.genera
+    assert before.genera == WorldSettings.preset("ultra").clouds.genera
     assert demo_world.cloud_candidate(base, 0).terrain == base.terrain
+
+
+def test_the_presets_are_the_sweeps():
+    """performance.md §51's proposals: (block, steps, lighting)."""
+    from world_builder.settings import WorldSettings
+
+    got = {
+        level: (c.march_block, c.march_steps, c.march_scale)
+        for level in ("low", "mid", "high", "ultra")
+        for c in [WorldSettings.preset(level).clouds]
+    }
+    assert got == {
+        "low": ((4, 4), 32, 1.0),
+        "mid": ((4, 4), 64, 1.0),
+        "high": ((4, 2), 96, 1.5),
+        "ultra": ((4, 2), 128, 1.5),
+    }
