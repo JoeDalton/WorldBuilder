@@ -141,7 +141,7 @@ void cloudSunAndSky(int atmo, vec3 camera, vec3 p, out vec3 sunlight, out vec3 s
 //                optical depth toward the sun from p (cloudSunDepth; needed
 //                only with shading > 0)
 vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
-                       float density, vec3 V, float shading, float farCoverage,
+                       float density, float phase, float shading, float farCoverage,
                        vec3 sunlight, vec3 skylight, vec3 twilight, vec3 weather) {
     if ((uCloudDebug & 1) != 0) shading = 0.0;
     float sunVisibility = shading > 0.0 ? exp2(-sunDepth) : 1.0;
@@ -221,7 +221,6 @@ vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
     octaveShadowing *= fade;
     float ambient = skyStrength * skyReach + fill;
 
-    float phase = phaseFunction(f, dot(sunDir, -V));
     // The lit air above a cloud in the planet's shadow (cloudTwilight): light
     // from the sky, so neither phase-weighted nor self-shadowed, and reaching
     // the underside as the sky's does. This is what spreads the terminator
@@ -240,12 +239,23 @@ vec3 cloudRadianceFrom(int genus, float sunDepth, Field f, vec3 p,
 // sample's level): one path for every genus, its far table its own, its sun
 // depth from the one light volume (whose depth beyond its window, its
 // farShadow, is the deeper clouds' shadow on it).
-vec3 cloudRadianceAt(int genus, Field f, vec3 p, float density, vec3 V, float shading,
+vec3 cloudRadianceAt(int genus, Field f, vec3 p, float density, float phase, float shading,
                      float farCoverage, vec3 sunlight, vec3 skylight,
                      vec3 twilight, vec3 weather) {
+    // The raymarch's, past the middle of the shapes' fade (shading 0.5,
+    // footprint ~0.35): the far table's light alone, with no sun depth read
+    // (performance.md §52). Not the sheets': their sun terms are the table's
+    // at every distance, and the read also gives their sky terms (the
+    // column's grey under an overcast), which would switch at once here. Not
+    // the deck's: its shading has a ramp of its own.
+#ifdef CLOUD_MAP_LIGHTING
+    if (shading < 0.5 && f.recipe == 0) {
+        shading = 0.0;
+    }
+#endif
     float sunDepth = shading > 0.0 && (uCloudDebug & 1) == 0
                    ? cloudSunDepth(f, p, weather) : 0.0;
-    return cloudRadianceFrom(genus, sunDepth, f, p, density, V, shading,
+    return cloudRadianceFrom(genus, sunDepth, f, p, density, phase, shading,
                              farCoverage, sunlight, skylight, twilight, weather);
 }
 

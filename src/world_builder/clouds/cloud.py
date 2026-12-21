@@ -183,6 +183,8 @@ class CloudSettings(QualitySettings):
     :ivar far_step_gain: how much longer the raymarch's steps grow where
         the clouds' shapes have faded to their mean (past twice the march's
         ``nearReach``, ramped in from it). Live
+    :ivar far_step_start: where that growth begins, as a share of
+        ``nearReach``. Live
     :ivar march_block: the view's pixels per raymarched pixel, (across,
         up): the march traces one pixel of each block a frame, in turn
         (``march.block_order``). Live
@@ -232,6 +234,14 @@ class CloudSettings(QualitySettings):
         help="How much longer the raymarch's steps grow where the clouds' "
         "shapes fade to their mean (past nearReach): fewer far samples, the "
         "same budget.",
+    )
+    far_step_start: float = knob(
+        1.0,
+        "Far step start",
+        range=(0.1, 1.0),
+        help="Where the raymarch's longer far steps begin, as a share of the "
+        "distance where the clouds' shapes fade to their mean (nearReach): "
+        "lower, fewer samples, the shapes there sampled coarser.",
     )
     march_block: tuple[int, int] = knob(
         (4, 2),

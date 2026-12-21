@@ -1188,7 +1188,7 @@ def test_the_shader_grows_the_far_steps():
     assert "float farGain(float t, float reach)" in text
     # one divide, no (t - reach) / reach: NaN for an infinite reach
     assert "clamp(t / reach - 1.0, 0.0, 1.0)" in text
-    assert text.count("farGain(a, skipReach)") == 2  # both loops
+    assert text.count("farGain(a, skipReach * uFarStepStart)") == 2  # both loops
     assert CloudSettings().far_step_gain == 3.0
 
 
@@ -1205,3 +1205,73 @@ def test_a_ray_through_clear_air_takes_fewer_samples_with_the_far_gain():
     _, before = march_ray([(500.0, 1.2e5)], 50.0, 0.01, 64, clear)
     _, after = march_ray([(500.0, 1.2e5)], 50.0, 0.01, 64, clear, reach=2e4, gain=3.0)
     assert after < before
+
+
+def test_debug_bit_2_drops_the_local_sun_steps():
+    text = (SHADER.parent / "cloud_field.glsl").read_text()
+    sun_depth = text[text.index("float cloudSunDepth(Field f") :]
+    sun_depth = sun_depth[: sun_depth.index("\n}\n")]
+    assert "(uCloudDebug & 2) != 0" in sun_depth
+    assert "Bit 2 is free" not in text
+
+
+def _body(text: str, start: str) -> str:
+    """The braces' contents of the first block opening at *start*."""
+    i = text.index(start)
+    i = text.index("{", i)
+    depth = 0
+    for j in range(i, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[j], 0)
+        if depth == 0:
+            return text[i : j + 1]
+    raise ValueError(start)
+
+
+def test_the_phase_is_taken_once_per_ray():
+    shading = (SHADER.parent / "cloud_shading.glsl").read_text()
+    assert "phaseFunction(" not in _body(shading, "vec3 cloudRadianceFrom(")
+    march = SHADER.read_text()
+    for loop in ("while (alone && a < seg.y", "while (!alone && a < seg.y"):
+        body = _body(march, loop)
+        # only where the field changes (a new genus or level): an array of a
+        # phase per genus cost 0.3 ms at the ground (local memory)
+        changed = _body(body, "if (layer != current)")
+        assert body.count("phaseFunction(") == changed.count("phaseFunction(") == 1
+
+
+def test_the_sky_rides_on_the_near_read():
+    field = (SHADER.parent / "cloud_field.glsl").read_text()
+    sun_depth = _body(field, "float cloudSunDepth(Field f, vec3 p, vec3 weather)")
+    sky = sun_depth.index("cloudSkyDepth = cloudLightAt(")
+    assert "localSteps > 0" in sun_depth[max(0, sky - 200) : sky]
+    near = _body(field, "float cloudLightSunDepth(")
+    assert "cloudSkyDepth" in near  # taken from the near read when nearAt == p
+
+
+def test_the_sky_globals_are_declared_before_the_sun_read_sets_them():
+    """GLSL needs a global declared above its first use: every shader that
+    includes cloud_field.glsl (the sky's bakes too) failed to compile."""
+    field = (SHADER.parent / "cloud_field.glsl").read_text()
+    first_use = field.index("float cloudLightSunDepth(")
+    # and outside CLOUD_MAP_LIGHTING: cloud_shading.glsl reads them always
+    guard = field.rfind("#ifdef CLOUD_MAP_LIGHTING", 0, first_use)
+    assert field.index("float cloudSkyDepth = 0.0;") < guard
+    assert field.index("float cloudSkyDepth = 0.0;") < first_use
+    assert field.index("float cloudSkyHeld = 0.0;") < first_use
+
+
+def test_the_far_steps_can_start_earlier():
+    text = SHADER.read_text()
+    assert CloudSettings().far_step_start == 1.0
+    assert "uniform float uFarStepStart;" in text
+
+
+def test_past_the_fades_middle_the_far_table_lights_alone():
+    shading = (SHADER.parent / "cloud_shading.glsl").read_text()
+    at = _body(shading, "vec3 cloudRadianceAt(")
+    # no sun depth read: the table's light; the march's alone (the deck's
+    # shading has its own ramp) and not the sheets', whose sun terms are the
+    # table's anyway and whose sky terms the read still sets
+    cut = "#ifdef CLOUD_MAP_LIGHTING\n    if (shading < 0.5 && f.recipe == 0) {"
+    assert cut in at
+    assert "65536" not in shading and "131072" not in shading

@@ -3530,6 +3530,66 @@ LOW about 0.7 ms, MID 1.6, HIGH 2.2, ULTRA 2.4 (5.0 before); not yet
 measured together. `demo_world.py`'s B key cycles them and the presets
 before ("-").
 
+## 52. Cheaper cloud light, earlier far steps (#97, 2026-12-21)
+
+**What the light costs.** The method and the table:
+[frame_profile.md](frame_profile.md), "The light's parts". At HIGH's
+grazing poses the light is 0.8 ms of the march's 2.1-2.5, 0.7 of it the
+sun depth: the light volume's reads (near and window end) and, near, the
+local steps. The phase, powder and tables are 0.1 ms. So the reads are the
+lever, not the arithmetic.
+
+**What came off the light** (HIGH / ULTRA, ms of the march, two runs each,
+before → after):
+
+| pose | HIGH | ULTRA |
+|---|---|---|
+| graze20 | 2.45 → 2.32 | 3.34 → 3.20 |
+| graze30 | 2.13 → 2.05 | 3.11 → 2.96 |
+| limb | 0.94 → 0.93 | 1.86 → 1.80 → 1.40 (far table) |
+| ground | 1.64 → 1.66 | 3.02 → 3.05 |
+| in_clouds | 0.87 → 0.86 | 1.40 → 1.39 |
+
+- **Exact** (the phase once per ray and genus, the sky's depth from the sun's
+  read): 0.08-0.15 ms at the grazing poses, nothing near. The look at 8 poses
+  (the 5 above, radii3, the user's and the ice body's terminator,
+  2560×1440): at most 0.04 % of the pixels more than 4 levels off, the
+  run-to-run floor. Noise at the user's pose unchanged (still 0.396, flicker
+  0.362, turning 1.033 against 0.388, 0.362, 1.034). A first version kept a
+  phase per genus in an array: ground +20 %, in_clouds +15 % (a dynamically
+  indexed array goes to local memory), replaced.
+- **The far table alone past half the shapes' fade** (kept, no knob): 0.40
+  ms at ULTRA's limb, 0.03 at HIGH's, nothing elsewhere (the far range is
+  short at the grazing poses' 4×2 block). Look at most 0.061 % (ground),
+  noise +2 %, 0 %, −1 %. The final review found it also switched the sky
+  terms (the column's grey, its reach) at once, which the sheets show
+  unmasked, and cut the deck at its own ramp's 0.12: now the march's only
+  and not the sheets'. The same 1.43 ms at ULTRA's limb, the look at most
+  0.094 % (the user's pose), noise +2 %, 0 %, −3 %.
+- **Reusing the sun depth within half a light volume texel** (dropped): at
+  most 0.05 ms, under the 0.1 ms gate, and the look moved: 7.2 % of the
+  pixels at ground, 12.7 % at the user's pose, 9.4 % at the terminator.
+
+**The far steps from an earlier distance** (`far_step_start`, the far
+gain's start as a share of `nearReach`; kept at 1). Against 1, march ms
+(two runs each), the share of the pixels more than 4 levels off, noise at
+the user's pose (still, flicker, turning; 0.388, 0.362, 1.034 at 1):
+
+| start | HIGH graze20 | HIGH graze30 | ULTRA graze20 | ULTRA graze30 | look graze20 | look graze30 | noise |
+|---|---|---|---|---|---|---|---|
+| 1 | 2.32 | 2.03 | 3.26 | 3.00 | | | |
+| 0.5 | 1.84 (−21 %) | 1.48 (−27 %) | 2.82 | 2.17 | 1.4 % | 6.3 % | 0.387 0.362 1.037 |
+| 0.35 | 1.68 (−28 %) | 1.41 (−31 %) | 2.57 | 2.01 | 4.4 % | 17.3 % | 0.380 0.362 1.019 |
+| 0.27 | 1.60 (−31 %) | 1.40 (−31 %) | 2.40 | 1.93 | 17.1 % | 19.6 % | 0.394 0.362 1.007 |
+
+The limb, ground and in_clouds poses move by at most 2 %; the other poses'
+look stays under 0.5 % (the terminator 0.14-0.48 %). What changes at 30 km
+up is the near deck in the view's lower third, 30-80 km away: its bright
+tops turn greyer and softer (−8.5 levels where they change at 0.5), the
+longer steps sampling their thin lit skin less often. The gate (under 2 %
+at every pose) fails at every value, so every preset keeps 1; the knob
+stays, live, to compare.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

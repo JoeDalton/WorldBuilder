@@ -119,7 +119,8 @@ void main() {
     }
     vec3 sunlight, skylight, twilight;
     cloudSunAndSky(uOwnAtmosphere, camPos, samplePos, sunlight, skylight, twilight);
-    vec3 colour = cloudRadianceAt(uDeckGenus, f, samplePos, density, V, shading,
+    float phase = phaseFunction(f, dot(sunDir, -V));
+    vec3 colour = cloudRadianceAt(uDeckGenus, f, samplePos, density, phase, shading,
                                   farCoverage, sunlight, skylight, twilight,
                                   genusWeatherAt(uDeckGenus, normalize(samplePos)).gba);
     // No air of its own planet in front of the cloud: it keeps its own colour

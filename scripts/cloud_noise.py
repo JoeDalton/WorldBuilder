@@ -146,6 +146,9 @@ def main() -> None:
     parser.add_argument("--out", default="cloud_noise", help="crop directory")
     parser.add_argument("--size", default="2560 1440", help='"width height"')
     parser.add_argument("--offscreen", action="store_true")
+    parser.add_argument(
+        "--cloud-debug", type=int, default=0, help="PlanetClouds.set_debug bits"
+    )
     args = parser.parse_args()
     tools.window_config("Cloud noise", args.size, args.offscreen, vsync=False)
     demo = WorldDemo(
@@ -160,6 +163,9 @@ def main() -> None:
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    for planet in demo.planets:
+        if planet.clouds is not None:
+            planet.clouds.set_debug(args.cloud_debug)
     body = next((b for b in demo.planets if b.name == args.body), demo.home)
     demo.place_camera(*args.at, body)
     tools.settle(demo, 120.0)

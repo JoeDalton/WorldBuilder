@@ -267,6 +267,27 @@ The second plan (its results: \texttt{docs/source/performance.md} \S50), on
   0.7 optical depth: 22.7 to 21.4\,ms, 0.46\,\% of the pixels changed.
 \end{itemize}
 
+\subsection{Applied (3)}\label{sec:applied3}
+
+The third plan (its results: \texttt{docs/source/performance.md} \S52), on 2026-12-21, sought
+a cheaper light and earlier far steps. Measured as in the second.
+\begin{itemize}
+\item \textbf{The light is its reads.} At HIGH's grazing poses the light is 0.8\,ms of the
+  march's 2.1--2.5, 0.7 of it the light volume's reads; the phase, powder and tables are
+  0.1\,ms.
+\item \textbf{Exact savings.} The phase once per ray and genus, and the sky's depth from the
+  sun's read: 0.08--0.15\,ms at the grazing poses, the look within the run-to-run floor. A phase
+  per genus kept in an array cost 15--20\,\% near (local memory) and was replaced.
+\item \textbf{The far table alone past half the shapes' fade}: 0.40\,ms at ULTRA's limb,
+  nothing at the grazing poses, under 0.1\,\% of the pixels changed. Kept, except for the
+  sheets, whose sky terms come from the same read.
+\item \textbf{Reusing the sun depth within half a light volume texel}, a spatial cousin of
+  Horizon's cheap light: under 0.05\,ms, up to 13\,\% of the pixels changed. Dropped.
+\item \textbf{The far steps from half the near reach or less}: 21--31\,\% of the march at
+  HIGH's grazing poses, but the near deck's lit tops turn greyer (6--20\,\% of the pixels).
+  Not kept.
+\end{itemize}
+
 %====================================================================
 \section{Placing the steps}\label{sec:steps}
 

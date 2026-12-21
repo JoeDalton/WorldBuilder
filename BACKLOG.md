@@ -420,7 +420,20 @@ then the default) is measured, not built. What is left:
   The near deck is grey with
   orange-pink tops, the band beyond it up to the horizon a flat, saturated,
   brighter orange, and the horizon itself pale pink: three lightings of one
-  deck. Not investigated. Suspects, in the order to check: the march's hand
+  deck. **Investigated 2026-12-21** (`terrain_shots.py --start 20.91 30.4
+  --at-body ice --at ... --cloud-time 222 --world-sun`, 1600 x 900, HIGH;
+  every lighting debug bit): the sun is 5 degrees below the camera's
+  horizon, 11 degrees off the view. (1) The near-to-far brightening is the
+  terminator itself: the ice body's radius is 1500 km, so the sun rises 3.8
+  degrees per 100 km toward it and the sunlight's slant through the air
+  shortens fast. The far tables light the near deck like the volume does
+  (bit 1: 133/78/77 against 124/86/84). (2) The edge is where the cumulus
+  shapes fade to their mean (footprint 0.15-0.6, from about 98 km at
+  1600 x 900): beyond it, an even orange with no shaded sides; near the
+  horizon the whole fade fits in a few rows, so it reads as a line. Bits
+  1024, 512, 16384, 8192 and 2048 move no edge. A fix is a far relief (the
+  "Shaped far tops" entry below) or a wider fade: a look call. The
+  suspects first listed, in the order they were checked: the march's hand
   over to the far tables (`detail` and `shading` fading over footprints
   0.15-0.6, the far averages by the sun's cosine, `deckLightCosMin`) against
   the near clouds' light volume, which disagree most where the sun's cosine
@@ -736,13 +749,20 @@ genera at LOW most (p99 6-8 levels still); the user judged it acceptable.
 far poses; a clear-air skip past `nearReach` saved nothing. Both start at
 `nearReach` (157 km cumulus, 784 km stratus at HIGH), past the grazing
 views' rays. What remains, and why it was not in the plan:
-- **The light, 15-40 % of the march** (one light-volume read, the sun and
-  sky terms, the phase at every lit sample): the largest part left. A
-  cheaper far light (the light once a few samples, past the 0.04 footprint)
-  needs its own look measurement.
-- **Far steps from an earlier distance** (the gain from the 0.04 footprint,
-  ~0.27 of `nearReach`, instead of `nearReach`): more saving, but the near
-  shapes' sampling changes; a look call.
+- **The light, 15-40 % of the march**: measured part by part (performance.md
+  §52): the light volume's reads are 0.7 of its 0.8 ms at HIGH's grazing
+  poses, the arithmetic 0.1. Done: the phase once per ray and genus, the
+  sky's depth from the sun's read, the far table alone past half the
+  shapes' fade (0.08-0.15 ms at the grazing poses, 0.46 at ULTRA's limb).
+  Tried and dropped: reusing a sun depth over half a light volume texel (no
+  gain, a visible change). Left: fewer reads near, i.e. a coarser light
+  volume far away or a second, far one; the next plan if wanted.
+- **Far steps from an earlier distance** (`far_step_start`, measured §52):
+  0.5-0.27 of `nearReach` is 21-31 % cheaper at HIGH's grazing poses, but
+  the near deck's bright tops go greyer and softer (6-20 % of the pixels at
+  30 km up), so the presets keep 1. A start that follows the deck's
+  thickness (the tops' lit skin), or shorter steps where a ray enters
+  cloud, might keep the saving without that.
 - **Lower trace resolution, or a longer block in motion**: both lean on
   history or blur (the review, §5-6).
 - **A far-cloud panorama impostor** (Harris): history at a coarse scale, a

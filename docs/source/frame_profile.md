@@ -257,3 +257,33 @@ pixels the march runs for, and the steps against the budget.
 | graze20 | 57 % | 0.41 |
 | graze30 | 50 % | 0.34 |
 | limb | 46 % | 0.18 |
+
+## The light's parts (2026-12-21)
+
+What each part of the clouds' light costs in the march: `frame_profile.py
+--offscreen --mid --pose graze20 graze30 limb ground in_clouds --parts clouds
+--gpu-passes --frames 60 --cloud-debug 256 1 2 1024 512 2048`, the new
+presets (§51), the second of two runs, ms of `cloud_march`. Each column is
+what the march saves with the bit: **light** 256 (all of it), **sun depth** 1
+(the volume's reads and the local steps; the far table everywhere instead),
+**local steps** 2, **window** 1024 (the window's far read), **maps** 512 (the
+shadow maps instead of the volume: negative, they cost more), **fade** 2048.
+
+| Pose | march | light | sun depth | local steps | window | maps | fade |
+|---|---|---|---|---|---|---|---|
+| HIGH graze20 | 2.45 | 0.83 | 0.71 | -0.01 | 0.20 | -0.06 | 0.01 |
+| HIGH graze30 | 2.13 | 0.83 | 0.72 | -0.01 | 0.14 | -0.01 | -0.02 |
+| HIGH limb | 0.94 | 0.13 | 0.05 | 0.01 | 0.02 | -0.05 | 0.00 |
+| HIGH ground | 1.64 | 0.24 | 0.19 | 0.08 | 0.05 | +0.03 | 0.00 |
+| HIGH in_clouds | 0.87 | 0.25 | 0.17 | 0.07 | 0.04 | +0.04 | 0.00 |
+| ULTRA graze20 | 3.34 | 0.92 | 0.82 | 0.07 | 0.15 | -0.25 | 0.03 |
+| ULTRA graze30 | 3.11 | 1.13 | 1.01 | 0.00 | 0.19 | -0.35 | 0.02 |
+| ULTRA limb | 1.86 | 0.56 | 0.45 | 0.01 | 0.08 | -0.03 | 0.00 |
+| ULTRA ground | 3.02 | 0.43 | 0.34 | 0.13 | 0.08 | +0.03 | 0.01 |
+| ULTRA in_clouds | 1.40 | 0.39 | 0.24 | 0.09 | 0.06 | +0.07 | 0.00 |
+
+The sun depth is most of the light (0.7 of 0.8 ms at HIGH's graze poses,
+1.0 of 1.1 at ULTRA's), and of it the window's read 0.13-0.22; the local
+steps only count near (ground, in_clouds: 0.07-0.13), as they stop at
+footprint 0.04. The shading's arithmetic (light less sun depth: phase,
+powder, far table, sky) is 0.1 ms.

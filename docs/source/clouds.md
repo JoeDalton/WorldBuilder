@@ -256,6 +256,24 @@ signature when broken:
   the full field (`noise.shadow_calibration`). Plain renormalisation leaves
   mean and spread too high: the march sees 1.65x the cloud and greys the tops
   in full sun.
+- **The light's cost** is the light volume's reads, not the arithmetic
+  ([performance.md §52](performance.md)), so three things spare reads:
+  - the phase is taken once per ray and genus, where the march reads a new
+    genus's field (the phase weights are per genus, the view direction per
+    ray), not per sample;
+  - when a sample takes no local sun steps, the sky's depth comes from the
+    same volume read as the sun's (its second channel), not a second read;
+  - past the middle of the shapes' fade (`shading` under 0.5, a feature's
+    footprint about 0.35) a sample takes the far table's light alone, with
+    no sun depth read: the same look (under 0.1 % of the pixels more than
+    4 levels off), 0.4 ms less at ULTRA's limb view. The raymarch's only,
+    and not the sheets': their sun terms are the table's at every distance
+    anyway, and the read also gives their sky terms (the column's grey
+    under an overcast), which would switch all at once there.
+
+  Reusing a sample's sun depth for the next ones within half a light
+  volume texel was tried and dropped: no gain, and a visible change at the
+  user's and the terminator's poses (up to 13 % of the pixels).
 
 Two rules of the billboards' lighting went with them: sampling the field on
 the quad's plane rather than mid-chord (overlapping quads otherwise disagreed
@@ -1293,7 +1311,11 @@ cloud). Here each pixel steps along its own ray:
   counted without it, so the near steps stay as they were and the steps
   reach any distance in no more samples (§50 of [performance.md](performance.md): 5-14 % of
   the march at HIGH's far poses, under 1 % of the pixels changed, on far
-  towers' edges). A step's
+  towers' edges). `CloudSettings.far_step_start` (1) moves where that
+  growth begins, as a share of `nearReach`; lower is 21-31 % cheaper at
+  HIGH's grazing poses but samples the near deck's bright tops too coarsely
+  (greyer and softer, 6-20 % of the pixels at 30 km up; §52 of
+  [performance.md](performance.md)), so every preset keeps 1. A step's
   length is its distance's alone: it no longer lengthens as the ray loses
   its light in a cloud. That made the steps' grid depend on what the samples
   found, and the visits' jitter no longer averaged out the contours where

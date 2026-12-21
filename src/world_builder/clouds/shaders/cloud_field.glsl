@@ -52,7 +52,8 @@ uniform samplerCube weatherMap;
 // march's window, 2048 no diffuse fade, 4096 no edge widening, 8192 a
 // recipe genus's own sun depth, not its table's, 16384 a far pixel's cover
 // the weather's coverage alone (no macro edges or thinning), 32768 no
-// empty-space skipping. (Bit 2 is free.)
+// empty-space skipping; 2 no local sun steps (the light volume's or the
+// maps' depth from the sample itself).
 uniform int   uCloudDebug;
 // The far clouds' averages, by the sun's cosine (x, from deckLightCosMin to
 // 1) and the weather's coverage (y): the deck's lighting
@@ -1663,6 +1664,13 @@ void lightChartCoords(vec4 chart[4], vec3 p, out vec2 t, out float s) {
     s = lightSliceAt(chart, r - chart[0].w);
 }
 
+// The clouds' optical depth straight up from the sample being lit, from a
+// light volume (its g), and how much the volume holds the sample (0: none,
+// the sky's light by the height ramp, cloud_shading.glsl's skyReach): set by
+// cloudSunDepth (or cloudLightSunDepth's near read) with the sun's depth, read and cleared by cloudRadianceFrom.
+float cloudSkyDepth = 0.0;
+float cloudSkyHeld = 0.0;
+
 #ifdef CLOUD_MAP_LIGHTING
 // The raymarch's light volume (clouds.light_volume: the genera's summed
 // depths): the atlas, its chart, on once whole.
@@ -1721,6 +1729,7 @@ vec2 cloudLightAt(sampler2D atlas, vec4 chart[4], vec3 p, out float keep) {
     return depths * (s > slices - 1.0 ? top : 1.0);
 }
 
+
 // The optical depth toward the sun (unit dir) from a point p of the slab, by
 // the light volume: the sun march's first localSteps steps through the field
 // itself (the nearby clouds' shape), then the volume's depth between where
@@ -1740,7 +1749,14 @@ float cloudLightSunDepth(Field f, sampler2D atlas, vec4 chart[4], vec3 p, vec3 d
     float reach = float(localSteps) * f.sunStepLength;
     vec3 nearAt = p + dir * reach;
     float keepNear;
-    float near = cloudLightAt(atlas, chart, nearAt, keepNear).r;
+    vec2 nearRead = cloudLightAt(atlas, chart, nearAt, keepNear);
+    float near = nearRead.r;
+    if (localSteps == 0) {
+        // nearAt is p: its sky depth is this read's (cloudSunDepth reads it
+        // apart only after local steps).
+        cloudSkyDepth = nearRead.g;
+        cloudSkyHeld = keepNear;
+    }
     float far = 0.0;
     float keepFar = 1.0;
     if ((uCloudDebug & 1024) == 0) {
@@ -1784,13 +1800,6 @@ float cloudLightSunDepth(Field f, sampler2D atlas, vec4 chart[4], vec3 p, vec3 d
 }
 #endif
 
-// The clouds' optical depth straight up from the sample being lit, from a
-// light volume (its g), and how much the volume holds the sample (0: none,
-// the sky's light by the height ramp, cloud_shading.glsl's skyReach): set by
-// cloudSunDepth with the sun's depth, read and cleared by cloudRadianceFrom.
-float cloudSkyDepth = 0.0;
-float cloudSkyHeld = 0.0;
-
 // The optical depth toward the sun from a cloud at p of genus field f (its
 // weather there given): from the light volume where the shader takes its
 // light from it (CLOUD_MAP_LIGHTING: the raymarch's, whose nodes it is bound
@@ -1803,6 +1812,9 @@ float cloudSunDepth(Field f, vec3 p, vec3 weather) {
     float held = 0.0;
     if (f.sunSteps > 0 && (uCloudDebug & 64) == 0) {
         int localSteps = min(f.sunSteps, MAP_LOCAL_STEPS);
+        if ((uCloudDebug & 2) != 0) {
+            localSteps = 0;  // no local sun steps (their cost)
+        }
 #ifdef CLOUD_RECIPES
         if (f.recipe != 0) {
             // A recipe genus has no local steps of its own (slabOpticalDepthCell):
@@ -1815,7 +1827,12 @@ float cloudSunDepth(Field f, vec3 p, vec3 weather) {
         if (cloudLightOn != 0 && (uCloudDebug & 512) == 0) {
             held = cloudLightSunDepth(f, cloudLight, cloudLightChart, p, sunDir, weather,
                                       localSteps, depth);
-            cloudSkyDepth = cloudLightAt(cloudLight, cloudLightChart, p, cloudSkyHeld).g;
+            // Without local steps the sun's near read was at p and gave the
+            // sky's depth too: one read fewer (most samples, past footprint
+            // 0.04).
+            if (localSteps > 0 && cloudLightLocal) {
+                cloudSkyDepth = cloudLightAt(cloudLight, cloudLightChart, p, cloudSkyHeld).g;
+            }
         } else {
             held = cloudMapSunDepth(f, p, sunDir, weather, localSteps, depth);
         }

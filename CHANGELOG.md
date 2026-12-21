@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 ### Added
+- **`CloudSettings.far_step_start`** ("Far step start", live, 0.1-1, default 1 at every preset): where the raymarch's longer far steps begin, as a share of `nearReach`. Measured at 0.5, 0.35 and 0.27: 21-31 % off the march at HIGH's grazing poses, but the near deck's bright tops go greyer and softer (6-20 % of the pixels at 30 km up), so the presets keep 1 ([performance.md §52](docs/source/performance.md)).
+- **Cheaper cloud light** ([performance.md §52](docs/source/performance.md), [clouds.md](docs/source/clouds.md#lighting)): the phase once per ray and genus, the sky's depth from the sun's light volume read, and the far table's light alone past half the shapes' fade (no sun depth read; the raymarch's cumulus-like genera only, not the sheets). 0.08-0.15 ms off the march at the grazing poses, 0.46 ms at ULTRA's limb; the look within the run-to-run floor. Reusing a sample's sun depth over half a texel was tried and dropped (no gain, a visible change).
+- **Debug bit 2: no local sun steps**, and the clouds' light measured part by part ([performance.md §52](docs/source/performance.md), [frame_profile.md](docs/source/frame_profile.md)): the volume's reads are 0.7 of the light's 0.8 ms at HIGH's far poses, the shading arithmetic 0.1.
+- **`terrain_shots.py --world-sun`**: the "at" pose keeps the world's own sun at the game time (`--cloud-time`), as `demo_world.py` shows it, instead of 210/35.
+- **Investigated: the deck's three lightings at the ice body's terminator** (BACKLOG.md): the brightening toward the sun is the terminator itself; the edge is where the cumulus shapes fade to their mean, squeezed near the horizon; the far tables agree with the light volume. No fix made: a far relief is a look call.
 - **Plan: cheaper cloud light, earlier far steps, the terminator's three lightings** ([docs/superpowers/plans/2026-12-21-cloud-light-and-terminator.md](docs/superpowers/plans/2026-12-21-cloud-light-and-terminator.md)).
 - **`scripts/frame_profile.py`**:
   - `--uniform-coverage C`: the home body's low and middle clouds at that coverage everywhere, with the terrain and sea still drawn (`tools.uniform_cover_world`, a temporary world file);

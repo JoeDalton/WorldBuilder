@@ -8,7 +8,7 @@ a few frames, then saves a screenshot::
 
     python scripts/terrain_shots.py [WORLD.yaml] [--out DIR]
         [--start LAT LON] [--pose NAME ...]
-        [--at LAT LON ALT HEADING PITCH [--at-body NAME] [--sun AZ EL]]
+        [--at LAT LON ALT HEADING PITCH [--at-body NAME] [--sun AZ EL | --world-sun]]
         [--timeout SECONDS] [--size "1600 900"] [--offscreen]
         [--quality low|mid|high|ultra] [--<part>-quality LEVEL] [--no-clouds]
         [--workers N] [--cloud-debug BITS] [--frames N] [--ocean-debug MODE]
@@ -24,6 +24,8 @@ a few frames, then saves a screenshot::
                      demo prints its camera (F key), over --at-body (default:
                      the first body)
     --sun            the "at" pose's sun: AZIMUTH ELEVATION, degrees
+    --world-sun      the "at" pose keeps the world's own sun (its star at the
+                     game time, ``--cloud-time``), as demo_world.py shows it
     --timeout        seconds to wait for a pose to settle (default 90)
     --size           window or buffer size (default "1600 900")
     --offscreen      render to an offscreen buffer, not a window
@@ -32,9 +34,10 @@ a few frames, then saves a screenshot::
                      clouds, ocean, shadows, models
     --no-clouds      hide the clouds
     --workers        generation processes (the terrain's setting)
-    --cloud-debug    PlanetClouds.set_debug bits (cloud.frag's
-                     uCloudDebug: 1 no sun march, 2 no atmosphere, 4 two
-                     octaves at most, 8 flat colour; default 0)
+    --cloud-debug    PlanetClouds.set_debug bits (uCloudDebug, listed in
+                     cloud_field.glsl: 1 no sun march, 2 no local sun
+                     steps, 4 two octaves at most, 8 flat colour...;
+                     default 0)
     --frames         frames timed once settled (default 60)
     --ocean-debug    Sea.set_debug_mode view (sea.glsl's uSeaDebug, on water
                      in its near look: 9 octaves resolved, 10 unresolved
@@ -439,6 +442,11 @@ def main() -> None:
         help='one more pose, "at", from the demo\'s printed camera line',
     )
     parser.add_argument(
+        "--world-sun",
+        action="store_true",
+        help='the "at" pose keeps the world\'s own sun (its star at the game time)',
+    )
+    parser.add_argument(
         "--at-body", default=None, help='the body of the "at" pose (default: first)'
     )
     parser.add_argument(
@@ -503,7 +511,9 @@ def main() -> None:
         sun = SUNS.get(name, (210.0, 35.0))
         if name == "at" and args.sun is not None:
             sun = tuple(args.sun)
-        if isinstance(sun, SunView):
+        if name == "at" and args.world_sun:
+            pass  # the world's own sun, as the demo shows it
+        elif isinstance(sun, SunView):
             tools.set_local_sun(demo, 210.0, 35.0)
             pose = _sun_view(demo, sun)
             if pose is None:

@@ -51,6 +51,7 @@ uniform float uPixelAngle;
 uniform vec2 uLightRefresh;       // radians per pixel of the march (a block's area's side)
 uniform int   uMarchSteps;       // the step budget per pixel
 uniform float uFarStepGain;      // farGain's, past twice nearReach
+uniform float uFarStepStart;     // farGain's reach, as a share of nearReach
 uniform float uMinStep;          // metres: the shortest step, near the camera
 uniform float uStepGrowth;       // a step's length per metre of distance, farther
 // Layer i (its octaves) is sampled up to uLayerFar[i] metres from the camera;
@@ -1096,6 +1097,10 @@ void main() {
     float litAt = 0.0;  // where the light was last taken (uLightRefresh)
     int current = -1;
     Field lf = getField(0);  // replaced at the first sample (current -1)
+    // The phase: the view ray's and the field's alone, so taken where the
+    // field is read (a new genus or level), not at every sample.
+    float cosView = dot(sunDir, dir);
+    float phase = 0.0;
     int steps = 0;
     int emptySteps = 0;  // steps whose density was 0 (uCloudDebug 128)
     // A genus's weather (its coverage, its shift, the convective depth, the
@@ -1130,7 +1135,7 @@ void main() {
         }
         while (alone && a < seg.y && steps < 2 * uMarchSteps + 8 && transmittance > OPAQUE) {
             float k = a < uSplit ? stretch.x : stretch.y;
-            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach)), least), seg.y - a);
+            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach * uFarStepStart)), least), seg.y - a);
             if (first) {
                 dt *= boundary;
                 first = false;
@@ -1150,6 +1155,7 @@ void main() {
             if (layer != current) {
                 lf = getField(layer);
                 current = layer;
+                phase = phaseFunction(lf, cosView);
             }
             if (t > weatherUntil) {
                 weather = genusWeatherAt(only, p);
@@ -1170,7 +1176,7 @@ void main() {
                 litAt = t;
             }
             vec3 radiance = (uCloudDebug & 256) != 0 ? vec3(0.8)  // no lighting (profiling)
-                : cloudRadianceAt(only, lf, p, density, -dir, shading, farCoverage, sunlight,
+                : cloudRadianceAt(only, lf, p, density, phase, shading, farCoverage, sunlight,
                                   skylight, twilight, weather.gba);
             float weight = transmittance * alpha;
             light += weight * radiance;
@@ -1196,7 +1202,7 @@ void main() {
         }
         while (!alone && a < seg.y && steps < 2 * uMarchSteps + 8 && transmittance > OPAQUE) {
             float k = a < uSplit ? stretch.x : stretch.y;
-            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach)), least), seg.y - a);
+            float dt = min(min(k * max(dtMin, a * growth * farGain(a, skipReach * uFarStepStart)), least), seg.y - a);
             if (first) {
                 dt *= boundary;
                 first = false;
@@ -1244,6 +1250,7 @@ void main() {
                 if (layer != current) {
                     lf = getField(layer);
                     current = layer;
+                    phase = phaseFunction(lf, cosView);
                 }
                 float density = genusDensity(g, lf, p, weather, t, shading, farCoverage);
                 if (density <= 0.0) {
@@ -1258,7 +1265,7 @@ void main() {
                 sigma += own;
                 radiance += own * ((uCloudDebug & 256) != 0
                     ? vec3(0.8)
-                    : cloudRadianceAt(g, lf, p, density, -dir, shading, farCoverage,
+                    : cloudRadianceAt(g, lf, p, density, phase, shading, farCoverage,
                                       sunlight, skylight, twilight, weather.gba));
             }
             a += dt;

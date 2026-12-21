@@ -2460,6 +2460,7 @@ class CloudMarch:
         # two budgets, kept from the split cameras' two ranges): 0, one range.
         self._split = filled(PTA_float, 1)
         self._far_gain = filled(PTA_float, 1)
+        self._far_start = filled(PTA_float, 1)
         self._frame = filled(PTA_int, 1)
         # Lightning's flashes (set_flashes): the flash pass's
         # (cloud_flash_pass.glsl: planet frame, as the march's camPos) and
@@ -2540,6 +2541,7 @@ class CloudMarch:
             "uCloudDebug": 0,
             "uMarchSteps": self._steps,
             "uFarStepGain": self._far_gain,
+            "uFarStepStart": self._far_start,
             "uLightRefresh": self._light_refresh,
             "uSplit": self._split,
             "uMinStep": min(min_step(f.field) for f in self._genera),
@@ -2799,6 +2801,7 @@ class CloudMarch:
     def _apply_live(self, settings: CloudSettings) -> None:
         self._steps[0] = int(settings.march_steps)
         self._far_gain[0] = float(settings.far_step_gain)
+        self._far_start[0] = float(settings.far_step_start)
         self._light_refresh[0] = LVecBase2f(
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),

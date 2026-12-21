@@ -187,6 +187,7 @@ and `octave_bands` how many bands before the deck's far field takes over.
 |---|---|---|---|---|---|---|---|
 | `march_steps` | Raymarch steps | live | 8 to 256 steps | 32 | 64 | 96 | 128 |
 | `far_step_gain` | Far step gain | live | 1 to 6 | 3 | 3 | 3 | 3 |
+| `far_step_start` | Far step start | live | 0.1 to 1 | 1 | 1 | 1 | 1 |
 | `march_block` | Raymarch resolution | live | Quarter, Ninth (3 x 3), Eighth (4 x 2), Half, Full | Quarter | Quarter | Eighth (4 x 2) | Eighth (4 x 2) |
 | `march_scale` | Lighting | live | 0.25 to 2 x | 1 | 1 | 1.5 | 1.5 |
 | `shell_octaves` | Detail | rebuild | 4-3-3-2, 4-4-3-3, 4-4-4-3, 4 | 4-3-3-2 | 4-4-3-3 | 4-4-4-3 | 4 |
