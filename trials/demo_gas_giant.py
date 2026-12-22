@@ -19,7 +19,7 @@ above the 1 bar level), through a clear atmosphere (Rayleigh + haze, single scat
 The colours and the noise drift with the baked winds (a two-phase flow map). One
 directional light, no sun disc, no atmosphere scattering beyond the haze.
 
-Options: ``--size "W H"``, ``--scale S`` (render scale of the raymarch, default 1),
+Options: ``--size "W H"``, ``--scale S`` (render scale of the raymarch, default 0.5),
 ``--lat --lon --alt --heading --pitch`` (start, degrees and km; default: north-west of
 the red spot, looking at it), ``--light-az --light-el`` (degrees, at the start point),
 ``--time-scale``, ``--frames N --shot FILE.png`` (quit after N frames, saving a picture).
@@ -101,6 +101,11 @@ uniform float uVelW;           // velocity texture width
 
 const float R = 69911.0;
 const float FLOOR = -60.0, HAZE_TOP = 60.0, AIR_TOP = 160.0;
+// A ray stops at this transmittance (the game's OPAQUE): the last 4 % of a
+// deck's light took a fifth of its steps. A step holds at most OD_CAP optical
+// depth: 0.35 cost 1.2 ms more for 0.5 % of the pixels 4 levels off.
+const float T_EXIT = 0.04;
+const float OD_CAP = 0.7;
 const float PI = 3.14159265;
 uniform float FLOW_T;          // game seconds of one flow-map cycle
 
@@ -245,15 +250,15 @@ void main() {
         air(d, tA, t0, pr, pm, 1.0, col, Ta);  // the clear air down to the shell
         if (shell) {
             float phase = 4.0 * PI * mix(hg(cosL, 0.6), hg(cosL, -0.25), 0.35);
-            float jitter = hash(gl_FragCoord.xy + fract(uTime) * 61.0);
+            float jitter = hash(gl_FragCoord.xy);  // static: no history to average a moving one
             float t = t0;
             vec3 albedo;
             float sigPrev = 0.0;
             bool backed = false;
-            for (int i = 0; i < 256 && t < t1 && T > 0.01; i++) {
+            for (int i = 0; i < 256 && t < t1 && T > T_EXIT; i++) {
                 float fp = max(t, 0.05) * uPixel;
                 float dt = clamp(max(fp * 1.5, 0.15 + 0.02 * (t - t0)), 0.15, 40.0);
-                dt = min(dt, max(0.35 / max(sigPrev, 1e-3), fp * 0.75));  // at most ~0.35 optical depth a step
+                dt = min(dt, max(OD_CAP / max(sigPrev, 1e-3), fp * 0.75));  // at most ~OD_CAP optical depth a step
                 float vz = abs(dot(d, normalize(uCamPos + d * t)));
                 dt = min(dt, max(1.5 / max(vz, 1e-3), 0.15));  // never more than 1.5 km of altitude a step
                 dt = min(dt, t1 - t + 1e-3);
@@ -296,13 +301,13 @@ void main() {
                 airStep(p, h, dt, pr, pm, T, col, Ta);
                 t += dt;
             }
-            if (T > 0.01 && hitsFloor && t >= t1) {
+            if (T > T_EXIT && hitsFloor && t >= t1) {
                 float dayF = smoothstep(-0.06, 0.06, dot(normalize(uCamPos + d * t1), uLight));
                 col += T * Ta * vec3(0.30, 0.20, 0.12) * (0.06 * dayF + 0.004);
                 T = 0.0;
             }
             // out of the shell, upward (the limb): the clear air beyond
-            if (!hitsFloor && T > 0.01) air(d, max(t1, t0), atm.y, pr, pm, T, col, Ta);
+            if (!hitsFloor && T > T_EXIT) air(d, max(t1, t0), atm.y, pr, pm, T, col, Ta);
         }
     }
     col = 1.0 - exp(-col * 1.1);
@@ -667,7 +672,7 @@ def main() -> None:
     ap.add_argument("--bake", default=str(HERE / "gas_giant_baker" / "bakes" / "jupiter_tracers"))
     ap.add_argument("--cube", type=int, default=None, help="cube size to load (default: the largest)")
     ap.add_argument("--size", default="1600 900")
-    ap.add_argument("--scale", type=float, default=1.0, help="render scale of the raymarch")
+    ap.add_argument("--scale", type=float, default=0.5, help="render scale of the raymarch")
     ap.add_argument("--lat", type=float, default=-17.0)
     ap.add_argument("--lon", type=float, default=None, help="default: 12 degrees west of the red spot")
     ap.add_argument("--alt", type=float, default=55.0, help="km above the 1 bar level")
