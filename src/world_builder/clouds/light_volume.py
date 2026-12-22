@@ -94,7 +94,7 @@ from world_builder.clouds.noise import (
     recipe_terms,
     shadow_calibration,
 )
-from world_builder.clouds.shadow_defaults import still_swirls
+from world_builder.clouds.shadow_defaults import no_cloud_map, still_swirls
 from world_builder.utils import filled, sun_moved
 from world_builder.utils.chart import TangentFrame
 from world_builder.utils.panda import (
@@ -598,6 +598,7 @@ class _Volume:
     def destroy(self, output: Any) -> None:
         for atlas in self.atlases:
             atlas.destroy(output)
+        self._holder.remove_node()  # empty, for the binders to drop
         self.root.remove_node()
         self._smooth_root.remove_node()
 
@@ -658,6 +659,8 @@ class CloudLightVolumes:
         if self.volume is not None and self.volume.front is not None:
             front = self.volume.front
             node.set_shader_inputs(**{atlas: front.texture, chart: front.chart})
+        else:  # none: not the freed atlas, still held by the node
+            node.set_shader_input(atlas, no_cloud_map())
 
     def _rebind_all(self) -> None:
         self._nodes = [node for node in self._nodes if not node.is_empty()]

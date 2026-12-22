@@ -113,6 +113,27 @@ POSES = (
 #: mid-range plan, performance.md "Mid-range clouds"), and two controls.
 MID_POSES = ("graze10", "graze20", "graze30", "limb", "radii3", "ground", "in_clouds")
 
+#: --space: poses over several bodies of the solar system (body index into
+#: ``demo.planets``: planet 0, moon 1, ice 2, volcanic 3), as (lat, lon,
+#: altitude, heading, pitch, body). Heading and pitch are ``tools.look_at``'s
+#: for the target below; where the target is straight up or down, the heading
+#: is arbitrary (0). Other poses keep the near body as controls (``ground``,
+#: ``graze20``: the default poses over the home planet).
+#:
+#: - moon_planet: on the moon at 2 m, at the point facing the home planet,
+#:   looking at it (straight up);
+#: - between: the same point 5 000 km up, looking at the planet;
+#: - ice_orbit: 3 000 km over the ice body, over the point facing the planet
+#:   and the volcanic planet (both behind the camera), looking down at the ice;
+#: - planet_orbit: 1 200 km over the home point, looking down at the planet.
+SPACE_POSES = {
+    "moon_planet": (-84.09, 30.4, 2.0, 0.0, 90.0, 1),
+    "between": (-84.09, 30.4, 5.0e6, 0.38, 90.0, 1),
+    "ice_orbit": (1.389, 180.0, 3.0e6, 96.47, -90.0, 2),
+    "planet_orbit": (20.91, 30.4, 1.2e6, 0.0, -90.0, 0),
+}
+SPACE_CONTROLS = ("ground", "graze20")
+
 #: Sun per pose: (azimuth, elevation) as seen there; default (210, 35).
 SUNS = {
     "sunset": (270.0, 3.0),
@@ -273,6 +294,58 @@ def _gpu_passes(timer) -> dict:
     return out
 
 
+def _cell(value: float | None) -> str:
+    """A table cell: ``-`` for a part not measured, ``n/a`` for no reading."""
+    if value is None:
+        return f"{'-':>7}"
+    return f"{'n/a':>7}" if value != value else f"{value:>7.2f}"
+
+
+def _vram_mb(demo, timer, probe, time_frames) -> float:
+    """:returns: the video memory in use, MB, read after a few frames (nan
+    when the driver gives none: not NVIDIA). The timer lets go first: its
+    draw callbacks keep every region it timed alive, so passes freed since
+    (a body the tiers made far) would still count."""
+    if timer is None:
+        return float("nan")
+    timer.detach()
+    time_frames(demo, probe, 4)
+    timer.attach()  # a reading is taken in a timed region's draw
+    timer.read_vram()
+    timer.vram_kb = None
+    time_frames(demo, probe, 4)
+    if timer.vram_kb is None:
+        return float("nan")
+    total, free = timer.vram_kb
+    return (total - free) / 1024.0
+
+
+def _free_part(body, shadows) -> tuple:
+    """(off, on) for ``free:<body>``: the body's cloud march detached, its
+    light volume and cloud shadow maps freed; then each put back (the march
+    on the depth camera it had, the others at the settings' sizes; a body
+    the tiers made far stays freed)."""
+
+    def off() -> None:
+        body.clouds.volume.detach()
+        if body.cloud_light is not None:
+            body.cloud_light.set_tile(0)
+        if body.cloud_maps is not None:
+            body.cloud_maps.set_size(0)
+
+    def on() -> None:
+        if body.clouds._camera is not None:
+            body.clouds.use_depth_camera(*body.clouds._camera)
+        if getattr(body.clouds, "tier", "near") == "far":
+            return  # the tiers keep a far body's freed (its decks drawn)
+        if body.cloud_light is not None:
+            body.cloud_light.set_tile(shadows.cloud_light_size)
+        if body.cloud_maps is not None:
+            body.cloud_maps.set_size(shadows.cloud_map_size)
+
+    return off, on
+
+
 def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
     """Each part as (off, on) callables."""
     world = demo.world.world
@@ -328,7 +401,15 @@ def _parts(demo: WorldDemo, terrain_passes: bool = False) -> dict:
             lambda: [o.refl_buffer.set_active(False) for o in oceans],
             lambda: [o.refl_buffer.set_active(bool(o._showing)) for o in oceans],
         )
-    clouds = [body.clouds for body in demo.planets if body.clouds is not None]
+    cloudy = [body for body in demo.planets if body.clouds is not None]
+    shadows = world.settings.shadows
+    for body in cloudy:
+        parts[f"clouds:{body.name}"] = (
+            lambda c=body.clouds: c.set_visible(False),
+            lambda c=body.clouds: c.set_visible(True),
+        )
+        parts[f"free:{body.name}"] = _free_part(body, shadows)
+    clouds = [body.clouds for body in cloudy]
     if clouds:
         parts["clouds"] = (
             lambda: [c.set_visible(False) for c in clouds],
@@ -404,6 +485,17 @@ def main() -> None:
         help="the clouds' passes' GPU time (columns g_*)",
     )
     parser.add_argument(
+        "--space",
+        action="store_true",
+        help="the poses over several bodies (SPACE_POSES) and the controls "
+        "by default; parts clouds:<body> and free:<body> per cloudy body",
+    )
+    parser.add_argument(
+        "--vram",
+        action="store_true",
+        help="a column vram_mb: the video memory in use (NVIDIA only: n/a)",
+    )
+    parser.add_argument(
         "--mid",
         action="store_true",
         help="the clouds' mid-range poses (MID_POSES) by default",
@@ -426,12 +518,12 @@ def main() -> None:
     demo.setFrameRateMeter(False)
     print(tools.describe_window(demo))
     timer = None
-    if args.gpu_passes:
+    if args.gpu_passes or args.vram:
         from world_builder.perf.gpu_timer import GpuTimer
 
         timer = GpuTimer(demo.graphicsEngine)
         if not timer.available:
-            print("warning: no GPU timer queries here: no g_* columns")
+            print("warning: no GPU timer queries here: no g_* or vram columns")
             timer = None
     clouds = [body.clouds for body in demo.planets if body.clouds is not None]
     win = demo.win
@@ -444,6 +536,7 @@ def main() -> None:
         lat, lon = poses["ground"][:2]
         for alt in (1500.0, 10000.0):
             poses[f"bench_{alt:.0f}"] = (lat, lon, alt, 0.0, 3.0, 0)
+    poses.update(SPACE_POSES)
     atmo = settings.atmosphere
     time_frames = _time_pipelined if args.pipelined else _time
     frames = args.frames or (400 if args.pipelined else 80)
@@ -454,11 +547,24 @@ def main() -> None:
     columns += ["skyview", "aerial", "godrays", "atmo"]
     if args.parts is not None:
         columns = ["frame", "p95", "step", *args.parts]
+    if args.vram:
+        columns += ["vram_mb"]
     columns += [f"d{bits}" for bits in args.cloud_debug]
-    if timer is not None:
+    columns += [f"cpu:{p}" for p in (args.parts or []) if p.startswith("free:")]
+    if args.vram:
+        columns += [f"mb:{p}" for p in (args.parts or []) if p.startswith("free:")]
+    if timer is not None and args.gpu_passes:
         columns += list(GPU_COLUMNS) + [f"g_m{bits}" for bits in args.cloud_debug]
     print(f"{'pose':<12} " + " ".join(f"{c:>7}" for c in columns))
-    default = list(BENCH_POSES if args.scene else MID_POSES if args.mid else POSES)
+    default = list(
+        BENCH_POSES
+        if args.scene
+        else (*SPACE_CONTROLS, *SPACE_POSES)
+        if args.space
+        else MID_POSES
+        if args.mid
+        else POSES
+    )
     try:
         for name in (args.pose or default) + extra:
             if name in SUN_VIEWS:
@@ -476,14 +582,31 @@ def main() -> None:
                 timer.take()
             frame, p95, step = time_frames(demo, probe, frames)
             row = {"frame": frame, "p95": p95, "step": step}
-            if timer is not None:
+            if args.vram:
+                row["vram_mb"] = _vram_mb(demo, timer, probe, time_frames)
+            if timer is not None and args.gpu_passes:
                 row.update(_gpu_passes(timer))
             for part, (off, on) in _parts(demo, args.terrain_passes).items():
                 if args.parts is not None and part not in args.parts:
                     continue
+                before = (
+                    _vram_mb(demo, timer, probe, time_frames)
+                    if args.vram and part.startswith("free:")
+                    else None
+                )
                 off()
-                row[part] = frame - time_frames(demo, probe, frames)[0]
-                on()
+                timed = time_frames(demo, probe, frames)
+                row[part] = frame - timed[0]
+                row[f"cpu:{part}"] = step - timed[2]
+                if args.vram and part.startswith("free:"):
+                    # The timer holds every region it timed (and so the
+                    # freed passes' buffers): let go before reading.
+                    timer.detach()
+                    used = _vram_mb(demo, timer, probe, time_frames)
+                    row[f"mb:{part}"] = before - used
+                    on()
+                else:
+                    on()
             for bits in args.cloud_debug:
                 for c in clouds:
                     c.set_debug(bits)
@@ -500,9 +623,7 @@ def main() -> None:
                 fewer = time_frames(demo, probe, frames)[0]
                 demo.world.world.atmospheres.set_settings(atmo)
                 row["atmo"] = (frame - fewer) * atmo.steps / (atmo.steps - 2)
-            cells = " ".join(
-                f"{row[c]:>7.2f}" if c in row else f"{'-':>7}" for c in columns
-            )
+            cells = " ".join(_cell(row.get(c)) for c in columns)
             print(f"{name:<12} {cells}{'' if settled else '  (not settled)'}")
             sys.stdout.flush()
     finally:

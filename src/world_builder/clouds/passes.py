@@ -22,12 +22,19 @@ from panda3d.core import (
     TransparencyAttrib,
 )
 
+from world_builder.clouds.noise import MAX_GENERA
 from world_builder.utils.panda import ensure_cull_bin
 
 #: The composites' cull bin: after the sky (21), where the clouds draw
 #: without this pass (22-28), before the transparent bin (30).
 LAYER_BIN = "cloud_layer"
 LAYER_BIN_SORT = 22
+#: The draw orders a planet's clouds take in :data:`LAYER_BIN` (a fixed
+#: bin: one order a node): from the order ``World`` gives it, its view decks
+#: (a genus each, the lowest first) then its march's composite
+#: (``march.CloudMarch.set_composite_order``), and one spare. ``World``
+#: gives its bodies and the fields' haze orders this far apart.
+ORDER_STRIDE = MAX_GENERA + 2
 
 _VERTEX = """
 #version 330

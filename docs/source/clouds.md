@@ -1596,6 +1596,151 @@ replaced, three_planets at HIGH settings, 2560 x 1440, median frame of 120,
 in_clouds 10.3 / 11.2 / 9.9, clouds_low 11.6 / 12.2 / 12.8, high 8.9 / 9.4 /
 9.0: the convective clouds alone cost what the cumulus field did.
 
+### Near and far: the march or the decks
+
+A planet's clouds have two tiers (`PlanetClouds.set_tier`; plan
+`2026-12-21-far-planet-cloud-tiers`). **Near**, the march draws them with its
+light volume and cloud shadow maps. **Far**, the decks draw them and those
+buffers are freed (`detach`, `set_tile(0)`, `set_size(0)`).
+
+- **The decks in the view.** The reflection's decks stay as they were. The
+  view has copies of them (`CloudMarch.view_decks`, under `view_root`, the
+  geometry shared). The copies are drawn by the view's cameras alone, and
+  only while they have a share. They go in `LAYER_BIN` at the body's order,
+  the lowest genus first. The composite comes after them, at
+  `order + MAX_GENERA` (`passes.ORDER_STRIDE` = `MAX_GENERA + 2` orders a
+  body).
+- **The fade** (`CloudMarch.set_deck_fade`). The composite takes
+  `uMarchFade = 1 - fade` of the march, the view's decks `uDeckFade = fade`
+  (cloud.frag's premultiplied output times it; the reflection's decks have
+  1). At `fade` 1 the passes stop. Near and ready, the fade follows the
+  footprint at the slab's nearest point (`tiers.deck_fade`,
+  `CloudSettings.deck_fade_start` and `deck_fade_end`). It moves by
+  `TIER_FADE_FRAMES` (24) frames at least, end to end.
+- **Going far.** The decks fade in. Then one thing is freed a frame: the
+  passes (`detach`), the light volume (`set_tile(0)`), the maps
+  (`set_size(0)`). `PlanetClouds.adopt` holds them, but World's body owns
+  them. `set_shadow_sizes` keeps their sizes while far.
+- **Going near.** The maps, then the light volume are made again at those
+  sizes, a frame each. Then `CloudMarch.warm` builds the passes over frames (`FINISH_MS` a
+  frame): the buffers inactive, then their inputs, then their textures and
+  shaders prepared. The decks draw alone until `PlanetClouds.ready` (passes
+  built, set-up done, light volume baked, maps drawn).
+- **Who is near** (`World._choose_cloud_tiers`, each frame of
+  `World.update` once the world has a depth camera; without one the clouds
+  are unmanaged, the march alone). Each cloudy body's footprint
+  (`PlanetClouds.footprint`) goes to `tiers.TierChooser`, its hold on
+  real frame time (Panda's global clock: the camera moves while the game
+  clock is frozen or paused; it only delays a swap between two bodies in
+  range, leaving and entering are immediate), its warm-up footprint `CloudSettings.march_warm` (live). The
+  chosen body is set near, every other far: one near body at most. Only a
+  near body's light volume and maps are updated. `World.force_cloud_tier(body,
+  near)` overrides the choice (`None` gives it back).
+- **Loading and the latch.** `World.loading` is true while a body is near
+  but not yet shown (`PlanetClouds.warming`). Once shown it stays shown: new
+  shadow sizes while near (`World.set_settings` calls `set_shadow_sizes`)
+  rebake the light volume and maps without fading the march out or loading
+  again.
+- **When the march is off.** With no ground shadow pass, the terrain shades
+  the clouds' shadow per pixel (`terrain_light.glsl`'s `cloudShade`), at
+  its full cost. That cost is what Task 1 saw when it freed the near body
+  at the ground. The decks were not the cause: the view cannot see the
+  reflection's decks.
+
+### Far planets: the deck tier
+
+The section above is how a body changes tier; this one is when, what it
+costs and saves, and how to look at it (plan
+`2026-12-21-far-planet-cloud-tiers`, measured in
+[performance.md §55](performance.md)).
+
+- **The footprint.** Every threshold is the clouds' footprint at their
+  slab's nearest point (`tiers.slab_footprint`: the distance times a march
+  pixel's angle over the clouds' largest feature, the last genus to go
+  flat), so the tiers follow the resolution and the FOV. The march's pixel
+  is the view's times sqrt(`march_block`) (`CloudMarch.set_pixel_angle`,
+  `uPixelAngle`, the same measure as the shaders' far branch): 4 x 4 at LOW
+  and MID, 4 x 2 at HIGH and ULTRA, so at LOW and MID every threshold is
+  sqrt(16/8) = 1.41 times nearer than at HIGH. Over the home planet at
+  2560 x 1440 and HIGH (measured on the `handover` flight), footprint 0.6
+  is about 3,150 km up, 1.0 about 5,250 km, 1.3 about 6,800 km and 1.56
+  about 8,150 km; at 1600 x 900 each is 1.6 times nearer.
+- **The thresholds** (`CloudSettings`, live, advanced, the same at every
+  preset; their ranges are disjoint, so `deck_fade_start < deck_fade_end <
+  march_warm` always holds, whichever one knob is changed):
+
+  | knob | default | range | what |
+  |---|---|---|---|
+  | `deck_fade_start` | 0.6 | 0.3-0.9 | a near body's decks start to take over from its march |
+  | `deck_fade_end` | 1.0 | 0.95-1.25 | a near body's decks alone |
+  | `march_warm` | 1.3 | 1.3-4.0 | below it a body is a candidate for near: its march is built, its decks still drawn alone |
+
+- **The choice** (`TierChooser`, hysteresis 1.2, hold 2 s). The nearest
+  candidate becomes near at once when no body is near (a teleport is never
+  held). The near body leaves at once past 1.2 x `march_warm` (1.56). A
+  rival 1.2 times nearer than a near body still in range takes over only 2 s
+  after the last change, on Panda's frame time (the camera flies while the
+  game clock is frozen). So between two bodies at about the same footprint
+  the near one does not swap every frame.
+- **The handover is the footprint fade.** Flying in, a body is taken at
+  1.3, past the fade's end: its march is built and shown (at fade 1, the
+  decks alone) while the footprint is still above 1.0, then the decks hand
+  over to the march as the footprint goes from 1.0 to 0.6
+  (`tiers.deck_fade`, a smoothstep), where both draw the same flat field.
+  Flying out, the same fade the other way; the body is released at 1.56,
+  the decks alone since 1.0, so the freeing is unseen. The price: the near
+  body keeps its march, light volume and maps out to about 8,150 km over
+  the home planet at HIGH (5,800 km at LOW and MID), 260 MB at HIGH. Only a
+  teleport, or a hold-delayed swap, shows a 24-frame (`TIER_FADE_FRAMES`)
+  cross-fade in time instead. The march and the decks still differ in look
+  inside the fade (BACKLOG, "The seam's look gap").
+- **Warm-up.** Becoming near, the shadow maps are made again at the
+  settings' size one frame, the light volume the next (`_to_make`: their GL
+  buffers are made in that frame's draw, so the two and the warm-up never
+  share a frame: together they made an 8 ms spike), then `CloudMarch.warm`
+  builds the passes over frames, `FINISH_MS` (4 ms) a frame at most, each
+  stage a `clouds build <stage>` span (`world_builder.perf`). The decks
+  draw alone until `PlanetClouds.ready`; `World.loading` is true
+  meanwhile.
+- **What is freed.** Once a far body's decks draw alone, one thing a frame:
+  the march's passes and history buffers (`detach`), the light volume
+  (`set_tile(0)`), the cloud shadow maps (`set_size(0)`). At 2560 x 1440
+  that is about 100 MB of video memory a body at LOW, 105 at MID, 260 at
+  HIGH and 490 at ULTRA, and 1.0-2.5 ms a frame with no cloudy body near
+  (performance.md §55). The terrain's mountain shadow map stays
+  (BACKLOG).
+- **The latch.** Once a near body has shown its march, a rebake (new shadow
+  sizes from the quality menu) neither fades it back to its decks nor makes
+  the world load again.
+- **A far body's lightning is quieted** (`PlanetClouds._quiet_lightning`):
+  its decks have no flash pass, so bolts would strike without their
+  cloud's glow. With the thresholds of task 6 a body goes far beyond
+  lightning's 2 Mm reach (about 5 Mm at 1600 x 900, HIGH); it matters for a
+  body forced far, a teleport and lower thresholds (the 0.54 release of
+  task 4 fell inside the reach at 1600 x 900). It is cut when the tier
+  changes: in a flight the decks already draw alone then (released at 1.56,
+  the fade at 1 from 1.0), but a teleport or a body forced far loses it a
+  few frames before its march has faded out (BACKLOG).
+- **The ground's cloud shadow while the march is off** is per pixel
+  (`cloudShade`): 0.01-0.09 ms on a far body at HIGH, 2.9 ms at the ground
+  for the ~30 frames of a teleport's warm-up.
+- **Forcing a tier.** `World.force_cloud_tier(body, near)`: `True` makes the
+  body near and every other far, `False` keeps it far, `None` gives it back
+  to the choice; a body without clouds raises `ValueError`.
+- **Tools.**
+  - `terrain_shots.py --cloud-tier near|far [--cloud-tier-body NAME]`: shots
+    with a body forced near or far (default the home planet).
+  - `frame_profile.py --space --vram`: the poses over several bodies
+    (`moon_planet`, `between`, `ice_orbit`, `planet_orbit`, with `ground` and
+    `graze20`), the whole frame's video memory (`vram_mb`), and the parts
+    `clouds:<body>` (a body's clouds hidden) and `free:<body>` (its march,
+    light volume and maps freed, then put back; a far body stays freed, so
+    its `free:` reads about 0 with the tiers on) with `mb:free:<body>` and
+    `cpu:free:<body>`.
+  - `perf_flights.py`'s `handover` flight: from 300 km over the home planet
+    to the moon and back in 20 s, looking at the planet (both handovers in
+    view; `perf_sweep.py --envs handover`).
+
 ## Motion
 
 [`motion.py`](../../src/world_builder/clouds/motion.py) moves the clouds

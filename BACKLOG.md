@@ -810,6 +810,55 @@ views' rays. What remains, and why it was not in the plan:
   a threaded `Cull/Draw` pipeline took it to 1.9 ms offscreen, unchecked for
   correctness (per-frame inputs written in place from Python).
 
+### Far planets' cloud tiers (plan 2026-12-21-far-planet-cloud-tiers)
+
+Only the near cloudy body runs the march, its light volume and its cloud
+shadow maps; the others draw their decks (clouds.md, "Far planets: the deck
+tier"; performance.md §55). Left over:
+
+- **The seam's look gap** (the user's decision, 2026-12-22: accepted as is).
+  Across the footprint fade (0.6-1.0, the handover since task 6), at
+  footprint 0.55 / 0.8 / 1.05 the
+  march and the decks differ by 14.6 / 7.86 / 5.0 % of the pixels (more
+  than 4 levels, 1600 x 900, HIGH, the home planet): the decks are
+  sharper-edged, bluer at the limb, pinker and duller at the terminator.
+  Ideas: match the decks' edge softness, limb colour and terminator tint to
+  the march's far branch.
+- **The decks seen from below during a teleport's warm-up** (the user's
+  decision, 2026-12-22: accepted for teleports). For about 30 frames after
+  a teleport to a far body's ground, its decks draw before the march is
+  ready: from below they read as broken cloud with big blue holes where the
+  march shows overcast (the decks drawn lowest genus first), and the
+  terrain shades the clouds' shadow per pixel meanwhile (+2.9 ms a frame at
+  HIGH). Idea: the far table's mean as the ground-shadow fallback while the
+  ground pass is off.
+- **The lightning cut before the fade ends.** `PlanetClouds._quiet_lightning`
+  gates on the tier, not on the fade: a body set far by a teleport or by
+  `force_cloud_tier` loses its flashes and bolts at once, a few frames
+  before its march has faded out (a flight releases a body with its decks
+  already alone: unseen there). Gate on `deck_fade` reaching 1.
+- **The near planet's clouds in a secondary camera** (the sea's
+  reflection, any other view): the decks only today, even for the near
+  body.
+- **Gas giants joining the tiers.** They are still a trial (fully
+  volumetric); once they are a body type, their clouds should go far the
+  same way.
+- **The terrain's mountain shadow map for far bodies.** Every body with
+  terrain (the moon too) keeps its cube map (half-float, 6 faces) wherever
+  the camera is: LOW 256 px, 1.5 MB; MID 512 px, 6 MB; HIGH 1024 px, 24 MB;
+  ULTRA 2048 px, 96 MB a body (four bodies at HIGH: 96 MB, at ULTRA 384
+  MB). A far body could free it, or keep a smaller one.
+- **An impostor for far decks** if the decks' own cost shows. Today
+  hiding a far body's clouds (`frame_profile` `clouds:<body>`, 2560 x 1440)
+  saves 0.0-0.1 ms, 0.25-0.4 ms for the ice body filling the view from
+  3,000 km (`ice_orbit`, LOW to HIGH).
+- **Python's collector at a handover.** The warm-up's allocations trip a
+  generation-1 collection a few frames after a body comes near (4.1-6.7 ms
+  on the `handover` flight; once it fell on the warm-up's build frame:
+  12.8 ms against a p95 of 5 ms at HIGH). The flight's other collection,
+  with no handover, costs 8-9 ms. A frame-wide policy (`gc.freeze()` after
+  loading, higher thresholds, collecting in quiet frames) would cover both.
+
 ### Docs and wiring
 
 - No test runs the march's GLSL: the shaders are checked as text (the constants

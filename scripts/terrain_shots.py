@@ -12,6 +12,7 @@ a few frames, then saves a screenshot::
         [--timeout SECONDS] [--size "1600 900"] [--offscreen]
         [--quality low|mid|high|ultra] [--<part>-quality LEVEL] [--no-clouds]
         [--workers N] [--cloud-debug BITS] [--frames N] [--ocean-debug MODE]
+        [--cloud-tier near|far [--cloud-tier-body NAME]]
 
     WORLD            the world file (default: the demo's solar_system.yaml:
                      its first body is the home planet, the second its moon;
@@ -42,6 +43,12 @@ a few frames, then saves a screenshot::
     --ocean-debug    Sea.set_debug_mode view (sea.glsl's uSeaDebug, on water
                      in its near look: 9 octaves resolved, 10 unresolved
                      slope spread, 12 depth, ...; default 0)
+    --cloud-tier     force a body's clouds near (the march, its light volume
+                     and shadow maps) or far (its decks only), whatever the
+                     camera's distance (World.force_cloud_tier); default:
+                     the world chooses
+    --cloud-tier-body
+                     the body --cloud-tier forces (default: the home planet)
 
 No multisampling, vsync off. Once a pose has settled, N frames are timed,
 each waiting for the GPU to finish (a one-pixel read back): CPU and GPU time
@@ -404,6 +411,18 @@ def _beach_pose(home, point: tuple[float, float]) -> tuple | None:
     return (lat, lon, 40.0, heading, -8.0, 0, 0)
 
 
+def force_cloud_tier(demo, tier: str | None, body: str | None) -> None:
+    """--cloud-tier: force *body*'s clouds (its name; None: the home
+    planet's) "near" or "far" (``World.force_cloud_tier``); None: nothing."""
+    if tier is None:
+        return
+    world = demo.world.world
+    target = demo.home
+    if body is not None:
+        target = next(b for b in demo.planets if b.name == body)
+    world.force_cloud_tier(world.bodies.index(target), tier == "near")
+
+
 def _set_debug_view(demo: WorldDemo, view: int) -> None:
     """0 shaded, 1 LOD, ... (Terrain.set_debug_mode), all bodies."""
     for body in demo.planets:
@@ -470,6 +489,17 @@ def main() -> None:
     parser.add_argument(
         "--ocean-debug", type=int, default=0, help="Sea.set_debug_mode view"
     )
+    parser.add_argument(
+        "--cloud-tier",
+        choices=("near", "far"),
+        default=None,
+        help="force a body's clouds near (the march) or far (the decks)",
+    )
+    parser.add_argument(
+        "--cloud-tier-body",
+        default=None,
+        help="the body --cloud-tier forces (default: the home planet)",
+    )
     args = parser.parse_args()
     tools.window_config("Terrain shots", args.size, args.offscreen, vsync=False)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -495,6 +525,7 @@ def main() -> None:
                 body.clouds.set_visible(False)
         if body.ocean is not None:
             body.ocean.set_debug_mode(args.ocean_debug)
+    force_cloud_tier(demo, args.cloud_tier, args.cloud_tier_body)
     print(tools.describe_window(demo), f"settings {settings.to_dict()}")
     win = demo.win
     probe = win.make_display_region(0, 1 / win.get_x_size(), 0, 1 / win.get_y_size())

@@ -1,7 +1,7 @@
 # Performance sweep: what each knob costs, on any machine
 
 `scripts/perf_sweep.py` measures what every quality knob costs, preset by
-preset, in five flights through the solar system world. It writes everything
+preset, in six flights through the solar system world. It writes everything
 to **one file** you can carry from machine to machine.
 `scripts/perf_report.py` turns that file (or two of them) into a markdown
 report.
@@ -109,6 +109,9 @@ the profile that the first machine's budgets should use, given the second's.
   - `high`: 30 km over the home planet, with clouds below.
   - `skim`: 2.5 km/s just over the cloud tops.
   - `volcano`: 500 m over a lava river, toward an erupting volcano.
+  - `handover`: from 300 km over the home planet to 2,000 km over the moon
+    and back in 20 s, looking at the planet: its clouds go to their decks
+    on the way out and come back to the raymarch on the way in.
 - **The plan**:
   - Every preset in every flight.
   - From MID, each knob set in turn to the values of the presets next to

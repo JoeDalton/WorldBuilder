@@ -22,6 +22,9 @@ uniform float uPixelAngle;      // radians per pixel (the far deck's footprint)
 // march's) draw none.
 uniform int   uDeckGenus;
 uniform int   uGenusMask;
+// The deck's share of the clouds: the view's decks fade in as the march fades
+// out (march.CloudMarch.set_deck_fade); the reflection's are whole (1).
+uniform float uDeckFade;
 
 in  vec3  worldPos;
 flat in int vLayer;
@@ -114,7 +117,7 @@ void main() {
 
     // Lighting last, after every discard.
     if ((uCloudDebug & 8) != 0) {
-        fragColour = vec4(vec3(0.8) * alpha, alpha);
+        fragColour = vec4(vec3(0.8) * alpha, alpha) * uDeckFade;
         return;
     }
     vec3 sunlight, skylight, twilight;
@@ -142,5 +145,5 @@ void main() {
     // to white. See docs: atmosphere.md, clouds at the horizon.
     colour = displayColour(colour * exposure);
 
-    fragColour = vec4(colour * alpha, alpha);   // premultiplied "over"
+    fragColour = vec4(colour * alpha, alpha) * uDeckFade;   // premultiplied "over"
 }

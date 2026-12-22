@@ -29,6 +29,7 @@ from world_builder.climate import (
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import HIGH_SLAB
 from world_builder.clouds.planet import PlanetClouds
+from world_builder.clouds.tiers import TierChooser
 from world_builder.depth import (
     FAR_CAMERA_MASK,
     NEAR_CAMERA_MASK,
@@ -338,6 +339,10 @@ def _world(*bodies, camera_render=(0.0, 0.0, 0.0), sky=True):
     world._light_key = None
     world._light_job = None
     world._body_centres = world._body_radii = None
+    world._clock = lambda: 0.0
+    world._tier_clock = lambda: 0.0
+    world._cloud_tiers = TierChooser(world.settings.clouds.march_warm)
+    world._forced_tiers = {}
     return world
 
 
@@ -1721,3 +1726,334 @@ def test_clouds_and_haze_are_drawn_farthest_first():
     orders.clear()
     World._order_clouds_and_haze(world, np.array([9e7, 0.0, 0.0]))
     assert orders == {}
+
+
+def test_clouds_and_haze_bin_orders_increase_farthest_first(window):
+    """The real draw orders in the clouds' fixed bin: each planet's view
+    decks, then its composite, then its field's haze, strictly increasing
+    from the farthest planet to the nearest (``passes.ORDER_STRIDE`` apart:
+    a planet's decks and composite take several orders)."""
+    from cloud_fixtures import convective_only
+
+    from world_builder.clouds.cloud import CloudSettings
+    from world_builder.clouds.passes import LAYER_BIN
+    from world_builder.clouds.weather import WeatherSpec
+    from world_builder.depth import ReversedDepthCamera
+    from world_builder.terrain.workers import ChunkExecutor
+    from world_builder.world import World
+
+    class Haze:
+        def __init__(self):
+            self.node = NodePath("haze")
+
+        def set_front_order(self, order):
+            self.node.set_bin(LAYER_BIN, order)
+
+    executor = ChunkExecutor(backend="inline", inline_budget=64)
+    depth = ReversedDepthCamera(window, near=1.0)
+    clouds = []
+    try:
+        for seed in (11, 12):
+            weather = WeatherSpec(load_planet("forest"), seed=seed)
+            made = PlanetClouds(
+                window.render,
+                600e3,
+                executor,
+                convective_only(weather),
+                altitude_m=2200.0,
+                settings=CloudSettings(octave_bands=2),
+            )
+            made.use_depth_camera(window, depth)
+            clouds.append(made)
+        home = SimpleNamespace(position=np.zeros(3), clouds=clouds[0])
+        ice = SimpleNamespace(position=np.array([6e7, 0.0, 0.0]), clouds=clouds[1])
+        ring = SimpleNamespace(position=ice.position.copy(), haze=Haze())
+        world = SimpleNamespace(bodies=[home, ice], fields=[ring])
+        World._order_clouds_and_haze(world, np.array([0.0, 0.0, 601e3]))
+
+        def sorts(part):
+            march = part.volume
+            decks = [d.get_bin_draw_order() for d in march.view_decks]
+            composites = [
+                card.get_bin_draw_order()
+                for layer in march._layers
+                for card in layer.composites
+            ]
+            assert composites
+            return [*sorted(decks), *composites]
+
+        drawn = [
+            *sorts(clouds[1]),
+            ring.haze.node.get_bin_draw_order(),
+            *sorts(clouds[0]),
+        ]
+        assert drawn == sorted(drawn) and len(set(drawn)) == len(drawn), drawn
+    finally:
+        for made in clouds:
+            made.remove()
+        depth.destroy()
+        executor.shutdown()
+
+
+# ── cloud tiers ────────────────────────────────────────────────────────────────
+
+
+def _tiered_body(name, footprint, position):
+    """A stand-in body whose clouds run tiers: their footprint is given,
+    set_tier sets their tier; with stand-in shadow maps and light volume."""
+    body = _body(name, MOON, position=position)
+    clouds = MagicMock()
+    clouds.footprint.return_value = footprint
+    clouds.tier = "near"  # unmanaged until set
+    clouds.warming = False
+    clouds.stats = {"pending": 0}
+
+    def set_tier(near):
+        clouds.tier = "near" if near else "far"
+
+    clouds.set_tier.side_effect = set_tier
+    body.clouds = clouds
+    body.cloud_maps = MagicMock()
+    body.cloud_light = MagicMock()
+    return body
+
+
+def _tiered_world(*footprints):
+    bodies = [
+        _tiered_body(f"b{i}", f, (i * 1e8, 0.0, 0.0)) for i, f in enumerate(footprints)
+    ]
+    world = _world(*bodies)
+    world.depth = MagicMock()  # the clouds have a depth camera: tiers run
+    now = [0.0]
+    world._clock = lambda: 0.0  # the game clock frozen: the hold runs anyway
+    world._tier_clock = lambda: now[0]  # real frame time
+    return world, bodies, now
+
+
+def _near(bodies):
+    """The bodies set near at the last set_tier call."""
+    return [b.name for b in bodies if b.clouds.set_tier.call_args == ((True,),)]
+
+
+def test_world_one_near_body():
+    """Three cloudy bodies: at most one is near at any frame, the one with
+    the least footprint under ``march_warm``; the hold keeps it a while."""
+    warm = WorldSettings().clouds.march_warm
+    world, bodies, now = _tiered_world(0.5 * warm, 0.1 * warm, 0.3 * warm)
+    origin = np.zeros(3)
+    for frame in range(40):
+        now[0] = frame * 0.1
+        if frame == 10:  # b0 the nearest now: after the hold
+            bodies[0].clouds.footprint.return_value = 0.01 * warm
+        world.update(origin, far=1e6)
+        for body in bodies:
+            assert body.clouds.set_tier.call_count == frame + 1
+        near = _near(bodies)
+        assert len(near) <= 1
+        assert near == (["b1"] if frame < 20 else ["b0"]), frame
+    # None under march_warm: none near (once the hold allows)
+    for body in bodies:
+        body.clouds.footprint.return_value = 10.0 * warm
+    now[0] = 100.0
+    world.update(origin, far=1e6)
+    assert _near(bodies) == []
+
+
+def test_near_body_changes_with_the_game_clock_frozen():
+    """The hold runs on real frame time: with the game clock frozen (the
+    scripts' --time-scale 0, a paused game) a swap between two bodies in
+    range still happens once hold_s of frame time has passed."""
+    warm = WorldSettings().clouds.march_warm
+    world, bodies, now = _tiered_world(0.1 * warm, 0.5 * warm)
+    world._clock = lambda: 42.0
+    origin = np.zeros(3)
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b0"]
+    bodies[0].clouds.footprint.return_value = 0.5 * warm
+    bodies[1].clouds.footprint.return_value = 0.01 * warm
+    now[0] = 1.0
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b0"]  # held
+    now[0] = 2.5
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b1"]
+
+
+def test_teleport_to_another_body_within_the_hold_loads_it():
+    """Right after a change, a teleport to another body: it is near at
+    once (not held), and the world loads until it is shown."""
+    warm = WorldSettings().clouds.march_warm
+    world, (a, b), now = _tiered_world(0.1 * warm, 10.0 * warm)
+    origin = np.zeros(3)
+    world.update(origin, far=1e6)
+    assert _near([a, b]) == ["b0"]
+    now[0] = 0.1  # the teleport
+    a.clouds.footprint.return_value = 10.0 * warm
+    b.clouds.footprint.return_value = 0.0
+    b.clouds.warming = True  # what set_tier(True) makes it until shown
+    world.update(origin, far=1e6)
+    assert _near([a, b]) == ["b1"]
+    assert world.loading
+
+
+def test_forced_far_is_far_at_once():
+    """Forcing the near body far takes effect the next frame, even within
+    the hold; another candidate takes its place."""
+    warm = WorldSettings().clouds.march_warm
+    world, bodies, now = _tiered_world(0.1 * warm, 0.5 * warm)
+    origin = np.zeros(3)
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b0"]
+    world.force_cloud_tier(0, False)
+    now[0] = 0.1
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b1"]
+    world.force_cloud_tier(1, False)
+    world.update(origin, far=1e6)
+    assert _near(bodies) == []
+
+
+def test_force_cloud_tier_rejects_a_body_without_clouds():
+    warm = WorldSettings().clouds.march_warm
+    world, bodies, _ = _tiered_world(0.1 * warm)
+    world.bodies.append(_body("bare", MOON, position=(5e8, 0.0, 0.0)))
+    world.force_cloud_tier(0, True)
+    for index in (1, 7, -1):
+        with pytest.raises(ValueError):
+            world.force_cloud_tier(index, True)
+    assert world._forced_tiers == {0: True}  # the valid entry kept
+
+
+def test_far_body_skips_maps_and_light_updates():
+    """The far body's shadow maps and light volume are not updated (they are
+    freed); every body's clouds are (the fade, the freeing, the warm-up)."""
+    warm = WorldSettings().clouds.march_warm
+    world, (near, far), _ = _tiered_world(0.1 * warm, 10.0 * warm)
+    world.update(np.zeros(3), far=1e6)
+    near.cloud_maps.update.assert_called_once()
+    near.cloud_light.update.assert_called_once()
+    far.cloud_maps.update.assert_not_called()
+    far.cloud_light.update.assert_not_called()
+    near.clouds.update.assert_called_once()
+    far.clouds.update.assert_called_once()
+
+
+def test_world_loading_while_a_body_warms():
+    """``loading`` while a body is near but its march not yet shown."""
+    warm = WorldSettings().clouds.march_warm
+    world, (body,), _ = _tiered_world(0.1 * warm)
+    world.update(np.zeros(3), far=1e6)
+    body.clouds.warming = True
+    assert world.loading
+    body.clouds.warming = False
+    assert not world.loading
+
+
+def test_force_cloud_tier_overrides_the_chooser():
+    """A body forced near is the near one, the others far; forced far, it
+    is never chosen; None gives it back to the chooser."""
+    warm = WorldSettings().clouds.march_warm
+    world, bodies, now = _tiered_world(0.1 * warm, 0.5 * warm, 10.0 * warm)
+    origin = np.zeros(3)
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b0"]
+    world.force_cloud_tier(2, True)  # far from the camera, but forced
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b2"]
+    world.force_cloud_tier(1, True)  # one near at most: the last forced
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b1"]
+    world.force_cloud_tier(1, None)
+    world.force_cloud_tier(0, False)  # b0 never: b1 the nearest left
+    now[0] = 10.0
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b1"]
+    world.force_cloud_tier(0, None)
+    now[0] = 20.0
+    world.update(origin, far=1e6)
+    assert _near(bodies) == ["b0"]
+
+
+def test_march_warm_reaches_the_chooser():
+    """A live change of ``march_warm`` is the chooser's next frame."""
+    world, (body,), _ = _tiered_world(1.5)
+    low = replace(world.settings.clouds, march_warm=1.3)
+    world.settings = replace(world.settings, clouds=low)
+    world.update(np.zeros(3), far=1e6)
+    assert _near([body]) == []
+    high = replace(low, march_warm=2.0)
+    world.settings = replace(world.settings, clouds=high)
+    world.update(np.zeros(3), far=1e6)
+    assert _near([body]) == ["b0"]
+
+
+def test_without_a_depth_camera_the_clouds_are_unmanaged():
+    """No depth camera (no window, headless tools): no tier is set, the
+    maps and the light volume update as before."""
+    warm = WorldSettings().clouds.march_warm
+    world, (a, b), _ = _tiered_world(0.1 * warm, 10.0 * warm)
+    world.depth = None
+    world.update(np.zeros(3), far=1e6)
+    for body in (a, b):
+        body.clouds.set_tier.assert_not_called()
+        body.cloud_maps.update.assert_called_once()
+        body.cloud_light.update.assert_called_once()
+    assert not world.loading
+
+
+def test_settings_change_keeps_far_bodies_freed(window, monkeypatch):
+    """New shadow sizes from the quality menu: the near body's light volume
+    and maps take them at once, the far body's stay freed and take them when
+    it comes near."""
+    from cloud_fixtures import convective_only
+
+    from world_builder.clouds.cloud import CloudSettings
+    from world_builder.clouds.weather import WeatherSpec
+    from world_builder.terrain.workers import ChunkExecutor
+
+    monkeypatch.setattr(WorldSettings, "apply", lambda self, *parts: None)
+    executor = ChunkExecutor(backend="inline", inline_budget=64)
+    bodies = []
+    try:
+        for i in range(2):
+            body = _body(f"b{i}", MOON, position=(i * 1e8, 0.0, 0.0))
+            weather = WeatherSpec(load_planet("forest"), seed=11 + i)
+            body.clouds = PlanetClouds(
+                window.render,
+                R,
+                executor,
+                convective_only(weather),
+                altitude_m=2200.0,
+                settings=CloudSettings(octave_bands=2),
+            )
+            body.cloud_light = MagicMock(tile=8)
+            body.cloud_maps = MagicMock(size=64)
+            body.clouds.adopt(body.cloud_light, body.cloud_maps)
+            bodies.append(body)
+        world = _world(*bodies)
+        world.frame_cap = None
+        near, far = bodies
+        near.clouds.set_tier(True)
+        far.clouds.set_tier(False)
+        for body in bodies:
+            body.cloud_light.reset_mock()
+            body.cloud_maps.reset_mock()
+        shadows = replace(
+            world.settings.shadows, cloud_light_size=128, cloud_map_size=512
+        )
+        world.set_settings(replace(world.settings, shadows=shadows))
+        near.cloud_light.set_tile.assert_called_once_with(128)
+        near.cloud_maps.set_size.assert_called_once_with(512)
+        assert near.cloud_light.per_frame == shadows.cloud_light_slices
+        far.cloud_light.set_tile.assert_not_called()
+        far.cloud_maps.set_size.assert_not_called()
+        far.clouds.set_tier(True)
+        # made over the next two frames (the maps, then the light volume)
+        for _ in range(2):
+            far.clouds._step_tier(far.position + np.array([0.0, 0.0, 2 * R]))
+        far.cloud_light.set_tile.assert_called_once_with(128)
+        far.cloud_maps.set_size.assert_called_once_with(512)
+    finally:
+        for body in bodies:
+            body.clouds.remove()
+        executor.shutdown()

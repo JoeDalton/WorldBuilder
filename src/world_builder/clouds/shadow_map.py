@@ -49,6 +49,7 @@ from panda3d.core import (
 )
 
 from world_builder.clouds.motion import stale, turn_chart_rows
+from world_builder.clouds.shadow_defaults import no_cloud_map
 from world_builder.utils import filled, sun_moved
 from world_builder.utils.chart import TangentFrame
 from world_builder.utils.panda import float_colour_props, fullscreen_card, load_shader
@@ -166,6 +167,7 @@ class _Map:
 
     def destroy(self, output: Any) -> None:
         output.get_engine().remove_window(self.buffer)
+        self.card.remove_node()  # empty, for the binders to drop
         self.root.remove_node()
 
 
@@ -238,6 +240,9 @@ class CloudShadowMaps:
                     far_chart: pair[1].chart,
                 }
             )
+        else:  # freed: not the freed maps' textures, still held by the node
+            blank = no_cloud_map()
+            node.set_shader_inputs(**{near: blank, far: blank})
 
     def set_size(self, size: int) -> None:
         """A new size (0: none): the maps made again."""

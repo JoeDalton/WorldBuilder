@@ -1310,3 +1310,85 @@ def test_the_local_sun_steps_count_is_a_preset():
     source = (SHADER.parents[1] / "march.py").read_text()
     live = source[source.index("def _apply_live") :]
     assert "light_local_steps" in live[: live.index("\n    def ")]
+
+
+# ── tiers: the march fading to its decks, built over frames ─────────────────
+
+
+def _attached(window, executor):
+    from world_builder.depth import ReversedDepthCamera
+
+    clouds = _clouds(window, executor)
+    depth = ReversedDepthCamera(window, near=1.0)
+    clouds.use_depth_camera(window, depth)
+    return clouds, depth
+
+
+def test_fade_weights_sum_to_one(window, executor):
+    """The composite's march weight and the view decks' weight share the
+    clouds: ``uMarchFade + uDeckFade == 1`` at every fade; the march's
+    passes stop at the deck alone."""
+    from panda3d.core import ShaderInput
+
+    clouds, depth = _attached(window, executor)
+    try:
+        march = clouds.volume
+        march._finish()
+        (layer,) = march._layers
+        (card,) = layer.composites
+        numeric = ShaderInput.M_numeric
+        assert card.get_shader_input("uMarchFade").get_value_type() == numeric
+        assert march.view_root.get_shader_input("uDeckFade").get_value_type() == (
+            numeric
+        )
+        assert all(
+            deck.get_parent() == march.view_root for deck in march.view_decks[:1]
+        )
+        # The reflection's decks draw whole, whatever the fade (a constant 1)
+        assert march.root.get_shader_input("uDeckFade").get_value_type() != 0
+        for fade in (0.0, 0.25, 0.5, 0.75, 1.0):
+            march.set_deck_fade(fade)
+            assert march._march_fade[0] == pytest.approx(1.0 - fade)
+            assert march._deck_fade[0] == pytest.approx(fade)
+            assert march._march_fade[0] + march._deck_fade[0] == pytest.approx(1.0)
+            assert march.deck_fade == pytest.approx(fade)
+            assert layer.active == (fade < 1.0)
+        march.set_deck_fade(0.0)
+        assert layer.active
+    finally:
+        clouds.remove()
+        depth.destroy()
+
+
+def test_warm_builds_the_passes_over_frames(window, executor, monkeypatch):
+    """``warm`` builds the passes a stage a frame: inactive until built,
+    then reports them ready; ``detach`` mid-way drops the half-built one."""
+    from world_builder.clouds import march as march_module
+
+    monkeypatch.setattr(march_module, "FINISH_MS", 0.0)  # a stage a frame
+    clouds, depth = _attached(window, executor)
+    try:
+        march = clouds.volume
+        march._finish()
+        march.detach()
+        march.set_deck_fade(1.0)
+        assert march._layers == []
+        assert not march.warm()  # the buffers, inactive
+        march.detach()  # dropped half-built
+        assert march._layers == [] and march._warming is None
+        frames = 0
+        while not march.warm():
+            window.graphicsEngine.render_frame()
+            if march._warming is not None:
+                assert not march._warming.active
+            frames += 1
+            assert frames < 100
+        assert frames >= 2  # spread over frames, not one
+        (layer,) = march._layers
+        assert not layer.active  # the deck alone until the fade lets it in
+        march.set_deck_fade(0.0)
+        assert layer.active
+        assert march.warm()  # built: nothing more to do
+    finally:
+        clouds.remove()
+        depth.destroy()

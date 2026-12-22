@@ -116,8 +116,10 @@ from world_builder.clouds.cover import TAG as COVER_TAG
 from world_builder.clouds.cover import CloudCover
 from world_builder.clouds.genera import GeneraSpec
 from world_builder.clouds.light_volume import CloudLightVolumes
+from world_builder.clouds.passes import ORDER_STRIDE
 from world_builder.clouds.planet import PlanetClouds, check_layers
 from world_builder.clouds.shadow_map import CloudShadowMaps
+from world_builder.clouds.tiers import TierChooser
 from world_builder.depth import ReversedDepthCamera, system_far, view_size
 from world_builder.display import FrameCap
 from world_builder.gravity import Gravity
@@ -692,6 +694,15 @@ class World:
         self._body_centres: np.ndarray | None = None
         self._body_radii: np.ndarray | None = None
         self.settings = settings or WorldSettings()
+        # The cloud tiers (_choose_cloud_tiers): the near cloudy body's
+        # chooser, its warm-up footprint the settings' (live), its hold on
+        # real frame time (the camera moves with the game clock frozen or
+        # paused), and the bodies forced near or far (force_cloud_tier)
+        self._cloud_tiers = TierChooser(self.settings.clouds.march_warm)
+        self._tier_clock: Callable[[], float] = (
+            ClockObject.get_global_clock().get_frame_time
+        )
+        self._forced_tiers: dict[int, bool] = {}
         #: The frame-rate cap (``WorldSettings.display``, off by default):
         #: Panda3D's global clock, process-wide.
         self.frame_cap = FrameCap(self.settings.display)
@@ -870,6 +881,13 @@ class World:
                         per_frame=self.settings.shadows.cloud_light_slices,
                     )
                     body.clouds.bind_maps(body.cloud_light.bind)
+                    # Freed while far, made again near (set_tier); Body
+                    # keeps them
+                    body.clouds.adopt(body.cloud_light, body.cloud_maps)
+                    body.clouds.set_shadow_sizes(
+                        self.settings.shadows.cloud_light_size,
+                        self.settings.shadows.cloud_map_size,
+                    )
                 # Their shadow on the view's ground from the march's pass, not
                 # per pixel (the shadow's steps from the world's Shadows).
                 body.clouds.bind_ground_shadow(
@@ -1139,10 +1157,13 @@ class World:
         """Whether any terrain still waits for ground, any clouds for
         tiles, or any field for its rocks: for a game's loading phase. Wait
         for it to stay False for a moment rather than for one frame (see
-        :attr:`Terrain.loading`)."""
+        :attr:`Terrain.loading`). A body's clouds set near count until their
+        march is shown (:attr:`PlanetClouds.warming`)."""
+        tiers = self.depth is not None  # the clouds run tiers (update)
         return any(
             body.terrain.loading
             or (body.clouds is not None and body.clouds.stats["pending"] > 0)
+            or (tiers and body.clouds is not None and body.clouds.warming)
             or (body.shadow_map is not None and body.shadow_map.loading)
             for body in self._landed
         ) or any(asteroids.loading for asteroids in self.fields)
@@ -1813,10 +1834,16 @@ class World:
                 body.shadow_map.set_local(
                     settings.shadows.local_map_size, settings.shadows.local_map_spacing
                 )
-            if body.cloud_maps is not None:
-                body.cloud_maps.set_size(settings.shadows.cloud_map_size)
+            if body.clouds is not None and (
+                body.cloud_maps is not None or body.cloud_light is not None
+            ):
+                # Made now while near; kept for the next time near while
+                # far (a far body's stay freed)
+                body.clouds.set_shadow_sizes(
+                    settings.shadows.cloud_light_size,
+                    settings.shadows.cloud_map_size,
+                )
             if body.cloud_light is not None:
-                body.cloud_light.set_tile(settings.shadows.cloud_light_size)
                 body.cloud_light.per_frame = settings.shadows.cloud_light_slices
         if self.casters is not None:
             self.casters.set_size(settings.shadows.caster_size)
@@ -2081,11 +2108,18 @@ class World:
         for body in self._landed:
             if pixel_angle is not None and body.terrain.trees is not None:
                 body.terrain.trees.set_pixel_angle(pixel_angle)
+            if body.clouds is not None and pixel_angle is not None:
+                body.clouds.set_pixel_angle(pixel_angle)
+        tiers = self.depth is not None
+        if tiers:
+            with span("clouds"):
+                self._choose_cloud_tiers(camera)
+        for body in self._landed:
             if body.clouds is not None:
                 with span("clouds"):
-                    if pixel_angle is not None:
-                        body.clouds.set_pixel_angle(pixel_angle)
                     body.clouds.update(camera, camera_render)
+                if tiers and body.clouds.tier != "near":
+                    continue  # its maps and light volume freed (or freeing)
                 if body.cloud_maps is not None:
                     with span("cloud shadow maps"):
                         steps = self.shadows.settings.cloud_shadow_steps
@@ -2131,6 +2165,52 @@ class World:
                 )
         self._update_ready()
 
+    def _choose_cloud_tiers(self, camera: np.ndarray) -> None:
+        """The near cloudy body (:class:`~world_builder.clouds.tiers.TierChooser`,
+        by the clouds' footprint, held on real frame time, not the game
+        clock: the camera moves while the game is paused): its clouds alone run
+        the march, the light volume and the shadow maps; every other's draw
+        their decks and free those (:meth:`PlanetClouds.set_tier`). A body
+        forced (:meth:`force_cloud_tier`) overrides the choice."""
+        cloudy = [i for i, body in enumerate(self.bodies) if body.clouds is not None]
+        forced = self._forced_tiers
+        near = next((i for i in cloudy if forced.get(i)), None)
+        if near is None:
+            footprints = [
+                math.inf
+                if forced.get(i) is False
+                else float(self.bodies[i].clouds.footprint(camera))
+                for i in cloudy
+            ]
+            self._cloud_tiers.warm = self.settings.clouds.march_warm
+            chosen = self._cloud_tiers.choose(footprints, float(self._tier_clock()))
+            near = None if chosen is None else cloudy[chosen]
+            if near is not None and forced.get(near) is False:
+                near = None  # never, even held (its inf leaves at once)
+        for i in cloudy:
+            self.bodies[i].clouds.set_tier(i == near)
+
+    def force_cloud_tier(self, body: int, near: bool | None) -> None:
+        """Force a cloudy body's tier over the world's choice (a shot of a
+        far planet's march, or of its decks).
+
+        :param body: its index in :attr:`bodies`
+        :param near: True: near (any other body forced near is no longer:
+            one near body at most, the others far); False: far, never
+            chosen; None: chosen again by the camera
+        :raises ValueError: *body* is not a cloudy body's index
+        """
+        if not 0 <= body < len(self.bodies) or self.bodies[body].clouds is None:
+            raise ValueError(f"force_cloud_tier: body {body} has no clouds")
+        if near is None:
+            self._forced_tiers.pop(body, None)
+            return
+        if near:
+            for other, forced in list(self._forced_tiers.items()):
+                if forced:
+                    del self._forced_tiers[other]
+        self._forced_tiers[body] = bool(near)
+
     def _order_clouds_and_haze(self, camera: np.ndarray) -> None:
         """The planets' clouds and the fields' haze before their clouds'
         tops write no depth: each frame, drawn farthest first (their
@@ -2149,8 +2229,10 @@ class World:
         key = tuple(id(part) for _, _, part, _ in items)
         if key != getattr(self, "_draw_order_key", None):
             self._draw_order_key = key
+            # ORDER_STRIDE apart: a planet's clouds take several orders (its
+            # view decks, then its composite: CloudMarch.set_composite_order)
             for order, (_, _, part, method) in enumerate(items):
-                getattr(part, method)(order)
+                getattr(part, method)(order * ORDER_STRIDE)
 
     def _step_lights(self, camera: np.ndarray, tracked: np.ndarray) -> None:
         """Advance the lights' reckoning by this frame's share (see

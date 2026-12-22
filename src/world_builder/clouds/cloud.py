@@ -192,6 +192,14 @@ class CloudSettings(QualitySettings):
         alone, kilometres coarse. 0: none. Live
     :ivar light_local_steps: how many local steps those samples take (each
         a field read toward the sun, ~54 m at HIGH's cumulus). Live
+    :ivar deck_fade_start: the footprint (a view pixel's share of the clouds'
+        largest feature, at the slab's nearest point) where a body's march
+        starts to fade to its deck: the march's ``detail`` is 0 there. Live
+    :ivar deck_fade_end: the footprint from which the deck alone draws. Live
+    :ivar march_warm: the footprint below which a body is a candidate for the
+        raymarch: built while its decks still draw alone, before the fade
+        needs it; above :attr:`deck_fade_end` (released past 1.2 times it,
+        the fade at 1 by then). Live
     :ivar march_block: the view's pixels per raymarched pixel, (across,
         up): the march traces one pixel of each block a frame, in turn
         (``march.block_order``). Live
@@ -266,6 +274,32 @@ class CloudSettings(QualitySettings):
         help="Steps through the cloud toward the sun before the light volume, "
         "where the clouds keep their own shading: 2, finer lit edges, one more "
         "field read per lit sample.",
+    )
+    deck_fade_start: float = knob(
+        0.6,
+        "Deck fade start",
+        range=(0.3, 0.9),
+        advanced=True,
+        help="Where a planet's raymarched clouds start to fade into its "
+        "flat decks, as a view pixel's share of a cloud (the march's shapes "
+        "are flat there).",
+    )
+    deck_fade_end: float = knob(
+        1.0,
+        "Deck fade end",
+        range=(0.95, 1.25),
+        advanced=True,
+        help="Where the fade is done and a far planet draws its decks alone.",
+    )
+    march_warm: float = knob(
+        1.3,
+        "Raymarch warm-up",
+        range=(1.3, 4.0),
+        advanced=True,
+        help="How near a planet's clouds must be (a view pixel's share of a "
+        "cloud) for the raymarch to be built for it: before the fade needs "
+        "it, while its decks still draw alone. Above the fade's end; the "
+        "raymarch is freed past 1.2 times it.",
     )
     march_block: tuple[int, int] = knob(
         (4, 2),
@@ -370,6 +404,15 @@ class CloudSettings(QualitySettings):
         "cumulus and the towers (the cheapest). Applies when the world is "
         "next built.",
     )
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not self.deck_fade_start < self.deck_fade_end < self.march_warm:
+            raise ValueError(
+                "CloudSettings needs deck_fade_start < deck_fade_end < "
+                f"march_warm, got {self.deck_fade_start}, "
+                f"{self.deck_fade_end}, {self.march_warm}"
+            )
 
     LABEL: ClassVar = "Clouds"
     # Saved by label: "Quarter", "Half" and "Full" keep their blocks.

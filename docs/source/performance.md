@@ -3680,6 +3680,123 @@ outside the band) within ±0.04 at every preset. Noise at the user's home
 pose unchanged (still 0.282 → 0.283, flicker 0.255 → 0.255, turning 0.755
 → 0.769).
 
+## 55. Far planets' clouds: one near body, the others on their decks (#97, 2026-12-22)
+
+Plan `2026-12-21-far-planet-cloud-tiers`: only the cloudy body the camera
+is near runs the cloud raymarch, its light volume and its cloud shadow maps;
+every other cloudy body draws its clouds with its decks (the sea
+reflection's, shown to the view) and frees those buffers. How it works:
+[clouds.md](clouds.md), "Near and far" and "Far planets: the deck tier".
+The user's rule for it: video memory counts as much as frame time (3 and 4
+GB cards).
+
+**Before and after** (`frame_profile.py --space --vram --gpu-passes --parts
+clouds`, 2560 x 1440, RTX 3070, the second of two runs; before = the plan's
+base commit, every cloudy body marching; the full table per pose in
+[frame_profile.md](frame_profile.md), "Far planets' clouds: after the
+tiers"). Frame ms, then CPU (step) and GPU (the rest), then the whole GPU's
+video memory:
+
+| Preset | Pose | frame | CPU | GPU | MB |
+|---|---|---|---|---|---|
+| LOW | ground (planet near) | 4.29 → 4.17 | 3.23 → 2.87 | 1.06 → 1.30 | 1420 → 1218 |
+| LOW | moon_planet (none near) | 2.99 → 1.96 | 2.48 → 1.65 | 0.51 → 0.31 | 1430 → 1130 |
+| MID | ground | 6.56 → 5.78 | 4.11 → 3.43 | 2.45 → 2.35 | 1557 → 1336 |
+| MID | moon_planet | 3.78 → 2.15 | 2.90 → 1.63 | 0.88 → 0.52 | 1570 → 1246 |
+| HIGH | ground | 9.08 → 8.27 | 4.43 → 3.85 | 4.65 → 4.42 | 2539 → 2004 |
+| HIGH | graze20 | 8.56 → 7.56 | 3.31 → 2.69 | 5.25 → 4.87 | 2553 → 2018 |
+| HIGH | moon_planet | 4.35 → 2.41 | 2.97 → 1.71 | 1.38 → 0.70 | 2555 → 1789 |
+| HIGH | ice_orbit (none near) | 6.29 → 4.22 | 3.27 → 2.07 | 3.02 → 2.15 | 2575 → 1817 |
+| ULTRA | ground | 13.77 → 12.55 | 4.66 → 4.10 | 9.11 → 8.45 | 4383 → 3375 |
+| ULTRA | graze20 | 10.39 → 9.19 | 3.44 → 2.81 | 6.95 → 6.38 | 4405 → 3397 |
+| ULTRA | moon_planet | 5.28 → 2.83 | 2.99 → 1.75 | 2.29 → 1.08 | 4419 → 2978 |
+| ULTRA | ice_orbit (the ice near) | 12.11 → 10.75 | 6.40 → 5.61 | 5.71 → 5.14 | 4441 → 3503 |
+
+- **Memory per far body** at 2560 x 1440: about 100 MB at LOW, 105 at MID,
+  255-267 at HIGH and 480-504 at ULTRA (the saving over the number of far
+  bodies, and the same as `free:` of the near body gives back). Two far
+  bodies at HIGH: 535 MB, 13 % of a 4 GB card; three (none near): 766 MB.
+- **Time**: with the planet near, 0.1-0.8 ms at LOW and MID, 0.8-1.0 at
+  HIGH, 1.1-1.2 at ULTRA; with no cloudy body near, 1.0-2.5 ms. Two thirds
+  CPU (the far bodies' light volumes, maps and march no longer updated), the
+  rest GPU (0.2-0.9 ms at HIGH, 0.5-1.2 at ULTRA).
+- **The whole frame at LOW from a far pose** (`moon_planet`): 1,130 MB, 37 %
+  of a 3 GB card and 28 % of a 4 GB one (1,430 MB before: 47 % and 35 %);
+  the desktop's ~185 MB included.
+
+**The per-body figures, reconciled.** Three figures were in the plan's
+reports: 168 MB at HIGH (task 1, `frame_profile` `mb:free:`), ~390-400 MB
+(tasks 3 and 4) and 406-465 MiB freed (task 3bis). They measured different
+things:
+- task 1 measured under the leak (task 3bis's causes A and B): freeing left
+  the march's cards in the binders' lists and the maps' and light volume's
+  textures bound to their receivers, so part of each body's memory was not
+  given back (the maps 0 of 40 MiB, the light 16 of 24). Its 66 / 70 / 168 /
+  305 MB are an undercount;
+- tasks 3, 3bis and 4 measured a stand-alone planet (`nvidia-smi`, a test
+  script) with `CloudSettings()`'s defaults and ULTRA's shadow sizes (light
+  slices 256, maps 2048): between HIGH's and ULTRA's figures here.
+
+Measured one way now (`frame_profile`, the leak fixed, in the game's world):
+the before/after difference over the far bodies and the near body's
+`mb:free:` agree, 100 / 105 / 260 / 490 MB a body at LOW / MID / HIGH /
+ULTRA.
+
+**The flight** (`perf_flights.py`'s new `handover`: from 300 km over the
+home planet to 2,000 km over the moon and back in 20 s, the distance a
+constant factor a second, looking at the planet; recorded frame by frame,
+2560 x 1440, real time, the second of two runs; wall ms):
+
+| Preset | frames | median | p95 | bound (p95 + 2) | worst handover frame |
+|---|---|---|---|---|---|
+| HIGH, before the split | 8,738 | 1.79 | 5.04 | 7.04 | 8.25 (going near) |
+| HIGH | 8,757 | 1.78 | 5.04 | 7.04 | 5.9 (the warm-up's build), 12.8 with a GC (below) |
+| ULTRA | 7,455 | 1.85 | 7.40 | 9.40 | 7.18 (the light volume's bake, GPU) |
+
+- **To redo (2026-12-22):** the flight and the handover distances below were
+  measured with the old thresholds (`march_warm` 0.45 below the fade). They
+  are now `deck_fade_start` 0.6 < `deck_fade_end` 1.0 < `march_warm` 1.3
+  (taken under 1.3, released past 1.56, the fade at 1 by then): rerun the
+  `handover` flight at HIGH and ULTRA and update this paragraph.
+- **The handovers** happen at footprint 0.54 going out (about 2,850 km up at
+  HIGH: the near body leaves past 1.2 x `march_warm`; the decks fade in
+  over 24 frames, then the march, the light volume and the maps are freed in
+  the next three) and at 0.45 coming in (about 2,350 km: the body near, the
+  march warm 3 frames later, shown 35 frames later, faded in over 24). Going
+  out costs nothing visible (worst 3.1 ms at HIGH, 3.9 at ULTRA).
+- **The spike that was split.** Going near made the shadow maps and the
+  light volume in `set_tier` and ran the march's first warm-up stages
+  (`clouds build buffers`, `clouds build inputs`, 2.5 ms) in the same frame:
+  `clouds` 3.7 ms of CPU and `panda render` 2.5 ms (the new buffers' GL
+  objects), 8.1-8.25 ms in both runs. Now the maps are made one frame, the
+  light volume the next, then the warm-up (`PlanetClouds._to_make`; test
+  `test_going_near_spreads_its_work_over_frames`): 3.4, 3.3 and 5.9 ms.
+- **A Python collection at the handover.** Every run has a generation-1
+  collection (`gc gen1` span, 4.1-6.7 ms) a few frames after the planet
+  comes near (the warm-up's allocations trip it); in the second HIGH run it
+  fell on the build frame: 12.8 ms (6.7 of it the collection; 6.4 ms in the
+  first run, where it fell on a frame of its own). The same flight's other
+  generation-1 collection, at the turn by the moon with no handover, costs
+  8-9 ms. Not split here: Python's collector is the frame's, not the tiers'
+  (BACKLOG).
+
+**The +59 MiB plateau of task 3bis** (ten `set_tier` far/near cycles of a
+stand-alone planet at 2560 x 1440, `nvidia-smi`, and Panda's prepared
+objects, `get_prepared_objects()`): the video memory ends +0 and +2 MiB
+after the first two cycles, then +58-59 MiB flat from the third, and the
+freed state reads -407 MiB instead of -465 from then on; the prepared
+counts are the same after every cycle (32 textures, none queued, 25 vertex
+buffers, 11 shaders, 8 samplers, 12 windows and buffers; 20 textures and 2
+windows freed). Flat counts with a flat +59 MiB: the driver keeps a pool
+after the first reuse, not a retention by the game. Task 3bis's per-cycle
+leak before the fix was +128 MiB a handover (+1283 MiB over ten); the
+transient +122 MiB on some march attach cycles is a free the driver does a
+cycle late.
+
+**Changed in the measurement scripts**: `frame_profile.py`'s `vram_mb` lets
+go of the GPU timer's regions before it reads (they kept freed passes
+alive), and its `free:<body>` leaves a far body freed.
+
 ## Not covered
 
 The sea's parts are measured in §16; its reflection pass re-renders the

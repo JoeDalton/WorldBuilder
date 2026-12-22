@@ -45,6 +45,7 @@ from world_builder.clouds.motion import (
     wind_frame,
 )
 from world_builder.clouds.noise import MAX_GENERA, DensityField
+from world_builder.clouds.tiers import deck_fade
 from world_builder.clouds.weather import WeatherSpec
 from world_builder.lightning_light import (
     BoltLight,
@@ -56,12 +57,19 @@ from world_builder.plasma import BoltShape, PlasmaBolts
 from world_builder.utils.chart import TangentFrame
 
 if TYPE_CHECKING:
+    from world_builder.clouds.light_volume import CloudLightVolumes
+    from world_builder.clouds.shadow_map import CloudShadowMaps
     from world_builder.depth import ReversedDepthCamera
     from world_builder.terrain.workers import ChunkExecutor
 
 # The clouds' clock runs this many times the game's: their drift with the
 # wind, their boiling and their morphing (not the lightning, in real time)
 CLOUD_TIME_SCALE = 4.0
+
+#: Frames a tier's cross-fade takes at least, between the march alone and the
+#: decks alone (:meth:`PlanetClouds.set_tier`): a teleport's or a handover's
+#: fade, the march's history filling meanwhile.
+TIER_FADE_FRAMES = 24
 
 
 def layer_slabs(
@@ -258,6 +266,22 @@ class PlanetClouds:
         # The nodes the clouds shade (bind_shadow_inputs), again for a new
         # volume.
         self._shadow_nodes: list[NodePath] = []
+        # The tier (set_tier): None until set (the march alone, unmanaged),
+        # the light volume and shadow maps adopted from their owner (adopt)
+        # and their sizes (set_shadow_sizes), what is left to free.
+        self._tier: str | None = None
+        self._light: CloudLightVolumes | None = None
+        self._maps: CloudShadowMaps | None = None
+        self._light_tile: int | None = None
+        self._map_size: int | None = None
+        self._to_free: list[Callable[[], None]] = []
+        # What going near makes again, a thing a frame before the warm-up
+        # (set_tier): each its own frame, its GL buffers made in its draw
+        self._to_make: list[Callable[[], None]] = []
+        self._warm = False
+        # Near and shown once (ready): a rebake of the light volume or the
+        # maps (set_shadow_sizes) neither fades it out nor makes it warming
+        self._shown = False
         self.volume = self._make_volume(settings)
         # Lightning (clouds.lightning): the storms' scheduler, made with the
         # genera; its bolts (plasma.PlasmaBolts) once there is a view.
@@ -278,6 +302,165 @@ class PlanetClouds:
         if self._camera is not None:
             volume.attach(*self._camera)
         return volume
+
+    # ── tiers ─────────────────────────────────────────────────────────────────
+
+    def adopt(
+        self,
+        light: CloudLightVolumes | None,
+        maps: CloudShadowMaps | None,
+    ) -> None:
+        """The light volume and shadow maps these clouds free while far and
+        make again near (:meth:`set_tier`); their owner (``World``'s body)
+        keeps them. Their sizes now are the ones kept until
+        :meth:`set_shadow_sizes`.
+
+        :param light: the clouds' light volume; None = none
+        :param maps: the clouds' shadow maps; None = none
+        """
+        self._light, self._maps = light, maps
+        if self._light_tile is None and light is not None:
+            self._light_tile = light.tile
+        if self._map_size is None and maps is not None:
+            self._map_size = maps.size
+
+    def set_shadow_sizes(self, light_tile: int, map_size: int) -> None:
+        """The adopted light volume's slice size and shadow maps' size
+        (``ShadowSettings.cloud_light_size``, ``cloud_map_size``): applied
+        now while near, kept for the next time near while far."""
+        self._light_tile, self._map_size = int(light_tile), int(map_size)
+        if self.tier == "near":
+            self._make_shadows()
+
+    def _make_shadows(self) -> None:
+        self._to_make = []
+        self._make_light()
+        self._make_maps()
+
+    def _make_light(self) -> None:
+        if self._light is not None and self._light_tile is not None:
+            self._light.set_tile(self._light_tile)
+
+    def _make_maps(self) -> None:
+        if self._maps is not None and self._map_size is not None:
+            self._maps.set_size(self._map_size)
+
+    @property
+    def tier(self) -> str:
+        """``"near"``: the march, its light volume and shadow maps;
+        ``"far"``: the decks alone, those freed (:meth:`set_tier`; near until
+        set)."""
+        return "far" if self._tier == "far" else "near"
+
+    @property
+    def ready(self) -> bool:
+        """Near, the march built and set up, the light volume and the maps
+        whole: the march may draw (until then a body coming near draws its
+        decks; ``World.loading``)."""
+        if self.tier != "near" or self._to_make or not self.volume.built:
+            return False
+        if self.volume.weather is None:
+            return False
+        light, maps = self._light, self._maps
+        if (
+            light is not None
+            and light.tile
+            and (light.volume is None or light.volume.front is None)
+        ):
+            return False
+        if (
+            maps is not None
+            and maps.size
+            and (maps.pair is None or any(m.drawn is None for m in maps.pair))
+        ):
+            return False
+        return True
+
+    @property
+    def warming(self) -> bool:
+        """Set near (:meth:`set_tier`) but not yet shown: the decks drawn
+        while the march, its light volume and maps are made (``World.loading``).
+        Latched: once :attr:`ready` while near, a rebake (new shadow sizes)
+        does not make it warming again; False unmanaged."""
+        return self._tier == "near" and not self._shown
+
+    @property
+    def deck_fade(self) -> float:
+        """The decks' share of the view's clouds now
+        (:meth:`march.CloudMarch.set_deck_fade`)."""
+        return self.volume.deck_fade
+
+    def footprint(self, camera_world: ArrayLike) -> float:
+        """The clouds' footprint at their slab's nearest point
+        (:meth:`march.CloudMarch.footprint`): what the tiers are chosen by."""
+        return self.volume.footprint(camera_world)
+
+    def set_tier(self, near: bool) -> None:
+        """Near or far (see the module; ``World`` chooses, a body near at
+        most, with :class:`tiers.TierChooser`), carried out by :meth:`update`:
+
+        - far: the decks fade in (:data:`TIER_FADE_FRAMES`), then a thing a
+          frame is freed: the march's passes, the light volume, the shadow
+          maps;
+        - near: the maps, then the light volume made again at their sizes
+          (:meth:`set_shadow_sizes`), a frame each, then the passes built
+          over frames (:meth:`march.CloudMarch.warm`): no frame does two
+          of these (a handover's frame spike); the decks alone until
+          :attr:`ready`, then the fade the footprint gives
+          (:func:`tiers.deck_fade`).
+        """
+        tier = "near" if near else "far"
+        if tier == self._tier:
+            return
+        self._tier = tier
+        self._warm = False
+        self._shown = False
+        if near:
+            self._to_free = []
+            self._to_make = [self._make_maps, self._make_light]
+        else:
+            self._to_make = []
+            self._to_free = [self.volume.detach]
+            if self._light is not None:
+                self._to_free.append(lambda: self._light.set_tile(0))
+            if self._maps is not None:
+                self._to_free.append(lambda: self._maps.set_size(0))
+
+    def _step_tier(self, camera_world: ArrayLike) -> None:
+        """Per frame: the fade toward the tier's, the warm-up or the
+        freeing (:meth:`set_tier`)."""
+        if self._tier is None:
+            return  # unmanaged: the march alone, as set
+        volume = self.volume
+        if self._tier == "near":
+            if self._to_make:
+                self._to_make.pop(0)()
+            elif not self._warm:
+                self._warm = volume.warm()
+            if not self._shown and self.ready:
+                self._shown = True
+            if self._shown:
+                settings = self._settings
+                target = deck_fade(
+                    self.footprint(camera_world),
+                    settings.deck_fade_start,
+                    settings.deck_fade_end,
+                )
+            else:
+                target = 1.0
+        else:
+            target = 1.0
+        fade = volume.deck_fade
+        drawing = any(layer.active for layer in volume._layers)
+        if target > fade and not drawing:
+            fade = target  # nothing of the march to fade out
+        else:
+            step = 1.0 / TIER_FADE_FRAMES
+            fade = min(max(target, fade - step), fade + step)
+        if fade != volume.deck_fade:
+            volume.set_deck_fade(fade)
+        if self._tier == "far" and fade >= 1.0 and self._to_free:
+            self._to_free.pop(0)()
 
     # ── settings ──────────────────────────────────────────────────────────────
 
@@ -344,6 +527,7 @@ class PlanetClouds:
         :param node: the node whose shaders include cloud_field.glsl's
             ``planetCloudShadow``
         """
+        self._shadow_nodes = [n for n in self._shadow_nodes if not n.is_empty()]
         self._shadow_nodes.append(node)
         self._shade([node])
 
@@ -502,7 +686,8 @@ class PlanetClouds:
         :param depth: the reversed camera
         """
         self._camera = (app, depth)
-        self.volume.attach(app, depth)
+        # A far body's passes wait for it to come near (warm)
+        self.volume.attach(app, depth, build=self.tier == "near")
         if self.lightning is not None:
             if self.bolts is None:
                 self.bolts = PlasmaBolts(app.render, name="lightning")
@@ -524,18 +709,23 @@ class PlanetClouds:
             self.set_time(CLOUD_TIME_SCALE * time_s)
         self._update_lightning(time_s, camera_world, camera_render)
         self.volume.update(camera_world, camera_render)
+        self._step_tier(camera_world)
 
     def set_lightning(self, on: bool) -> None:
         """Lightning in the storms on or off (none without storms)."""
         self.lightning_on = bool(on)
         if not on:
-            self.volume.set_flashes([])
-            if self._lit_scene:
-                clear_lightning_light()
-                self._lit_scene = False
-            if self.bolts is not None:
-                self.bolts.clear()
-            self._struck.clear()
+            self._quiet_lightning()
+
+    def _quiet_lightning(self) -> None:
+        """No flash in the clouds, no bolt, no light on the scene."""
+        self.volume.set_flashes([])
+        if self._lit_scene:
+            clear_lightning_light()
+            self._lit_scene = False
+        if self.bolts is not None:
+            self.bolts.clear()
+        self._struck.clear()
 
     def _light_scene(self, time_s, camera, lit, flashes) -> None:
         """The lit bolts as line lights on the scene, the flashes as its sky
@@ -592,6 +782,12 @@ class PlanetClouds:
         """Per frame: the storms' flashes in the clouds, their new bolts
         struck, the lit ones animated."""
         if self.lightning is None or not self.lightning_on:
+            return
+        if self._tier == "far":
+            # Its decks: no flash pass to light them, and in lightning's
+            # reach (LIGHTNING_REACH_M) at a low resolution, bolts without
+            # their cloud's glow.
+            self._quiet_lightning()
             return
         camera = np.asarray(camera_world, dtype=np.float64) - self.volume.position
         carry = self._carry()

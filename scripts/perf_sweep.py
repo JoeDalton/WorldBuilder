@@ -1,5 +1,5 @@
 """
-What each quality knob costs, preset by preset, in five flight environments,
+What each quality knob costs, preset by preset, in six flight environments,
 written to ONE file to carry from machine to machine.
 
     python scripts/perf_sweep.py                  # the full sweep (~1 h)

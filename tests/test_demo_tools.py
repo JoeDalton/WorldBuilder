@@ -182,3 +182,208 @@ def test_terrain_shots_refuses_both_suns():
     )
     assert run.returncode == 2
     assert "not allowed with argument" in run.stderr
+
+
+def _stand_in_demo(names):
+    """A demo with a cloudy body per name, the parts' hooks recorded."""
+    from types import SimpleNamespace as NS
+
+    calls = []
+
+    def body(name):
+        clouds = NS(
+            volume=NS(
+                high_genera=(),
+                detach=lambda: calls.append(("detach", name)),
+            ),
+            set_visible=lambda v: calls.append(("visible", name, v)),
+            set_genus_visible=lambda *a: None,
+            _camera=("app", "depth"),
+            use_depth_camera=lambda *a: calls.append(("attach", name)),
+        )
+        return NS(
+            name=name,
+            terrain=NS(root=NS(hide=lambda *a: None, show=lambda *a: None)),
+            ocean=None,
+            clouds=clouds,
+            cloud_light=NS(set_tile=lambda n: calls.append(("tile", name, n))),
+            cloud_maps=NS(set_size=lambda n: calls.append(("maps", name, n))),
+        )
+
+    shadows = NS(cloud_light_size=64, cloud_map_size=512)
+    world = NS(
+        fields=[],
+        sky=None,
+        atmospheres=NS(),
+        settings=NS(shadows=shadows),
+    )
+    return NS(world=NS(world=world), planets=[body(n) for n in names]), calls
+
+
+def test_parts_per_body():
+    """Each cloudy body gets ``clouds:<name>`` (its clouds hidden) and
+    ``free:<name>`` (its march, light volume and shadow maps freed, then put
+    back)."""
+    demo, calls = _stand_in_demo(["planet", "ice"])
+    parts = frame_profile._parts(demo)
+    for name in ("clouds:planet", "clouds:ice", "free:planet", "free:ice"):
+        assert name in parts
+    off, on = parts["free:ice"]
+    off()
+    assert calls == [("detach", "ice"), ("tile", "ice", 0), ("maps", "ice", 0)]
+    calls.clear()
+    on()
+    assert calls == [("attach", "ice"), ("tile", "ice", 64), ("maps", "ice", 512)]
+    calls.clear()
+    parts["clouds:planet"][0]()
+    assert calls == [("visible", "planet", False)]
+
+
+def test_space_poses_name_bodies():
+    """SPACE_POSES: (lat, lon, altitude, heading, pitch, body index) over the
+    solar system's bodies."""
+    from world_builder.world_file import parse_world
+
+    bodies = parse_world(frame_profile.DEFAULT_WORLD).bodies
+    count = sum(1 for b in bodies if b.spec is not None and not b.star)
+    assert set(frame_profile.SPACE_POSES) >= {
+        "moon_planet",
+        "between",
+        "ice_orbit",
+        "planet_orbit",
+    }
+    for name, pose in frame_profile.SPACE_POSES.items():
+        assert len(pose) == 6, name
+        assert isinstance(pose[5], int) and 0 <= pose[5] < count, name
+
+
+def test_look_at_is_the_direction_in_the_tangent_frame():
+    """``tools.look_at``: heading counter-clockwise from north, pitch up."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    import tools
+
+    body = NS(position=np.zeros(3), radius=1000.0)
+    # over (0, 0): up is +x, east +y, north +z
+    eye = np.array([1000.0, 0.0, 0.0])
+    heading, pitch = tools.look_at(body, 0.0, 0.0, 0.0, eye + [0.0, 0.0, 50.0])
+    assert abs(heading) < 1e-6 and abs(pitch) < 1e-6
+    heading, pitch = tools.look_at(body, 0.0, 0.0, 0.0, eye + [0.0, -50.0, 0.0])
+    assert abs(heading - 90.0) < 1e-6 and abs(pitch) < 1e-6
+    heading, pitch = tools.look_at(body, 0.0, 0.0, 0.0, np.zeros(3))
+    assert abs(pitch + 90.0) < 1e-6
+
+
+def test_terrain_shots_forces_a_cloud_tier():
+    """--cloud-tier near|far forces the named body's clouds (default: the
+    home planet's) through World.force_cloud_tier, by its index in the
+    world's bodies; no flag forces nothing."""
+    from types import SimpleNamespace as NS
+
+    import terrain_shots
+
+    calls = []
+    planet, star, ice = NS(name="planet"), NS(name="sun"), NS(name="ice")
+    world = NS(
+        bodies=[star, planet, ice],
+        force_cloud_tier=lambda i, near: calls.append((i, near)),
+    )
+    demo = NS(world=NS(world=world), home=planet, planets=[planet, ice])
+    terrain_shots.force_cloud_tier(demo, None, None)
+    assert calls == []
+    terrain_shots.force_cloud_tier(demo, "far", None)
+    terrain_shots.force_cloud_tier(demo, "near", "ice")
+    assert calls == [(1, False), (2, True)]
+
+
+def test_terrain_shots_cloud_tier_is_near_or_far():
+    script = Path(__file__).parent.parent / "scripts" / "terrain_shots.py"
+    run = subprocess.run(
+        [sys.executable, str(script), "--cloud-tier", "middle"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert run.returncode == 2
+    assert "invalid choice" in run.stderr
+
+
+def test_free_part_leaves_a_far_body_freed():
+    """``free:<body>`` on a body the tiers made far (its decks drawn, its
+    march, light volume and maps already freed): putting it back must not
+    make its light volume and maps again (nor build its march: attach does
+    not for a far body)."""
+    demo, calls = _stand_in_demo(["planet", "ice"])
+    demo.planets[1].clouds.tier = "far"
+    off, on = frame_profile._parts(demo)["free:ice"]
+    off()
+    calls.clear()
+    on()
+    assert calls == [("attach", "ice")]
+
+
+def test_transfer_flight_goes_to_the_other_body_and_back():
+    """perf_flights' ``handover``: from over one body to over another along
+    the line between them and back, the distance changing by a constant
+    factor a second (the clouds' footprint too), looking at the first body
+    all along (its clouds' handovers in view)."""
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+    import perf_flights
+
+    env = perf_flights.ENVIRONMENTS["handover"]
+    assert isinstance(env, perf_flights.TransferFlight)
+    a = NS(name=env.body, position=np.zeros(3), radius=600e3)
+    b = NS(name=env.to, position=np.array([0.0, 2.0e7, 0.0]), radius=200e3)
+    bodies = {a.name: a, b.name: b}
+    demo = NS(world=NS(world=NS(body=bodies.__getitem__)), cam_world=None)
+    path = perf_flights.Path(demo, env)
+    half = env.seconds / 2
+
+    def at(t):
+        path.place(t)
+        return np.asarray(demo.cam_world, dtype=np.float64)
+
+    start, turn, end = at(0.0), at(half), at(env.seconds)
+    assert np.allclose(start, [0.0, a.radius + env.start_m, 0.0])
+    assert np.allclose(turn, [0.0, 2.0e7 - b.radius - env.turn_m, 0.0])
+    assert np.allclose(end, start)
+    # out and back mirror each other; the distance a geometric ramp
+    assert np.allclose(at(0.3 * half), at(env.seconds - 0.3 * half))
+    d = [np.linalg.norm(at(t)) for t in (0.0, 0.25 * half, 0.5 * half)]
+    assert d[1] / d[0] == pytest.approx(d[2] / d[1])
+    # looking at the first body: the camera's forward (its +Y) toward it
+    at(0.4 * half)
+    from panda3d.core import LVector3f
+
+    forward = np.array(demo._orientation.xform(LVector3f(0.0, 1.0, 0.0)))
+    assert np.allclose(forward, [0.0, -1.0, 0.0], atol=1e-5)
+    sun = perf_flights.Path(demo, env).sun()
+    assert sun @ [0.0, 1.0, 0.0] == pytest.approx(np.sin(np.radians(env.sun[1])))
+
+
+def test_vram_reading_lets_go_of_the_timed_regions_first():
+    """``_vram_mb`` detaches the GPU timer before it reads: the timer's draw
+    callbacks keep every region it timed alive, so a body the tiers freed
+    since (its passes gone) would still count."""
+    from types import SimpleNamespace as NS
+
+    calls = []
+
+    def frames(*args):  # the reading comes in a timed frame
+        if "read" in calls:
+            timer.vram_kb = (8 * 1024 * 1024, 6 * 1024 * 1024)
+
+    timer = NS(
+        detach=lambda: calls.append("detach"),
+        attach=lambda: calls.append("attach"),
+        read_vram=lambda: calls.append("read"),
+        vram_kb=None,
+    )
+    used = frame_profile._vram_mb(None, timer, None, frames)
+    assert calls.index("detach") < calls.index("attach")
+    assert calls[0] == "detach"
+    assert used == 2048.0

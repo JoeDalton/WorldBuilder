@@ -1,5 +1,5 @@
 """
-The flights ``perf_sweep.py`` measures in: five environments of the solar
+The flights ``perf_sweep.py`` measures in: six environments of the solar
 system world, each a camera path flown in real time (the position follows the
 clock: the same path on every machine, the frame count is what differs).
 
@@ -8,6 +8,9 @@ clock: the same path on every machine, the frame count is what differs).
 - ``high``: high over the home planet, the clouds below
 - ``skim``: fast over the home planet's cloud tops
 - ``volcano``: low over the volcanic planet, toward its volcanoes
+- ``handover``: from over the home planet to the moon and back, looking at
+  the planet: its clouds go far (to their decks) on the way out and come
+  near again (the march warmed) on the way back
 
 A path is precomputed (the ground under a low flight is sampled before it
 starts), so flying costs the frame nothing but placing the camera.
@@ -23,7 +26,7 @@ from panda3d.core import LQuaternionf
 
 import tools
 from world_builder.terrain.planet import Planet
-from world_builder.utils.chart import TangentFrame, dirs_from_latlon
+from world_builder.utils.chart import TangentFrame, dirs_from_latlon, latlon
 
 #: Ground samples along a low flight's path.
 PATH_SAMPLES = 96
@@ -78,6 +81,29 @@ class RingFlight:
     seconds: float = 6.0
 
 
+@dataclass(frozen=True)
+class TransferFlight:
+    """From over a body to over another, along the line between their
+    centres, and back, looking at the first body all along. The distance
+    from the first body's centre changes by a constant factor a second (its
+    clouds' footprint too), out in the first half, back in the second.
+
+    :ivar body: the body left and come back to (the sun is set over it)
+    :ivar to: the body flown to
+    :ivar start_m: altitude over *body* at the start and the end
+    :ivar turn_m: altitude over *to* at the turn (half-way in time)
+    :ivar sun: (azimuth, elevation) of the sun over the start, degrees
+    """
+
+    name: str
+    body: str
+    to: str
+    start_m: float
+    turn_m: float
+    sun: tuple[float, float] = (210.0, 35.0)
+    seconds: float = 20.0
+
+
 #: The environments, in the order they are flown.
 ENVIRONMENTS = {
     "ring": RingFlight(
@@ -128,6 +154,15 @@ ENVIRONMENTS = {
         agl_m=500.0,
         sun=(250.0, 25.0),
     ),
+    # The far-planet cloud tiers' handovers (the planet's clouds near under
+    # about 1 300 km at 2560 x 1440, decks alone over about 3 000 km)
+    "handover": TransferFlight(
+        "handover",
+        body="planet",
+        to="moon",
+        start_m=300e3,
+        turn_m=2000e3,
+    ),
 }
 
 
@@ -159,6 +194,8 @@ class Path:
         world = demo.world.world
         if isinstance(env, RingFlight):
             self._ring(demo, world)
+        elif isinstance(env, TransferFlight):
+            self._transfer(world)
         else:
             self._surface(world)
 
@@ -213,6 +250,20 @@ class Path:
         self._look = _unit(_unit(self._velocity) + 0.35 * inward)
         self._up = axis
 
+    def _transfer(self, world) -> None:
+        env = self.env
+        self._body = world.body(env.body)
+        to = world.body(env.to)
+        line = to.position - self._body.position
+        self._out = _unit(line)
+        self._near = self._body.radius + env.start_m
+        self._far = float(np.linalg.norm(line)) - to.radius - env.turn_m
+        # Up on screen: the world's z, or x if the line is along z
+        side = np.array([0.0, 0.0, 1.0])
+        if abs(self._out @ side) > 0.9:
+            side = np.array([1.0, 0.0, 0.0])
+        self._up = _unit(side - (side @ self._out) * self._out)
+
     def _dir(self, angle: float) -> np.ndarray:
         """:returns: the unit direction *angle* radians along the circle"""
         a, k = self._a, self._axis
@@ -232,7 +283,11 @@ class Path:
                 + math.cos(el) * math.cos(az) * frame_north
                 + math.sin(el) * up
             )
-        frame = TangentFrame.at(*self.env.start)
+        if isinstance(self.env, TransferFlight):
+            lat, lon = latlon(self._out[None, :])
+            frame = TangentFrame.at(float(lat[0]), float(lon[0]))
+        else:
+            frame = TangentFrame.at(*self.env.start)
         return tools.local_sun(*self.env.sun, frame)
 
     def place(self, seconds: float) -> None:
@@ -241,6 +296,9 @@ class Path:
         if isinstance(self.env, RingFlight):
             demo.cam_world = self._start + self._velocity * seconds
             demo._orientation = _orientation(self._look, self._up)
+            return
+        if isinstance(self.env, TransferFlight):
+            self._place_transfer(seconds)
             return
         env = self.env
         angle = (env.speed_m_s * seconds) / self._radius
@@ -252,3 +310,12 @@ class Path:
         demo.cam_world = self._body.position + up * (self._radius + height)
         demo._orientation = _orientation(forward, up)
         demo.body = self._body
+
+    def _place_transfer(self, seconds: float) -> None:
+        half = self.env.seconds / 2
+        share = min(max(seconds, 0.0), self.env.seconds) / half
+        share = share if share <= 1.0 else 2.0 - share  # out, then back
+        distance = self._near * (self._far / self._near) ** share
+        demo = self._demo
+        demo.cam_world = self._body.position + self._out * distance
+        demo._orientation = _orientation(-self._out, self._up)

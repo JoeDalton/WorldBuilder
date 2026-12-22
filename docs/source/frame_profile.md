@@ -308,3 +308,228 @@ in_clouds dusk20 --parts clouds --gpu-passes`, two runs, the second; ms of
 
 The first run after the GLSL edit read up to 2.1 ms at LOW graze20: the
 driver's recompile, gone in the second.
+
+## Far planets' clouds (baseline) (2026-12-21)
+
+The baseline for the far-planet cloud tiers plan (task 1): what a cloudy body's
+clouds cost when the camera is far from it. Today every cloudy body runs its
+own raymarch, light volume and cloud shadow maps wherever the camera is.
+
+`frame_profile.py --offscreen --space --pose ground graze20 moon_planet
+between ice_orbit planet_orbit --parts clouds:planet clouds:ice
+clouds:volcanic free:planet free:ice free:volcanic --gpu-passes --vram
+--quality {low,mid,high,ultra}`, 2560 x 1440, RTX 3070, two runs each, the
+second reported (no GLSL was edited, so the first run has no recompile stall;
+run to run, 0.3-0.5 ms).
+
+**The poses** (`SPACE_POSES`; lat, lon in degrees, altitude in metres over the
+body, heading, pitch; heading and pitch from `tools.look_at`; body index into
+`demo.planets`: planet 0, moon 1, ice 2, volcanic 3):
+
+| Pose | Body | lat, lon | altitude | heading, pitch | Looks at |
+|---|---|---|---|---|---|
+| `moon_planet` | moon | -84.09, 30.4 | 2 m | 0, +90 | the planet, straight up (the point of the moon facing it) |
+| `between` | moon | -84.09, 30.4 | 5 000 km | 0.38, +90 | the planet |
+| `ice_orbit` | ice | 1.389, 180 | 3 000 km | 96.47, -90 | the ice body; the planet and the volcanic planet behind the camera (the point facing their midpoint) |
+| `planet_orbit` | planet | 20.91, 30.4 | 1 200 km | 0, -90 | the planet, straight down at the home point |
+
+`ground` (800 m) and `graze20` (20 km) over the home planet are the
+near-body controls. At straight up or down the heading is arbitrary.
+
+**What the columns mean.** `free:<body>` detaches that body's march, frees its
+light volume (`set_tile(0)`) and cloud shadow maps (`set_size(0)`), then puts
+them back; its time is the frame with it freed against the frame as it is
+(serialized, so it includes the CPU's share; the CPU's alone is the step
+column's difference, in brackets below). `clouds:<body>` only hides the clouds
+(same cost less the light volume and the maps' memory). `vram_mb` is the
+video memory in use, read with the body's passes released by the timer
+(`GpuTimer` keeps every region it timed alive), as `mb:free:<body>`'s
+difference.
+
+**Memory freed per far body** (MB, the median over the six poses, the spread
+under 10 MB except where noted below), and the whole frame's video memory at
+`ground` (first pose of a run: before any `free:` cycle):
+
+| Preset | planet | ice | volcanic | whole frame at `ground` |
+|---|---|---|---|---|
+| LOW | 66 | 66 | 66 | 1630 |
+| MID | 70 | 70 | 68 | 2033 |
+| HIGH | 168 | 168 | 168 | 3004 |
+| ULTRA | 305 | 305 | 305 | 4899 |
+LOW and MID free the history buffers alone (about 66 MB: the light volume and
+the shadow maps are off at LOW, small at MID: 128 px slices, 512 px maps).
+HIGH 168 MB, ULTRA 305 MB per body. The plan's estimate (230-260 MB at HIGH) was
+high for HIGH and low for ULTRA.
+
+**The terrain's mountain shadow map, per body** (a half-float cube map,
+`terrain_map_size`² x 6 faces x 4 bytes, one per body with terrain, the moon
+too; the local map is extra): LOW 256 px, 1.5 MB; MID 512, 6 MB; HIGH 1024
+(measured on all four bodies), 24 MB; ULTRA 2048, 96 MB. Four bodies at HIGH:
+96 MB. Not part of this plan's saving: for the backlog.
+
+**The far bodies together** (the bodies other than the near one, `free:` of
+each added; "GPU" is the frame saved less the CPU's):
+
+| Preset | Pose | Far bodies | Frame ms | CPU ms | GPU ms | MB |
+|---|---|---|---|---|---|---|
+| LOW | ground | ice+volcanic | 0.24 | 0.43 | -0.19 | 132 |
+| LOW | graze20 | ice+volcanic | 0.23 | 0.17 | 0.06 | 132 |
+| LOW | moon_planet | ice+volcanic | -0.24 | -0.20 | -0.04 | 133 |
+| LOW | between | ice+volcanic | -0.24 | 0.33 | -0.57 | 133 |
+| LOW | ice_orbit | planet+volcanic | 0.69 | 0.58 | 0.11 | 132 |
+| LOW | planet_orbit | ice+volcanic | 0.66 | 0.56 | 0.10 | 132 |
+| MID | ground | ice+volcanic | -2.00 | -2.12 | 0.12 | 136 |
+| MID | graze20 | ice+volcanic | 1.32 | 1.19 | 0.13 | 144 |
+| MID | moon_planet | ice+volcanic | 0.47 | 0.73 | -0.26 | 141 |
+| MID | between | ice+volcanic | 0.42 | 0.54 | -0.12 | 189 |
+| MID | ice_orbit | planet+volcanic | 0.86 | 0.82 | 0.04 | 140 |
+| MID | planet_orbit | ice+volcanic | -0.73 | -0.37 | -0.36 | 78 |
+| HIGH | ground | ice+volcanic | 3.72 | 2.90 | 0.82 | 341 |
+| HIGH | graze20 | ice+volcanic | 1.21 | 0.83 | 0.38 | 337 |
+| HIGH | moon_planet | ice+volcanic | 0.86 | 0.77 | 0.09 | 337 |
+| HIGH | between | ice+volcanic | 0.68 | 0.54 | 0.14 | 337 |
+| HIGH | ice_orbit | planet+volcanic | 1.31 | 1.10 | 0.21 | 337 |
+| HIGH | planet_orbit | ice+volcanic | 0.67 | 0.65 | 0.02 | 337 |
+| ULTRA | ground | ice+volcanic | 1.38 | 0.92 | 0.46 | 610 |
+| ULTRA | graze20 | ice+volcanic | 1.71 | 0.71 | 1.00 | 610 |
+| ULTRA | moon_planet | ice+volcanic | 0.96 | 0.61 | 0.35 | 610 |
+| ULTRA | between | ice+volcanic | 1.16 | 0.61 | 0.55 | 610 |
+| ULTRA | ice_orbit | planet+volcanic | 7.24 | 6.88 | 0.36 | 618 |
+| ULTRA | planet_orbit | ice+volcanic | 1.21 | 0.70 | 0.51 | 610 |
+
+Per body and pose (frame ms saved, the CPU's in brackets; `g_march` the
+whole march's GPU time over all bodies):
+
+| Preset | Pose | frame | planet | ice | volcanic | g_march |
+|---|---|---|---|---|---|---|
+| LOW | ground | 4.44 | 0.83 (0.60) | 0.07 (0.21) | 0.17 (0.22) | 0.41 |
+| LOW | graze20 | 4.24 | 0.94 (0.36) | 0.11 (0.14) | 0.12 (0.03) | 0.60 |
+| LOW | moon_planet | 3.10 | 0.03 (-0.07) | -0.33 (-0.34) | 0.09 (0.14) | 0.19 |
+| LOW | between | 3.04 | 0.48 (0.45) | -0.04 (0.20) | -0.20 (0.13) | 0.21 |
+| LOW | ice_orbit | 3.83 | 0.43 (0.38) | 0.56 (0.15) | 0.26 (0.20) | 0.33 |
+| LOW | planet_orbit | 4.01 | 0.60 (0.22) | 0.28 (0.27) | 0.38 (0.29) | 0.38 |
+| MID | ground | 6.65 | -0.39 (0.24) | -0.17 (-0.29) | -1.83 (-1.83) | 0.63 |
+| MID | graze20 | 6.94 | 1.53 (0.94) | 0.65 (0.58) | 0.67 (0.61) | 1.13 |
+| MID | moon_planet | 3.90 | 0.63 (0.58) | 0.25 (0.36) | 0.22 (0.37) | 0.24 |
+| MID | between | 3.76 | 0.66 (0.54) | 0.28 (0.27) | 0.14 (0.27) | 0.24 |
+| MID | ice_orbit | 5.18 | 0.51 (0.50) | 0.64 (0.36) | 0.35 (0.32) | 0.42 |
+| MID | planet_orbit | 4.95 | 0.73 (0.42) | 0.18 (0.26) | -0.91 (-0.63) | 0.50 |
+| HIGH | ground | 11.09 | -0.04 (0.66) | 1.65 (1.31) | 2.07 (1.59) | 1.66 |
+| HIGH | graze20 | 9.10 | 2.06 (0.66) | 0.42 (0.25) | 0.79 (0.58) | 2.89 |
+| HIGH | moon_planet | 4.65 | 0.98 (0.63) | 0.40 (0.35) | 0.46 (0.42) | 0.42 |
+| HIGH | between | 4.44 | 0.92 (0.55) | 0.33 (0.27) | 0.35 (0.27) | 0.47 |
+| HIGH | ice_orbit | 6.60 | 0.71 (0.62) | 1.30 (0.52) | 0.60 (0.48) | 0.93 |
+| HIGH | planet_orbit | 6.39 | 1.47 (0.65) | 0.36 (0.35) | 0.31 (0.30) | 1.22 |
+| ULTRA | ground | 14.41 | -0.44 (0.78) | 0.69 (0.47) | 0.69 (0.45) | 3.06 |
+| ULTRA | graze20 | 11.00 | 1.69 (0.63) | 0.79 (0.29) | 0.92 (0.42) | 3.71 |
+| ULTRA | moon_planet | 5.49 | 1.16 (0.51) | 0.45 (0.30) | 0.51 (0.31) | 0.65 |
+| ULTRA | between | 5.32 | 1.15 (0.58) | 0.57 (0.30) | 0.59 (0.31) | 0.61 |
+| ULTRA | ice_orbit | 12.67 | 3.70 (3.52) | 4.55 (3.38) | 3.54 (3.36) | 1.44 |
+| ULTRA | planet_orbit | 9.08 | 1.13 (0.60) | 0.57 (0.32) | 0.64 (0.38) | 1.81 |
+
+**Reading it.**
+- **Memory is the gain**: 132-140 MB (LOW, MID), 337 MB (HIGH), 610 MB (ULTRA)
+  for the two far bodies at every pose. Freeing two far bodies at HIGH is 4 % of
+  an 8 GB card but 8-11 % of a 3-4 GB one.
+- **Time is small and mostly CPU**: the GPU's share of the saving is 0.0-0.5 ms
+  at HIGH (0.82 at `ground`, a noisy 0.38 at `graze20`) and 0.35-1.0 ms at ULTRA,
+  under the 0.3-0.5 ms run-to-run floor at LOW and MID. The frame saved is
+  0.7-3.7 ms at HIGH (CPU 0.5-2.9).
+- **`ice_orbit` at ULTRA** costs 3.4 ms of CPU per cloudy body (7 ms for the two
+  far ones), every body alike, near or far (12.7 ms frame, 6.6 ms step); it is
+  not the march's GPU time (`g_march` 1.44).
+- `free:planet` at `ground`, the near body, saves nothing at HIGH and ULTRA
+  (-0.04, -0.44 ms against `clouds:planet`'s 3.7 and 4.8): with its march
+  detached the body draws something else (its decks) which costs as much as the
+  march. Not comparable with the far rows.
+- A pose's other rows (LOW and MID) swing by up to 2 ms between parts
+  (`ground` MID `free:volcanic` -1.83): noise from the first parts' timing; the
+  memory column is the reliable one there.
+
+**A leak found by the measurement.** Each `free:` cycle (detach, then `attach`,
+`set_tile`, `set_size` again) leaves 32 MB more video memory in use than it
+started with, whatever the preset (`vram_mb` climbs by about 3 x 32 MB per pose,
+1.6 GB to 2.3 GB over six poses at LOW, `gc.collect` and 20 more frames do not
+return it). That is the churn the plan's tiers will cause when the camera flies
+between bodies, so the tier switch must be checked for it (and `vram_mb` after a
+body's `free:` cycle is not comparable with the pose's first reading).
+Fixed since (task 3bis); the after table is the next section.
+
+## Far planets' clouds: after the tiers (2026-12-22)
+
+The far-planet cloud tiers plan's after table (task 6): only the near cloudy
+body runs the march, its light volume and its cloud shadow maps; the others
+draw their decks and free those ([clouds.md](clouds.md), "Far planets: the
+deck tier"; [performance.md §55](performance.md)).
+
+**How.** `frame_profile.py --offscreen --space --pose ground graze20
+moon_planet between ice_orbit planet_orbit --gpu-passes --vram --parts clouds
+--quality {low,mid,high,ultra}`, 2560 x 1440, RTX 3070, two runs each, the
+second reported (run to run within 0.1 ms and 2 MB). **Before** is the same
+command on the plan's base commit (`f50ac77`, every cloudy body marching:
+the code as it was, with this script copied in), **after** the working tree,
+in the same session, alternating. Task 1's command with its `free:` parts was
+run again too (the per-body table below). Two script changes made the
+memory comparable: `vram_mb` now lets go of the GPU timer's regions before
+it reads (they kept a freed body's passes alive: a body gone far since the
+last pose still counted), and `free:<body>` leaves a body the tiers made far
+freed when it puts things back. The leak of the baseline above is fixed
+(task 3bis), so every pose's `vram_mb` is comparable now, not only the first.
+
+Which body is near: `ground`, `graze20` the planet; `moon_planet`, `between`
+none; `ice_orbit` none, the ice at ULTRA (its footprint 3,000 km up is under
+0.45 at ULTRA's view only); `planet_orbit` the planet at HIGH and ULTRA, none
+at LOW and MID. GPU is the frame less the step (the CPU's); `vram_mb` is the
+whole GPU's use, the desktop's ~185 MB included.
+
+| Preset | Pose | frame ms before → after | CPU (step) | GPU | g_march | vram MB (saved) |
+|---|---|---|---|---|---|---|
+| LOW | ground | 4.29 → 4.17 | 3.23 → 2.87 | 1.06 → 1.30 | 0.39 → 0.38 | 1420 → 1218 (202) |
+| LOW | graze20 | 4.23 → 3.73 | 2.82 → 2.43 | 1.41 → 1.30 | 0.60 → 0.54 | 1432 → 1228 (204) |
+| LOW | moon_planet | 2.99 → 1.96 | 2.48 → 1.65 | 0.51 → 0.31 | 0.19 → 0.00 | 1430 → 1130 (301) |
+| LOW | between | 2.96 → 1.85 | 2.43 → 1.53 | 0.53 → 0.32 | 0.20 → 0.00 | 1430 → 1130 (301) |
+| LOW | ice_orbit | 3.70 → 2.47 | 2.51 → 1.64 | 1.19 → 0.83 | 0.32 → 0.00 | 1452 → 1156 (297) |
+| LOW | planet_orbit | 3.69 → 2.56 | 2.51 → 1.67 | 1.18 → 0.89 | 0.37 → 0.00 | 1452 → 1156 (297) |
+| MID | ground | 6.56 → 5.78 | 4.11 → 3.43 | 2.45 → 2.35 | 0.63 → 0.56 | 1557 → 1336 (220) |
+| MID | graze20 | 5.86 → 5.06 | 3.21 → 2.58 | 2.65 → 2.48 | 1.11 → 1.04 | 1569 → 1348 (220) |
+| MID | moon_planet | 3.78 → 2.15 | 2.90 → 1.63 | 0.88 → 0.52 | 0.23 → 0.00 | 1570 → 1246 (324) |
+| MID | between | 3.73 → 2.07 | 2.81 → 1.52 | 0.92 → 0.55 | 0.23 → 0.00 | 1570 → 1246 (324) |
+| MID | ice_orbit | 5.11 → 3.47 | 3.16 → 1.93 | 1.95 → 1.54 | 0.41 → 0.00 | 1590 → 1272 (318) |
+| MID | planet_orbit | 4.91 → 3.25 | 2.95 → 1.63 | 1.96 → 1.62 | 0.49 → 0.00 | 1590 → 1272 (318) |
+| HIGH | ground | 9.08 → 8.27 | 4.43 → 3.85 | 4.65 → 4.42 | 1.65 → 1.49 | 2539 → 2004 (535) |
+| HIGH | graze20 | 8.56 → 7.56 | 3.31 → 2.69 | 5.25 → 4.87 | 2.90 → 2.74 | 2553 → 2018 (535) |
+| HIGH | moon_planet | 4.35 → 2.41 | 2.97 → 1.71 | 1.38 → 0.70 | 0.42 → 0.00 | 2555 → 1789 (766) |
+| HIGH | between | 4.32 → 2.35 | 2.85 → 1.61 | 1.47 → 0.74 | 0.47 → 0.00 | 2555 → 1789 (766) |
+| HIGH | ice_orbit | 6.29 → 4.22 | 3.27 → 2.07 | 3.02 → 2.15 | 0.93 → 0.00 | 2575 → 1817 (758) |
+| HIGH | planet_orbit | 6.24 → 5.41 | 2.99 → 2.40 | 3.25 → 3.01 | 1.21 → 1.06 | 2575 → 2076 (499) |
+| ULTRA | ground | 13.77 → 12.55 | 4.66 → 4.10 | 9.11 → 8.45 | 3.08 → 2.84 | 4383 → 3375 (1008) |
+| ULTRA | graze20 | 10.39 → 9.19 | 3.44 → 2.81 | 6.95 → 6.38 | 3.70 → 3.44 | 4405 → 3397 (1008) |
+| ULTRA | moon_planet | 5.28 → 2.83 | 2.99 → 1.75 | 2.29 → 1.08 | 0.67 → 0.00 | 4419 → 2978 (1441) |
+| ULTRA | between | 5.13 → 2.74 | 2.85 → 1.59 | 2.28 → 1.15 | 0.62 → 0.00 | 4419 → 2978 (1441) |
+| ULTRA | ice_orbit | 12.11 → 10.75 | 6.40 → 5.61 | 5.71 → 5.14 | 1.45 → 1.22 | 4441 → 3503 (938) |
+| ULTRA | planet_orbit | 8.77 → 7.66 | 3.03 → 2.38 | 5.74 → 5.28 | 1.82 → 1.58 | 4441 → 3503 (938) |
+
+**Per body** (the working tree, Task 1's command: `mb:free:<body>` and
+`free:<body>` ms, the second run). The near body's `free:` gives back
+98 MB at LOW, 102-107 at MID, 233-259 at HIGH, 433-489 at ULTRA; every far
+body's `free:` gives back 0 MB and 0.00 ± 0.1 ms at every pose and preset:
+the tiers have already freed them. (At ULTRA `ice_orbit` every `free:` reads
+2.8-4.6 ms, the far planet's too: the pose's CPU drift Task 1 saw, 5.6 ms of
+step there against 1.6-4.1 elsewhere, not the clouds.)
+
+**Reading it.**
+- **Memory**, the gain the plan was for: about 100 MB a far body at LOW and
+  MID, 255-267 at HIGH, 480-504 at ULTRA (the saved column over the number
+  of far bodies; the same as the near body's `mb:free:`). Task 1's figures
+  (66, 70, 168, 305) were low: under the leak, freeing left the passes',
+  maps' and light volume's textures referenced (task 3bis's causes A and B).
+- **Time**: with no cloudy body near (`moon_planet`, `between`) the frame
+  drops by 1.0-1.1 ms at LOW, 1.6-1.7 at MID, 1.9-2.0 at HIGH and 2.4-2.5 at
+  ULTRA, two thirds of it CPU (the three bodies' light volumes, maps and
+  march set-up no longer updated); with the planet near, 0.1-0.8 ms at LOW
+  and MID, 0.8-1.0 at HIGH, 1.1-1.2 at ULTRA. The GPU's share: 0.1-0.4 ms
+  (LOW, MID; LOW `ground` -0.24, noise), 0.2-0.9 (HIGH), 0.5-1.2 (ULTRA).
+- **The whole frame's video memory at LOW from a far pose** (`moon_planet`):
+  1,130 MB after against 1,430 MB before, 37 % of a 3 GB card (was 47 %) and
+  28 % of a 4 GB one (was 35 %); with the planet near (`ground`) 1,218 MB, 40
+  % and 30 %. At MID from far: 1,246 MB (41 % / 30 %).

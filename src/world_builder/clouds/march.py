@@ -58,6 +58,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import numpy as np
 from numpy.typing import ArrayLike
 from panda3d.core import (
+    BitMask32,
     Camera,
     CardMaker,
     ColorBlendAttrib,
@@ -91,6 +92,7 @@ from panda3d.core import (
 
 from world_builder.atmosphere import Atmospheres, bind_defaults
 from world_builder.clouds import motion as cloud_motion
+from world_builder.clouds import tiers
 from world_builder.clouds.cloud import (
     PRESETS,
     CloudSettings,
@@ -177,8 +179,10 @@ from world_builder.depth import (
     DEPTH_REVERSED_01,
     DEPTH_STANDARD,
     FAR_BIT,
+    FAR_CAMERA_MASK,
     HIDE_FROM_FAR,
     HIDE_FROM_NEAR,
+    NEAR_CAMERA_MASK,
     REFLECTION_CAMERA_MASK,
     ReversedDepthCamera,
     depth_mode_input,
@@ -198,7 +202,7 @@ from world_builder.noise.volumes import (
 from world_builder.ocean.lava_light import LavaLight, no_lava_light_texture
 from world_builder.shadows import bind_defaults as bind_shadow_defaults
 from world_builder.terrain.cubesphere import grid_for
-from world_builder.utils import Stages, filled
+from world_builder.utils import Stages, filled, run_all
 from world_builder.utils.chart import TangentFrame
 from world_builder.utils.maths import smoothstep
 from world_builder.utils.panda import (
@@ -1673,6 +1677,7 @@ class _MarchLayer:
         depth_mode: int = DEPTH_STANDARD,
         flash_inputs: dict[str, Any] | None = None,
         flash_pass_inputs: dict[str, Any] | None = None,
+        march_fade: Any = 1.0,
     ) -> None:
         self.lens = lens
         self.depth_mode = depth_mode
@@ -1820,6 +1825,9 @@ class _MarchLayer:
         card.set_shader_inputs(
             uDepthScale=1,
             uSceneDepth=self.scene_depth,
+            # The march's share against the decks' (CloudMarch.set_deck_fade):
+            # bound before the composite's states are taken, written in place
+            uMarchFade=march_fade,
         )
         # Lightning's flashes (cloud_flash.glsl): bound before the composite's
         # states are taken (_set_sizes), written in place by the march.
@@ -2118,7 +2126,10 @@ class _MarchLayer:
         ground = [] if self.ground is None else [self.ground]
         cards = [self.card, self.flash_card] + [p.card for p in self.resolves + ground]
         for card in cards:
+            # The card itself too: the top's removal leaves it non-empty, so
+            # the binders' lists would keep it and the textures it holds.
             card.get_top().remove_node()
+            card.remove_node()
         for buffer in [self.buffer, self.flash_buffer] + [
             p.buffer for p in self.resolves + ground
         ]:
@@ -2427,19 +2438,43 @@ class CloudMarch:
         self.root = parent.attach_new_node("cloud_march")
         self.root.stash()  # out of every camera until the set-up is done
         self.root.hide(HIDE_FROM_NEAR | HIDE_FROM_FAR)
-        self.root.set_transparency(TransparencyAttrib.M_none)
-        self.root.set_depth_test(True)
-        self.root.set_depth_write(False)
         slabs = [genus.field.slab for genus in self._genera]
         self.decks = deck_nodes(self.root, self.radius, slabs)
         self.deck = self.decks[0]
-        self.root.set_attrib(
-            ColorBlendAttrib.make(
-                ColorBlendAttrib.M_add,
-                ColorBlendAttrib.O_one,
-                ColorBlendAttrib.O_one_minus_incoming_alpha,
+        # The view's decks (set_deck_fade): the same decks (their geometry
+        # shared), drawn by the view's cameras alone while the march fades
+        # to them or is freed (a far body's clouds), times uDeckFade; the
+        # reflection's draw whole (theirs 1).
+        self.view_root = parent.attach_new_node("cloud_march_view")
+        self.view_root.stash()  # with the root, until the set-up is done
+        self.view_root.hide(BitMask32.all_on())
+        first = self.deck.copy_to(self.view_root)
+        #: The view's decks, genus order (:meth:`set_deck_fade`)
+        self.view_decks = [first, *first.get_children()]
+        middles = [base + 0.5 * thickness for base, thickness in slabs]
+        #: Each view deck's place after the march's order, the lowest first
+        #: (seen from above, the farthest)
+        self._deck_ranks = [
+            sorted(range(len(slabs)), key=lambda g: middles[g]).index(g)
+            for g in range(len(slabs))
+        ]
+        self._fade = 0.0
+        self._march_fade = filled(PTA_float, 1)
+        self._march_fade[0] = 1.0
+        self._deck_fade = filled(PTA_float, 1)
+        self.root.set_shader_input("uDeckFade", 1.0)
+        self.view_root.set_shader_input("uDeckFade", self._deck_fade)
+        for node in (self.root, self.view_root):
+            node.set_transparency(TransparencyAttrib.M_none)
+            node.set_depth_test(True)
+            node.set_depth_write(False)
+            node.set_attrib(
+                ColorBlendAttrib.make(
+                    ColorBlendAttrib.M_add,
+                    ColorBlendAttrib.O_one,
+                    ColorBlendAttrib.O_one_minus_incoming_alpha,
+                )
             )
-        )
 
         self._camera_planet = filled(PTA_LVecBase3f, 1)
         self._camera_render = filled(PTA_LVecBase3f, 1)
@@ -2571,6 +2606,7 @@ class CloudMarch:
         }
         self._nodes: list[NodePath] = []
         self._bind(self.root)
+        self._bind(self.view_root)
         # The clouds' shadow on the scene (bind_ground_shadow): its texture
         # kept across the passes' rebuilds, on while a pass draws it.
         self._ground_texture = render_target("cloud_ground_shadow", linear=False)
@@ -2579,12 +2615,16 @@ class CloudMarch:
         self._app: Any = None
         self._depth: ReversedDepthCamera | None = None
         self._layers: list[_MarchLayer] = []
+        #: The pass being built over frames (warm), not yet in _layers
+        self._warming: _MarchLayer | None = None
+        self._build: Stages | None = None
         self._composite_order = 0  # set_composite_order
         self._size = (0, 0)
         self._visible = True
         self._pixel_angle = 0.001
         self._sky_light: float | None = None
         self._apply_live(settings)
+        self.set_composite_order(0)
 
     @staticmethod
     def _high_inputs(genera: GeneraSpec, seed: int = 7) -> dict[str, Any]:
@@ -2700,31 +2740,72 @@ class CloudMarch:
         for node in self._nodes:
             node.set_shader_inputs(**inputs)
 
-    def attach(self, app: Any, depth: ReversedDepthCamera) -> None:
+    def attach(self, app: Any, depth: ReversedDepthCamera, build: bool = True) -> None:
         """Build the march's passes over the view of *depth* (see the
         module). Build the camera first; call again after a new one.
 
         :param app: the ShowBase (``camera``, ``render``, ``graphicsEngine``,
             ``pipe``)
         :param depth: the game's reversed camera
+        :param build: build the passes now; False: only take the camera
+            (a far body's: :meth:`warm` builds them when it comes near)
         """
         self.detach()
         self._app, self._depth = app, depth
-        # The decks drawn in the sea's reflection: the view's test.
-        self.root.set_attrib(DepthTestAttrib.make(view_test(depth.mode)))
-        self._build_layers()
+        # The decks drawn in the sea's reflection and the view: the view's test.
+        for node in (self.root, self.view_root):
+            node.set_attrib(DepthTestAttrib.make(view_test(depth.mode)))
+        if build:
+            self._build_layers()
 
     def detach(self) -> None:
-        """Remove the march's passes (it draws nothing until :meth:`attach`)."""
-        for layer in self._layers:
-            self._nodes.remove(layer.card)
-            self._nodes.remove(layer.flash_card)
-            self._nodes.remove(layer.ground.card)
+        """Remove the march's passes (it draws nothing until :meth:`attach`
+        or :meth:`warm`), a half-built one too."""
+        layers = list(self._layers)
+        if self._warming is not None:
+            layers.append(self._warming)
+        for layer in layers:
+            for card in (layer.card, layer.flash_card, layer.ground.card):
+                if card in self._nodes:
+                    self._nodes.remove(card)
             layer.destroy(self._app)
         self._layers = []
+        self._warming = None
+        self._build = None
         self._ground_on[0] = 0
 
+    @property
+    def built(self) -> bool:
+        """Whether the march's passes are built (:meth:`warm`)."""
+        return bool(self._layers) and self._warming is None
+
+    def warm(self) -> bool:
+        """Build the march's passes over frames (:data:`FINISH_MS` a frame,
+        a stage at least): its buffers, inactive, first; then their inputs;
+        then their textures and shaders prepared with the window's GSG, so
+        none is compiled the frame it first draws. The passes stay inactive
+        while the decks draw alone (:meth:`set_deck_fade`). Call each frame
+        until it returns True.
+
+        :returns: whether the passes are built and the set-up done (False
+            without a camera: :meth:`attach`)
+        """
+        if self._app is None or self._depth is None:
+            return False
+        if not self.built:
+            if self._build is None:
+                self._build = Stages(self._build_stages(), "clouds build", FINISH_MS)
+            if not self._build.step():
+                return False
+            self._build = None
+        return self.weather is not None
+
     def _build_layers(self) -> None:
+        """Build the march's passes at once (:meth:`attach`)."""
+        run_all(self._build_stages(prepare=False))
+
+    def _build_stages(self, prepare: bool = True) -> Iterator[str]:
+        """The passes' build, a stage a yield (:meth:`warm`)."""
         app, depth = self._app, self._depth
         self._size = self._view_size()
         block = block_of(self._settings.march_block)
@@ -2745,19 +2826,116 @@ class CloudMarch:
             depth_mode=depth.mode,
             flash_inputs=self._flash_inputs,
             flash_pass_inputs=self._flash_pass_inputs,
+            march_fade=self._march_fade,
         )
+        # Drawing nothing until it is in (_sync_layers)
+        layer.set_active(False)
+        self._warming = layer
+        # Its place among the planets' clouds, kept across a rebuild
+        for card in layer.composites:
+            card.set_bin(LAYER_BIN, self._composite_order + MAX_GENERA)
+        yield "buffers"
         self._bind(layer.card)
         self._bind(layer.flash_card)
         self._bind(layer.ground.card)
         self.bind_shadow_inputs(layer.ground.card)
         self._bind_ground_pass(layer)
-        # Nothing to march until the weather is in (_finish).
-        layer.set_active(self._visible and self.weather is not None)
+        yield "inputs"
+        gsg = getattr(app, "win", None) and app.win.get_gsg()
+        if prepare and gsg is not None:
+            prepared = gsg.get_prepared_objects()
+            cards = [
+                layer.card,
+                layer.flash_card,
+                layer.ground.card,
+                *(r.card for r in layer.resolves),
+                *layer.composites,
+            ]
+            for card in cards:
+                card.prepare_scene(gsg)
+                yield "prepare"
+            for shader in _node_shaders(cards):
+                shader.prepare(prepared)
+                yield "prepare shaders"
+            yield NEXT_FRAME  # compiled and sent at the frame's render
+        self._warming = None
         self._layers.append(layer)
         self._show_flashes()
-        # Its place among the planets' clouds, kept across a rebuild
-        for card in layer.composites:
-            card.set_bin(LAYER_BIN, self._composite_order)
+        self._sync_layers()
+        yield "built"
+
+    def _layers_wanted(self) -> bool:
+        """Whether the passes draw: shown, set up, not the decks alone."""
+        return self._visible and self.weather is not None and self._fade < 1.0
+
+    def _sync_layers(self) -> None:
+        """The passes run or stop as :meth:`_layers_wanted` says (a change
+        alone: each restarts their history)."""
+        wanted = self._layers_wanted()
+        for layer in self._layers:
+            if layer.active != wanted:
+                layer.set_active(wanted)
+
+    def _sync_decks(self) -> None:
+        """The view's decks drawn by the view's cameras while they have a
+        share (:meth:`set_deck_fade`) and the clouds are shown."""
+        view = NEAR_CAMERA_MASK | FAR_CAMERA_MASK
+        if self._visible and self._fade > 0.0:
+            self.view_root.show(view)
+        else:
+            self.view_root.hide(view)
+
+    @property
+    def deck_fade(self) -> float:
+        """The decks' share of the view's clouds (:meth:`set_deck_fade`)."""
+        return self._fade
+
+    def set_deck_fade(self, fade: float) -> None:
+        """Share the view's clouds between the march and the decks: the
+        composite takes ``1 - fade`` of the march (``uMarchFade``), the view's
+        decks *fade* (``uDeckFade``). The decks are drawn by the view's
+        cameras while *fade* > 0; at 1 the march's passes stop.
+
+        :param fade: 0 = the march alone (no deck in the view), 1 = the decks
+            alone (:func:`tiers.deck_fade`)
+        """
+        fade = min(max(float(fade), 0.0), 1.0)
+        self._fade = fade
+        self._march_fade[0] = 1.0 - fade
+        self._deck_fade[0] = fade
+        self._sync_decks()
+        self._sync_layers()
+
+    @property
+    def feature(self) -> float:
+        """The clouds' largest feature, metres: the genera's largest, the
+        last to go flat (cloud.frag's: a recipe genus's cells if smaller)."""
+        features = []
+        for genus in self._genera:
+            field = genus.field
+            size = NOISE_FEATURE / (field.noise_scale[0] * field.octave_scales[0])
+            if genus.recipe is not None and genus.recipe.worley:
+                size = min(size, genus.recipe.cell_size)
+            features.append(size)
+        return max(features)
+
+    def footprint(self, camera_world: ArrayLike) -> float:
+        """The clouds' footprint at the nearest point of their slab (all the
+        genera's) for a camera: a march pixel's share of :attr:`feature`, as
+        the shaders take it (``uPixelAngle``; :func:`tiers.slab_footprint`).
+
+        :param camera_world: the camera, world frame, metres
+        """
+        camera = np.asarray(camera_world, dtype=np.float64) - self.position
+        base = self.sky_bands[0][0]
+        top = self.sky_bands[-1][0] + self.sky_bands[-1][1]
+        return tiers.slab_footprint(
+            camera,
+            self.radius,
+            (base, top - base),
+            float(self._inputs["uPixelAngle"]),
+            self.feature,
+        )
 
     def _view_size(self) -> tuple[int, int]:
         region = self._depth.region
@@ -2792,7 +2970,9 @@ class CloudMarch:
         self._update_shadow_nodes()
         if old.march_block != settings.march_block:
             self.set_pixel_angle(self._pixel_angle)
-            if self._layers:
+            if self._warming is not None:
+                self.detach()  # half-built at the old block: warm starts over
+            elif self._layers:  # none while freed (a far body's)
                 self.attach(self._app, self._depth)
         self._apply_live(settings)
 
@@ -2806,7 +2986,12 @@ class CloudMarch:
             float(settings.light_refresh_min) * self.radius / LIGHT_REFRESH_RADIUS,
             float(settings.light_refresh_growth),
         )
-        if settings.reflected:
+        self._apply_reflected()
+
+    def _apply_reflected(self) -> None:
+        """The reflection's decks in the sea's reflection or not
+        (``CloudSettings.reflected``)."""
+        if self._settings.reflected:
             self.root.show(REFLECTION_CAMERA_MASK)
         else:
             self.root.hide(REFLECTION_CAMERA_MASK)
@@ -3207,15 +3392,19 @@ class CloudMarch:
         return None
 
     def set_composite_order(self, order: int) -> None:
-        """Where the composites go among the other planets' clouds and the
+        """Where the clouds go among the other planets' clouds and the
         fields' haze in :data:`passes.LAYER_BIN`: the clouds write no depth,
         so what is farther goes first (``World`` sorts them each frame; a
         distant planet's clouds composited after the near ones' showed
-        through them)."""
+        through them). The view's decks take *order* and the next ones, the
+        lowest first; the composites ``order + MAX_GENERA``: ``World``'s
+        orders are :data:`passes.ORDER_STRIDE` apart."""
         self._composite_order = int(order)
-        for layer in self._layers:
+        for deck, rank in zip(self.view_decks, self._deck_ranks):
+            deck.set_bin(LAYER_BIN, self._composite_order + rank)
+        for layer in [*self._layers, *filter(None, [self._warming])]:
             for card in layer.composites:
-                card.set_bin(LAYER_BIN, order)
+                card.set_bin(LAYER_BIN, self._composite_order + MAX_GENERA)
 
     def set_visible(self, visible: bool) -> None:
         """Show or hide everything: the march (its passes stop) and the
@@ -3226,8 +3415,9 @@ class CloudMarch:
         else:
             self.root.hide()
         self.root.hide(HIDE_FROM_NEAR | HIDE_FROM_FAR)
-        for layer in self._layers:
-            layer.set_active(visible and self.weather is not None)
+        self._apply_reflected()  # show() cleared it
+        self._sync_decks()
+        self._sync_layers()
         if not visible:
             self._ground_on[0] = 0
 
@@ -3254,6 +3444,7 @@ class CloudMarch:
         self._camera_render[0] = LVecBase3f(*render_cam)
         self._planet_render[0] = LVecBase3f(*(render_cam - cam))
         self.deck.set_pos(*(render_cam - cam))
+        self.view_decks[0].set_pos(*(render_cam - cam))
         if self._layers and self._visible:
             size = self._view_size()
             if size != self._size:
@@ -3303,6 +3494,7 @@ class CloudMarch:
         self._shadow_nodes = []
         self.detach()
         self.root.remove_node()
+        self.view_root.remove_node()
 
     def _finish(self) -> None:
         """Finish the set-up begun in the pool, all at once (waiting for the
@@ -3424,6 +3616,6 @@ class CloudMarch:
         self._weather_job = None
         self.stats["pending"] = 0
         self.root.unstash()
-        for layer in self._layers:
-            layer.set_active(self._visible)
+        self.view_root.unstash()
+        self._sync_layers()
         yield "shown"

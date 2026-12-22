@@ -17,6 +17,9 @@ uniform int uDepthScale;       // view pixels per texel of the scene's depth (1)
 // The scene's depth (the view's own, last frame's: the same depth space as
 // gl_FragDepth here), the cloud's depth cut at it.
 uniform sampler2D uSceneDepth;
+// The march's share of the view's clouds, the decks' the rest (a far planet's
+// fade to its decks: march.CloudMarch.set_deck_fade).
+uniform float uMarchFade;
 uniform mat4 p3d_ProjectionMatrix;
 uniform mat4 p3d_ProjectionMatrixInverse;
 
@@ -48,5 +51,5 @@ void main() {
     float scene = texelFetch(uSceneDepth, ivec2(gl_FragCoord.xy) / uDepthScale, 0).r;
     depth = depthNoFartherThan(depth, scene);
     gl_FragDepth = depth;
-    fragColour = cloudFlashed(cloud, distance / 1000.0);
+    fragColour = cloudFlashed(cloud, distance / 1000.0) * uMarchFade;
 }

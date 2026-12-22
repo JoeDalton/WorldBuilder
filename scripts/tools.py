@@ -321,6 +321,22 @@ def pose_looking_at(demo, eye: np.ndarray, target: np.ndarray) -> tuple:
     return lat, lon, altitude, heading, pitch
 
 
+def look_at(body, lat: float, lon: float, altitude: float, target: np.ndarray):
+    """:returns: (heading, pitch), degrees, in the tangent frame at (*lat*,
+    *lon*) of *body*, for the camera *altitude* metres over it to look at
+    *target* (world, metres); ``demo.place_camera``'s convention (heading
+    counter-clockwise from north)
+
+    :param body: anything with ``position`` and ``radius``
+    """
+    frame = TangentFrame.at(lat, lon)
+    eye = body.position + frame.up * (body.radius + altitude)
+    forward = (target - eye) / np.linalg.norm(target - eye)
+    heading = math.degrees(math.atan2(-(forward @ frame.east), forward @ frame.north))
+    pitch = math.degrees(math.asin(float(np.clip(forward @ frame.up, -1.0, 1.0))))
+    return heading, pitch
+
+
 def prominence_view_pose(demo, radii: float | None) -> tuple | None:
     """A pose at the star's biggest live prominence (its envelope times its
     height; not erupting): from *radii* of its radii from the centre, the

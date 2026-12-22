@@ -147,8 +147,8 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         uCloudShadowLayer=-1,
         **still_swirls(),
         **no_pyro(),
-        cloudShadowNear=_no_cloud_map(),
-        cloudShadowFar=_no_cloud_map(),
+        cloudShadowNear=no_cloud_map(),
+        cloudShadowFar=no_cloud_map(),
         cloudNearChart=filled(PTA_LVecBase4f, 4),
         cloudFarChart=filled(PTA_LVecBase4f, 4),
         cloudShadowMapOn=0,
@@ -159,14 +159,14 @@ def cloud_shadow_defaults(node: NodePath) -> None:
         genusCoverB=_no_coverage(),
         genusShift=_no_shift(),
         genusDeckLight=_no_deck_light_array(),
-        cloudLight=_no_cloud_map(),
+        cloudLight=no_cloud_map(),
         cloudLightChart=filled(PTA_LVecBase4f, 4),
         cloudLightOn=0,
     )
 
 
 @functools.cache
-def _no_cloud_map() -> Texture:
+def no_cloud_map() -> Texture:
     """A 1-texel cloud shadow map, for shaders with none (off)."""
     tex = Texture("no_cloud_shadow_map")
     tex.setup_2d_texture(1, 1, Texture.T_float, Texture.F_rgba32)
@@ -180,5 +180,5 @@ def ground_shadow_defaults(node: NodePath) -> None:
     per pixel), until :meth:`march.CloudMarch.bind_ground_shadow` binds one.
     """
     node.set_shader_inputs(
-        uGroundShadow=_no_cloud_map(), uGroundShadowOn=0, uGroundShadowScale=1
+        uGroundShadow=no_cloud_map(), uGroundShadowOn=0, uGroundShadowScale=1
     )
